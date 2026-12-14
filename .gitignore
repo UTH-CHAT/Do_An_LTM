@@ -1,0 +1,42 @@
+# Environment & Secrets (SEC-17: Never commit secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.jks
+secrets/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Java / Maven / Spring Boot
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+*.log
+
+# Node / Web (React + Vite)
+node_modules/
+web/dist/
+web/dist-ssr/
+*.local
+
+# Mobile (React Native / Expo)
+mobile/.expo/
+mobile/android/
+mobile/ios/
+mobile/*.jks
+mobile/*.keystore
+
+# Docker & Local Volumes
+infra/data/
+infra/volumes/
+*.db
+*.sqlite

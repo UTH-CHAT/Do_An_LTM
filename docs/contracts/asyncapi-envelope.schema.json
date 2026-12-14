@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uth-chat.local/contracts/asyncapi-envelope.schema.json",
+  "title": "UTH CHAT Realtime & P2P Envelope",
+  "description": "Hợp đồng bản tin chuẩn dùng chung cho Web, Android và Backend (SRS v1.5 - Mục 7.4).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocolVersion", "type", "requestId", "conversationId", "payload"],
+  "properties": {
+    "protocolVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "MESSAGE",
+        "ACK_PERSISTED",
+        "ACK_SERVER",
+        "ERROR",
+        "PING",
+        "PONG",
+        "SYNC_REQUEST",
+        "SYNC_RESPONSE",
+        "CALL_OFFER",
+        "CALL_ANSWER",
+        "ICE_CANDIDATE",
+        "CALL_END",
+        "RECEIPT_UPDATE"
+      ]
+    },
+    "requestId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Bắt buộc khi áp dụng cho tin nhắn hoặc ACK."
+    },
+    "conversationId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}
