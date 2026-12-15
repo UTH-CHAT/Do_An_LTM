@@ -33,8 +33,8 @@ Màn hình đăng nhập ở `/` và `/login`. Chọn đúng loại tài khoản
 
 | Loại tài khoản | Định danh demo | Mật khẩu demo | Trang đích tạm |
 | :--- | :--- | :--- | :--- |
-| Sinh viên | `0000000000` | `DemoUTH2026!` | `/chat` |
-| Quản trị viên | `admin-demo` | `DemoAdmin2026!` | `/admin` |
+| Sinh viên | `demo123` | `demo123` | `/chat` |
+| Quản trị viên | `admin` | `admin123` | `/admin` |
 
 Thử để trống một ô, nhập sai mật khẩu hoặc dùng thông tin demo ở sai loại
 tài khoản để xem lỗi tương ứng. Đăng nhập đúng chuyển sang trang đích khi

@@ -22,13 +22,13 @@ interface DemoAccount {
 }
 
 const demoStudent: DemoAccount = {
-  account: { role: 'student', identifier: '0000000000' },
-  password: 'DemoUTH2026!',
+  account: { role: 'student', identifier: 'demo123' },
+  password: 'demo123',
 };
 
 const demoAdmin: DemoAccount = {
-  account: { role: 'admin', identifier: 'admin-demo', displayName: 'Quản trị viên demo' },
-  password: 'DemoAdmin2026!',
+  account: { role: 'admin', identifier: 'admin', displayName: 'Quản trị viên demo' },
+  password: 'admin123',
 };
 
 async function authenticateDemo(credentials: LoginCredentials, demo: DemoAccount): Promise<LoginResult> {

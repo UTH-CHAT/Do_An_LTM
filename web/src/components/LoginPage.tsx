@@ -58,6 +58,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const [showRecoveryNotice, setShowRecoveryNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<LoginError | null>(null);
   const [result, setResult] = useState<LoginSuccessState | null>(null);
@@ -105,6 +106,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     setPassword('');
     setShowPassword(false);
     setRememberMe(false);
+    setShowRecoveryNotice(false);
     setError(null);
   }
 
@@ -122,6 +124,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     event.preventDefault();
     if (submitting || result) return;
 
+    setShowRecoveryNotice(false);
     const cleanIdentifier = identifier.trim();
     if (!cleanIdentifier || !password) {
       showError('missing');
@@ -269,10 +272,26 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                       />
                       <span>Ghi nhớ đăng nhập</span>
                     </label>
+                    <button
+                      type="button"
+                      className="login-forgot"
+                      disabled={submitting}
+                      onClick={() => {
+                        setError(null);
+                        setShowRecoveryNotice(true);
+                      }}
+                    >
+                      Quên mật khẩu?
+                    </button>
                   </div>
 
-                  <div id="login-error" className="login-error-slot" role="alert">
-                    {error && <p className="login-error" key={error.attempt}>{errorMessage}</p>}
+                  <div className="login-error-slot">
+                    <div id="login-error" role="alert">
+                      {error && <p className="login-error" key={error.attempt}>{errorMessage}</p>}
+                    </div>
+                    <div role="status" className="login-recovery-notice">
+                      {showRecoveryNotice && 'Chức năng khôi phục mật khẩu chưa khả dụng.'}
+                    </div>
                   </div>
 
                   <button className="login-submit" type="submit" disabled={submitting}>
