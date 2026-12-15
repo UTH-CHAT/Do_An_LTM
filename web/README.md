@@ -25,7 +25,36 @@ npm ci
 npm run dev
 ```
 
-Mở trình duyệt tại địa chỉ **http://localhost:5173**.
+Mở **http://localhost:5173** để bắt đầu ở màn hình đăng nhập.
+
+### Thử màn hình đăng nhập
+
+Màn hình đăng nhập ở `/` và `/login`. Chọn đúng loại tài khoản để thử.
+
+| Loại tài khoản | Định danh demo | Mật khẩu demo | Trang đích tạm |
+| :--- | :--- | :--- | :--- |
+| Sinh viên | `0000000000` | `DemoUTH2026!` | `/chat` |
+| Quản trị viên | `admin-demo` | `DemoAdmin2026!` | `/admin` |
+
+Thử để trống một ô, nhập sai mật khẩu hoặc dùng thông tin demo ở sai loại
+tài khoản để xem lỗi tương ứng. Đăng nhập đúng chuyển sang trang đích khi
+thanh tiến trình hoàn tất sau khoảng 3,2 giây. Nút **Quay lại đăng nhập**
+trong cảnh thành công cho phép xem lại hiệu ứng. Sau khi chuyển trang,
+chọn **Đăng xuất** để trở về màn đăng nhập.
+
+Tab Sinh viên dẫn đến cổng thông tin của trường. [Cổng thông tin sinh viên UTH](https://portal.ut.edu.vn/)
+
+Hai hàm trong `src/services/login.ts` mô phỏng phản hồi riêng và nhận tùy
+chọn ghi nhớ để tích hợp sau. Trạng thái demo chỉ tồn tại trong bộ nhớ
+của trang. Tải lại hoặc mở thẳng trang đích sẽ đưa người dùng về màn đăng
+nhập. `/admin` là trang đích để thử luồng điều hướng.
+
+TODO tích hợp gồm hợp đồng HTTPS cho cả hai API, kiểm tra quyền và MFA
+quản trị, cơ chế phiên và CSRF nếu dùng cookie, đường dẫn đích chính thức,
+luồng khôi phục mật khẩu và bỏ nút quay lại dành cho demo.
+
+Font của màn đăng nhập được phục vụ cùng ứng dụng. Giấy phép SIL Open Font
+License nằm trong `public/licenses/`.
 
 ## 4. Các lệnh khác
 

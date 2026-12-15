@@ -27,7 +27,11 @@ function getInitials(name: string): string {
   return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
 }
 
-export function App() {
+interface AppProps {
+  onLogout: () => void;
+}
+
+export function App({ onLogout }: AppProps) {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem(THEME_KEY) === 'true';
@@ -231,13 +235,7 @@ export function App() {
               Xóa ảnh đại diện
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setAccountMenuOpen(false);
-              alert('Chức năng đăng xuất sẽ hoạt động sau khi kết nối Backend.');
-            }}
-          >
+          <button type="button" onClick={onLogout}>
             <Icon name="logout" size={18} />
             Đăng xuất
           </button>
