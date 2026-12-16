@@ -1,14 +1,18 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
-import './styles/app.css';
+import '@fontsource/be-vietnam-pro/400.css';
+import '@fontsource/be-vietnam-pro/500.css';
+import '@fontsource/be-vietnam-pro/600.css';
+import '@fontsource/be-vietnam-pro/700.css';
+import { App } from '@/App';
+import '@/index.css';
 
-const rootEl = document.getElementById('root');
-if (!rootEl) {
+const rootElement = document.getElementById('root');
+if (!rootElement) {
   throw new Error('Không tìm thấy #root');
 }
 
-createRoot(rootEl).render(
+createRoot(rootElement).render(
   <StrictMode>
     <App />
   </StrictMode>,
