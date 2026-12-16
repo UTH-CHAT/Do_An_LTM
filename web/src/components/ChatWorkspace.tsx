@@ -11,6 +11,18 @@ import { GroupDetails } from './GroupDetails';
 import { Icon } from './Icons';
 import { Rail, type NavTab } from './Rail';
 import { SettingsModal, type UserProfile } from './SettingsModal';
+import { CallModal, type CallMode } from './chat/CallModal';
+import { MeetingReminderBar } from './meetings/MeetingReminderBar';
+import { MeetingsPanel, type InstantMeetingOptions } from './meetings/MeetingsPanel';
+import { type ScheduleMeetingFormValues } from './meetings/ScheduleMeetingDialog';
+import {
+  generateMeetingCode,
+  isMeetingInReminderWindow,
+  loadMeetings,
+  MEETINGS_STORAGE_KEY,
+  type JoinPolicy,
+  type MeetingItem,
+} from '@/data/meetings';
 import {
   CreateGroupDialog,
   type CreateGroupPayload,
@@ -30,16 +42,30 @@ import {
   initialFilesByConv,
   initialMembersByConv,
   initialMessages,
+  type AttachmentItem,
   type ChatMessage,
   type ConversationItem,
   type DirectoryUser,
   type GroupMembershipEvent,
   type MemberItem,
+  type MessageReplyRef,
   type SharedFileItem,
 } from '@/data/mockChat';
 
 const THEME_KEY = 'uth-chat-dark-mode';
 const WORKSPACE_STORAGE_KEY = 'uth-chat-workspace-v1';
+const DRAFTS_STORAGE_KEY = 'uth-chat-drafts-v1';
+
+function loadDrafts(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(DRAFTS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
 const COMPACT_CHAT_QUERY = '(max-width: 900px)';
 const EMPTY_MESSAGES: ChatMessage[] = [];
 const EMPTY_MEMBERS: MemberItem[] = [];
@@ -50,8 +76,13 @@ interface PersistedWorkspace {
   messagesByConv: Record<string, ChatMessage[]>;
   membersByConv: Record<string, MemberItem[]>;
   filesByConv: Record<string, SharedFileItem[]>;
+  pinnedConvIdsByUser: Record<string, string[]>;
   selectedId: string;
 }
+
+const DEFAULT_PINNED_BY_USER: Record<string, string[]> = {
+  [CURRENT_USER_ID]: initialConversations.filter((c) => c.pinned).map((c) => c.id),
+};
 
 function loadWorkspace(): PersistedWorkspace {
   const fallback: PersistedWorkspace = {
@@ -59,6 +90,7 @@ function loadWorkspace(): PersistedWorkspace {
     messagesByConv: initialMessages,
     membersByConv: initialMembersByConv,
     filesByConv: initialFilesByConv,
+    pinnedConvIdsByUser: DEFAULT_PINNED_BY_USER,
     selectedId: initialConversations[0].id,
   };
 
@@ -74,6 +106,7 @@ function loadWorkspace(): PersistedWorkspace {
       messagesByConv: parsed.messagesByConv ?? initialMessages,
       membersByConv: parsed.membersByConv ?? initialMembersByConv,
       filesByConv: parsed.filesByConv ?? initialFilesByConv,
+      pinnedConvIdsByUser: parsed.pinnedConvIdsByUser ?? DEFAULT_PINNED_BY_USER,
       selectedId:
         typeof parsed.selectedId === 'string' &&
         parsed.conversations.some((c) => c.id === parsed.selectedId)
@@ -115,6 +148,7 @@ export function App({ onLogout }: AppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>('chat');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
+  const [draftsByConv, setDraftsByConv] = useState<Record<string, string>>(loadDrafts);
   const [panelOpen, setPanelOpen] = useState(true);
   const [compactLayout, setCompactLayout] =
     useState(() => window.matchMedia(COMPACT_CHAT_QUERY).matches);
@@ -124,6 +158,17 @@ export function App({ onLogout }: AppProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [activeCall, setActiveCall] = useState<{
+    conversationId: string;
+    mode: CallMode;
+  } | null>(null);
+  const [meetings, setMeetings] = useState<MeetingItem[]>(loadMeetings);
+  const [meetingNow, setMeetingNow] = useState<Date>(() => new Date());
+  const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set());
+  const [meetingNotice, setMeetingNotice] = useState<string | null>(null);
+  const [pendingMeetCode, setPendingMeetCode] = useState<string | null>(() =>
+    searchParams.get('meet'),
+  );
   const [groupManagerState, setGroupManagerState] = useState<{
     conversationId: string;
     tab: GroupManageTab;
@@ -216,15 +261,25 @@ export function App({ onLogout }: AppProps) {
     [conversations],
   );
 
+  const pinnedConvIds = useMemo(
+    () => new Set(workspace.pinnedConvIdsByUser[CURRENT_USER_ID] ?? []),
+    [workspace.pinnedConvIdsByUser],
+  );
+
   const visibleConversations = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return conversations.filter((conv) => {
+    const filtered = conversations.filter((conv) => {
       if (filter === 'group' && !conv.isGroup) return false;
       if (filter === 'direct' && conv.isGroup) return false;
       if (!q) return true;
       return `${conv.name} ${conv.preview}`.toLowerCase().includes(q);
     });
-  }, [conversations, search, filter]);
+    return [...filtered].sort((a, b) => {
+      const aPinned = pinnedConvIds.has(a.id) ? 1 : 0;
+      const bPinned = pinnedConvIds.has(b.id) ? 1 : 0;
+      return bPinned - aPinned;
+    });
+  }, [conversations, search, filter, pinnedConvIds]);
 
   const selectedConversation =
     conversations.find((c) => c.id === selectedId) ?? conversations[0];
@@ -265,7 +320,31 @@ export function App({ onLogout }: AppProps) {
     setMobileListOpen(false);
   }
 
-  function handleSendMessage(text: string) {
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(draftsByConv));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [draftsByConv]);
+
+  function handleDraftChange(conversationId: string, value: string) {
+    setDraftsByConv((prev) => {
+      if (!value) {
+        if (!(conversationId in prev)) return prev;
+        const next = { ...prev };
+        delete next[conversationId];
+        return next;
+      }
+      return { ...prev, [conversationId]: value };
+    });
+  }
+
+  function handleSendMessage(
+    text: string,
+    attachment?: AttachmentItem,
+    replyTo?: MessageReplyRef,
+  ) {
     const current = latestWorkspace.current;
     const conversationId = selectedConversation.id;
     const time = getCurrentTime();
@@ -276,7 +355,31 @@ export function App({ onLogout }: AppProps) {
       time,
       text,
       seen: false,
+      attachment,
+      replyTo,
     };
+    const previewLabel = text
+      ? `Bạn: ${text}`
+      : attachment
+        ? `Bạn: [${attachment.kind === 'picture' ? 'Ảnh' : attachment.kind === 'video' ? 'Video' : attachment.kind === 'audio' ? 'Âm thanh' : 'Tệp'}] ${attachment.fileName}`
+        : 'Bạn: Đã gửi một tệp';
+
+    const nextFilesByConv = attachment
+      ? {
+          ...current.filesByConv,
+          [conversationId]: [
+            {
+              id: `file-${createLocalId()}`,
+              kind: attachment.kind,
+              fileName: attachment.fileName,
+              meta: `${attachment.size} · Hôm nay, ${time}`,
+              downloadUrl: attachment.previewUrl,
+            },
+            ...(current.filesByConv[conversationId] ?? []),
+          ],
+        }
+      : current.filesByConv;
+
     commitWorkspace({
       ...current,
       messagesByConv: {
@@ -284,8 +387,199 @@ export function App({ onLogout }: AppProps) {
         [conversationId]: [...(current.messagesByConv[conversationId] ?? []), newMsg],
       },
       conversations: current.conversations.map((conversation) =>
-        conversation.id === conversationId ? { ...conversation, preview: `Bạn: ${text}`, time } : conversation,
+        conversation.id === conversationId ? { ...conversation, preview: previewLabel, time } : conversation,
       ),
+      filesByConv: nextFilesByConv,
+    });
+  }
+
+  function handleTogglePinConversation(conversationId: string) {
+    const current = latestWorkspace.current;
+    const currentList = current.pinnedConvIdsByUser[CURRENT_USER_ID] ?? [];
+    const exists = currentList.includes(conversationId);
+    const nextList = exists
+      ? currentList.filter((id) => id !== conversationId)
+      : [conversationId, ...currentList];
+
+    commitWorkspace({
+      ...current,
+      pinnedConvIdsByUser: {
+        ...current.pinnedConvIdsByUser,
+        [CURRENT_USER_ID]: nextList,
+      },
+    });
+  }
+
+  function handleForwardMessage(targetConversationId: string, sourceMessage: ChatMessage) {
+    if (sourceMessage.recalled || sourceMessage.groupEvent) return;
+    const current = latestWorkspace.current;
+    const time = getCurrentTime();
+    const forwardedMsg: ChatMessage = {
+      id: `fwd-${createLocalId()}`,
+      conversationId: targetConversationId,
+      mine: true,
+      time,
+      text: sourceMessage.text,
+      seen: false,
+      attachment: sourceMessage.attachment,
+      forwarded: true,
+    };
+
+    const previewLabel = forwardedMsg.text
+      ? `Bạn: ${forwardedMsg.text}`
+      : forwardedMsg.attachment
+        ? `Bạn: [Tệp] ${forwardedMsg.attachment.fileName}`
+        : 'Bạn: Đã chuyển tiếp tin nhắn';
+
+    const nextFilesByConv = forwardedMsg.attachment
+      ? {
+          ...current.filesByConv,
+          [targetConversationId]: [
+            {
+              id: `file-${createLocalId()}`,
+              kind: forwardedMsg.attachment.kind,
+              fileName: forwardedMsg.attachment.fileName,
+              meta: `${forwardedMsg.attachment.size} · Hôm nay, ${time}`,
+              downloadUrl: forwardedMsg.attachment.previewUrl,
+            },
+            ...(current.filesByConv[targetConversationId] ?? []),
+          ],
+        }
+      : current.filesByConv;
+
+    commitWorkspace({
+      ...current,
+      messagesByConv: {
+        ...current.messagesByConv,
+        [targetConversationId]: [
+          ...(current.messagesByConv[targetConversationId] ?? []),
+          forwardedMsg,
+        ],
+      },
+      conversations: current.conversations.map((conv) =>
+        conv.id === targetConversationId ? { ...conv, preview: previewLabel, time } : conv,
+      ),
+      filesByConv: nextFilesByConv,
+    });
+  }
+
+  function handleTogglePinMessage(conversationId: string, messageId: string) {
+    const current = latestWorkspace.current;
+    const convMessages = current.messagesByConv[conversationId];
+    if (!convMessages) return;
+
+    const nextMessages = convMessages.map((msg) => {
+      if (msg.id !== messageId || msg.recalled || msg.groupEvent) return msg;
+      return msg.pinnedBy
+        ? { ...msg, pinnedBy: undefined }
+        : { ...msg, pinnedBy: { userId: CURRENT_USER_ID, userName: userProfile.name } };
+    });
+
+    commitWorkspace({
+      ...current,
+      messagesByConv: {
+        ...current.messagesByConv,
+        [conversationId]: nextMessages,
+      },
+    });
+  }
+
+  function handleRecallMessage(conversationId: string, messageId: string) {
+    const current = latestWorkspace.current;
+    const convMessages = current.messagesByConv[conversationId];
+    if (!convMessages) return;
+
+    const nextMessages = convMessages.map((msg) => {
+      if (msg.id !== messageId || !msg.mine || msg.recalled || msg.groupEvent) return msg;
+      return {
+        ...msg,
+        text: 'Tin nhắn đã được thu hồi',
+        recalled: true,
+        attachment: undefined,
+        reactionDetails: [],
+        reactions: [],
+        pinnedBy: undefined,
+      };
+    });
+
+    const latestMsg = nextMessages[nextMessages.length - 1];
+    const isLatestRecalled = latestMsg?.id === messageId && latestMsg.recalled;
+
+    commitWorkspace({
+      ...current,
+      messagesByConv: {
+        ...current.messagesByConv,
+        [conversationId]: nextMessages,
+      },
+      conversations: isLatestRecalled
+        ? current.conversations.map((conv) =>
+            conv.id === conversationId
+              ? { ...conv, preview: 'Bạn đã thu hồi một tin nhắn' }
+              : conv,
+          )
+        : current.conversations,
+    });
+  }
+
+  function handleDeleteMessageForMe(conversationId: string, messageId: string) {
+    const current = latestWorkspace.current;
+    const convMessages = current.messagesByConv[conversationId];
+    if (!convMessages) return;
+
+    const nextMessages = convMessages.map((msg) => {
+      if (msg.id !== messageId) return msg;
+      const existing = msg.deletedForUserIds ?? [];
+      if (existing.includes(CURRENT_USER_ID)) return msg;
+      return {
+        ...msg,
+        deletedForUserIds: [...existing, CURRENT_USER_ID],
+      };
+    });
+
+    commitWorkspace({
+      ...current,
+      messagesByConv: {
+        ...current.messagesByConv,
+        [conversationId]: nextMessages,
+      },
+    });
+  }
+
+  function handleToggleReaction(conversationId: string, messageId: string, emoji: string) {
+    const current = latestWorkspace.current;
+    const convMessages = current.messagesByConv[conversationId];
+    if (!convMessages) return;
+
+    const nextMessages = convMessages.map((msg) => {
+      if (msg.id !== messageId || msg.groupEvent) return msg;
+      const existing = msg.reactionDetails ?? [];
+      const alreadyReacted = existing.some(
+        (item) => item.userId === CURRENT_USER_ID && item.emoji === emoji,
+      );
+      const nextReactions = alreadyReacted
+        ? existing.filter(
+            (item) => !(item.userId === CURRENT_USER_ID && item.emoji === emoji),
+          )
+        : [
+            ...existing,
+            {
+              emoji,
+              userId: CURRENT_USER_ID,
+              userName: 'Bạn',
+              userInitials: getInitials(userProfile.name),
+              userAvatar: 'person-teal' as const,
+            },
+          ];
+
+      return { ...msg, reactionDetails: nextReactions };
+    });
+
+    commitWorkspace({
+      ...current,
+      messagesByConv: {
+        ...current.messagesByConv,
+        [conversationId]: nextMessages,
+      },
     });
   }
 
@@ -497,6 +791,283 @@ export function App({ onLogout }: AppProps) {
     return true;
   }
 
+  const activeCallConversation = activeCall
+    ? conversations.find((c) => c.id === activeCall.conversationId) ?? null
+    : null;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MEETINGS_STORAGE_KEY, JSON.stringify(meetings));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [meetings]);
+
+  useEffect(() => {
+    const meetParam = searchParams.get('meet');
+    if (meetParam) {
+      setActiveTab('calls');
+      setPendingMeetCode(meetParam);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setMeetingNow(new Date()), 10000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const reminderMeetings = useMemo(
+    () => meetings.filter((m) => isMeetingInReminderWindow(m, meetingNow)),
+    [meetings, meetingNow],
+  );
+
+  useEffect(() => {
+    if (!meetingNotice) return;
+    const timer = window.setTimeout(() => setMeetingNotice(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [meetingNotice]);
+
+  function handleStartCall(conversationId: string, mode: CallMode) {
+    setActiveCall({ conversationId, mode });
+  }
+
+  function handleEndCall() {
+    setActiveCall(null);
+  }
+
+  function clearMeetParam() {
+    setPendingMeetCode(null);
+    if (searchParams.has('meet')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('meet');
+      setSearchParams(next, { replace: true });
+    }
+  }
+
+  function handleCreateInstantMeeting(options?: InstantMeetingOptions): MeetingItem {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    const startH = String(now.getHours()).padStart(2, '0');
+    const startMin = String(now.getMinutes()).padStart(2, '0');
+    const endDate = new Date(now.getTime() + 60 * 60 * 1000);
+    const endH = String(endDate.getHours()).padStart(2, '0');
+    const endMin = String(endDate.getMinutes()).padStart(2, '0');
+
+    const created: MeetingItem = {
+      id: `meet-${createLocalId()}`,
+      code: generateMeetingCode(),
+      title: options?.title.trim() || `Phòng họp của ${userProfile.name}`,
+      description: '',
+      date: `${y}-${m}-${d}`,
+      startTime: `${startH}:${startMin}`,
+      endTime: `${endH}:${endMin}`,
+      hostUserId: CURRENT_USER_ID,
+      hostName: userProfile.name,
+      hostEmail: userProfile.email,
+      joinPolicy: options?.joinPolicy ?? 'direct',
+      invitedUserIds: [],
+      status: 'live',
+      participants: [
+        {
+          id: CURRENT_USER_ID,
+          name: `${userProfile.name} (Bạn)`,
+          email: userProfile.email,
+          initials: getInitials(userProfile.name),
+          avatarKind: 'person-teal',
+          isHost: true,
+          muted: false,
+          cameraOn: false,
+        },
+      ],
+      waitingRoom: [],
+    };
+    setMeetings((prev) => [created, ...prev]);
+    return created;
+  }
+
+  function handleSaveScheduledMeeting(payload: ScheduleMeetingFormValues, editingId?: string) {
+    if (editingId) {
+      setMeetings((prev) =>
+        prev.map((item) => {
+          if (item.id !== editingId) return item;
+          return {
+            ...item,
+            title: payload.title,
+            description: payload.description,
+            date: payload.date,
+            startTime: payload.startTime,
+            endTime: payload.endTime,
+            joinPolicy: payload.joinPolicy,
+            invitedUserIds: payload.invitedUserIds,
+          };
+        }),
+      );
+      setMeetingNotice('Đã cập nhật lịch cuộc họp.');
+      return;
+    }
+
+    const invitedParticipants = payload.invitedUserIds
+      .map((id) => directoryUsers.find((u) => u.id === id))
+      .filter((u): u is DirectoryUser => Boolean(u))
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        initials: u.initials,
+        avatarKind: u.avatarKind,
+        isHost: false,
+        muted: true,
+        cameraOn: false,
+      }));
+
+    const created: MeetingItem = {
+      id: `meet-${createLocalId()}`,
+      code: generateMeetingCode(),
+      title: payload.title,
+      description: payload.description,
+      date: payload.date,
+      startTime: payload.startTime,
+      endTime: payload.endTime,
+      hostUserId: CURRENT_USER_ID,
+      hostName: userProfile.name,
+      hostEmail: userProfile.email,
+      joinPolicy: payload.joinPolicy,
+      invitedUserIds: payload.invitedUserIds,
+      status: 'upcoming',
+      participants: [
+        {
+          id: CURRENT_USER_ID,
+          name: `${userProfile.name} (Bạn)`,
+          email: userProfile.email,
+          initials: getInitials(userProfile.name),
+          avatarKind: 'person-teal',
+          isHost: true,
+          muted: false,
+          cameraOn: false,
+        },
+        ...invitedParticipants,
+      ],
+      waitingRoom: [],
+    };
+    setMeetings((prev) => [created, ...prev]);
+    setMeetingNotice(`Đã lên lịch cuộc họp "${payload.title}".`);
+  }
+
+  function handleEnterMeetingLive(meetingId: string) {
+    setMeetings((prev) =>
+      prev.map((item) =>
+        item.id === meetingId && item.status === 'upcoming'
+          ? { ...item, status: 'live' }
+          : item,
+      ),
+    );
+  }
+
+  function handleEndMeetingForAll(meetingId: string, durationText: string) {
+    setMeetings((prev) =>
+      prev.map((item) =>
+        item.id === meetingId
+          ? { ...item, status: 'ended', durationText, waitingRoom: [] }
+          : item,
+      ),
+    );
+    setMeetingNotice('Đã kết thúc cuộc họp cho tất cả thành viên.');
+  }
+
+  function handleUpdateJoinPolicy(meetingId: string, policy: JoinPolicy) {
+    setMeetings((prev) =>
+      prev.map((item) => {
+        if (item.id !== meetingId || item.hostUserId !== CURRENT_USER_ID) return item;
+        return { ...item, joinPolicy: policy };
+      }),
+    );
+    setMeetingNotice(
+      policy === 'approval'
+        ? 'Đã chuyển sang chế độ: Cần phê duyệt.'
+        : 'Đã chuyển sang chế độ: Vào thẳng.',
+    );
+  }
+
+  function handleApproveAttendee(meetingId: string, attendeeId: string) {
+    setMeetings((prev) =>
+      prev.map((item) => {
+        if (item.id !== meetingId || item.hostUserId !== CURRENT_USER_ID) return item;
+        const target = item.waitingRoom.find((w) => w.id === attendeeId);
+        if (!target) return item;
+        const alreadyIn = item.participants.some((p) => p.id === target.id);
+        return {
+          ...item,
+          waitingRoom: item.waitingRoom.filter((w) => w.id !== attendeeId),
+          participants: alreadyIn
+            ? item.participants
+            : [
+                ...item.participants,
+                {
+                  id: target.id,
+                  name: target.name,
+                  email: target.email,
+                  initials: target.initials,
+                  avatarKind: target.avatarKind,
+                  isHost: false,
+                  muted: true,
+                  cameraOn: false,
+                },
+              ],
+        };
+      }),
+    );
+    setMeetingNotice('Đã phê duyệt người tham gia vào phòng họp.');
+  }
+
+  function handleRejectAttendee(meetingId: string, attendeeId: string) {
+    setMeetings((prev) =>
+      prev.map((item) => {
+        if (item.id !== meetingId || item.hostUserId !== CURRENT_USER_ID) return item;
+        return {
+          ...item,
+          waitingRoom: item.waitingRoom.filter((w) => w.id !== attendeeId),
+        };
+      }),
+    );
+    setMeetingNotice('Đã từ chối yêu cầu tham gia.');
+  }
+
+  function handleSimulateJoinRequest(meetingId: string) {
+    setMeetings((prev) =>
+      prev.map((item) => {
+        if (item.id !== meetingId || item.hostUserId !== CURRENT_USER_ID) return item;
+        const usedIds = new Set([
+          ...item.participants.map((p) => p.id),
+          ...item.waitingRoom.map((w) => w.id),
+        ]);
+        const candidate = directoryUsers.find((u) => !usedIds.has(u.id));
+        const nextAttendee = candidate
+          ? {
+              id: candidate.id,
+              name: candidate.name,
+              email: candidate.email,
+              initials: candidate.initials,
+              avatarKind: candidate.avatarKind,
+              requestedAt: getCurrentTime(),
+            }
+          : {
+              id: `guest-${createLocalId()}`,
+              name: `Sinh viên UTH #${item.waitingRoom.length + 1}`,
+              email: `sv${item.waitingRoom.length + 1}@sv.ut.edu.vn`,
+              initials: 'SV',
+              avatarKind: 'person-blue' as const,
+              requestedAt: getCurrentTime(),
+            };
+        return {
+          ...item,
+          waitingRoom: [...item.waitingRoom, nextAttendee],
+        };
+      }),
+    );
+  }
+
   function handleAvatarFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -516,6 +1087,7 @@ export function App({ onLogout }: AppProps) {
       ref={workspaceRef}
       className={`app${showingDetails ? '' : ' closed'}`}
       data-chat-view={showingConversationList ? 'list' : 'thread'}
+      data-active-tab={activeTab}
     >
       <Rail
         activeTab={activeTab}
@@ -541,10 +1113,15 @@ export function App({ onLogout }: AppProps) {
         <>
           <ConversationList
             conversations={visibleConversations}
+            allConversations={conversations}
+            draftsByConv={draftsByConv}
+            pinnedConvIds={pinnedConvIds}
             selectedId={selectedConversation.id}
             search={search}
             filter={filter}
             onSelect={selectConversation}
+            onTogglePinConversation={handleTogglePinConversation}
+            onStartDirectChat={handleStartDirectChat}
             onSearchChange={setSearch}
             onFilterChange={setFilter}
             onOpenNewChat={() => setNewChatOpen(true)}
@@ -552,6 +1129,7 @@ export function App({ onLogout }: AppProps) {
           />
           <ChatPanel
             conversation={selectedConversation}
+            allConversations={conversations}
             messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
             panelOpen={showingDetails}
             onTogglePanel={() => {
@@ -559,6 +1137,22 @@ export function App({ onLogout }: AppProps) {
               setOpen((open) => !open);
             }}
             onSendMessage={handleSendMessage}
+            draft={draftsByConv[selectedConversation.id] ?? ''}
+            onDraftChange={(value) => handleDraftChange(selectedConversation.id, value)}
+            onToggleReaction={(messageId, emoji) =>
+              handleToggleReaction(selectedConversation.id, messageId, emoji)
+            }
+            onForwardMessage={handleForwardMessage}
+            onTogglePinMessage={(messageId) =>
+              handleTogglePinMessage(selectedConversation.id, messageId)
+            }
+            onRecallMessage={(messageId) =>
+              handleRecallMessage(selectedConversation.id, messageId)
+            }
+            onDeleteMessageForMe={(messageId) =>
+              handleDeleteMessageForMe(selectedConversation.id, messageId)
+            }
+            onStartCall={(mode) => handleStartCall(selectedConversation.id, mode)}
             scrollPositions={scrollPositions.current}
             visible={!showingConversationList}
             onShowConversations={compactLayout ? () => {
@@ -570,6 +1164,7 @@ export function App({ onLogout }: AppProps) {
             <GroupDetails
               key={selectedConversation.id}
               conversation={selectedConversation}
+              messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
               members={currentMembers}
               files={currentFiles}
               canManageGroup={canManageGroup}
@@ -587,6 +1182,34 @@ export function App({ onLogout }: AppProps) {
             />
           )}
         </>
+      ) : activeTab === 'calls' ? (
+        <MeetingsPanel
+          meetings={meetings}
+          reminderMeetings={reminderMeetings}
+          dismissedReminderIds={dismissedReminderIds}
+          now={meetingNow}
+          userName={userProfile.name}
+          userInitials={getInitials(userProfile.name)}
+          userEmail={userProfile.email}
+          autoOpenCode={pendingMeetCode}
+          onClearAutoOpenCode={clearMeetParam}
+          onDismissReminder={(meetingId) => {
+            setDismissedReminderIds((prev) => {
+              const next = new Set(prev);
+              next.add(meetingId);
+              return next;
+            });
+          }}
+          onCreateInstantMeeting={handleCreateInstantMeeting}
+          onSaveScheduledMeeting={handleSaveScheduledMeeting}
+          onEnterMeetingLive={handleEnterMeetingLive}
+          onEndMeetingForAll={handleEndMeetingForAll}
+          onUpdateJoinPolicy={handleUpdateJoinPolicy}
+          onApproveAttendee={handleApproveAttendee}
+          onRejectAttendee={handleRejectAttendee}
+          onSimulateJoinRequest={handleSimulateJoinRequest}
+          onNotify={setMeetingNotice}
+        />
       ) : (
         <section className="placeholder-panel">
           <div className="placeholder-card">
@@ -679,6 +1302,17 @@ export function App({ onLogout }: AppProps) {
         />
       )}
 
+      {activeCall && activeCallConversation && (
+        <CallModal
+          open
+          mode={activeCall.mode}
+          conversation={activeCallConversation}
+          members={membersByConv[activeCallConversation.id] ?? EMPTY_MEMBERS}
+          currentUserName={userProfile.name}
+          onEndCall={handleEndCall}
+        />
+      )}
+
       {searchParams.has('invite') && (
         <GroupInviteDialog
           key={inviteCode}
@@ -687,6 +1321,35 @@ export function App({ onLogout }: AppProps) {
           onClose={closeInvite}
           onJoin={handleJoinByInvite}
         />
+      )}
+
+      {activeTab !== 'calls' && (
+        <MeetingReminderBar
+          meetings={reminderMeetings}
+          now={meetingNow}
+          dismissedIds={dismissedReminderIds}
+          onJoinRoom={(meeting) => {
+            setActiveTab('calls');
+            setPendingMeetCode(meeting.code);
+          }}
+          onDismiss={(meetingId) => {
+            setDismissedReminderIds((prev) => {
+              const next = new Set(prev);
+              next.add(meetingId);
+              return next;
+            });
+          }}
+        />
+      )}
+
+      {meetingNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-[70] rounded-xl bg-[#08493a] px-4 py-2.5 text-xs font-medium text-white shadow-lg"
+        >
+          {meetingNotice}
+        </div>
       )}
     </main>
   );

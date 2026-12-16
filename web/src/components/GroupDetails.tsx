@@ -1,13 +1,52 @@
-import { useState } from 'react';
-import { Link2 } from 'lucide-react';
-import type { ConversationItem, MemberItem, SharedFileItem } from '../data/mockChat';
+import { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  Link2,
+  Mic,
+  Play,
+  Video,
+} from 'lucide-react';
+import {
+  CURRENT_USER_ID,
+  type ChatMessage,
+  type ConversationItem,
+  type MemberItem,
+  type SharedFileItem,
+} from '@/data/mockChat';
+import { saveFileWithPicker } from '@/lib/download';
+import { cn } from '@/lib/utils';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from './ui/dialog';
 import { Input } from './ui/input';
 import type { GroupManageTab } from './AddMemberModal';
 import { AvatarBadge } from './AvatarBadge';
 import { Icon } from './Icons';
 
+type SharedTab = 'media' | 'files' | 'links';
+
+interface ExtractedLink {
+  id: string;
+  url: string;
+  host: string;
+  sender: string;
+  time: string;
+}
+
+const URL_REGEX = /https?:\/\/[^\s<>"']+/gi;
+
 interface GroupDetailsProps {
   conversation: ConversationItem;
+  messages: ChatMessage[];
   members: MemberItem[];
   files: SharedFileItem[];
   canManageGroup: boolean;
@@ -19,6 +58,7 @@ interface GroupDetailsProps {
 
 export function GroupDetails({
   conversation,
+  messages,
   members,
   files,
   canManageGroup,
@@ -28,9 +68,58 @@ export function GroupDetails({
   onOpenSettings,
 }: GroupDetailsProps) {
   const memberCount = conversation.isGroup ? members.length : 2;
+  const [view, setView] = useState<'overview' | 'shared'>('overview');
+  const [sharedTab, setSharedTab] = useState<SharedTab>('media');
+  const [previewItem, setPreviewItem] = useState<SharedFileItem | null>(null);
   const [copying, setCopying] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
+
+  const mediaItems = useMemo(
+    () => files.filter((file) => file.kind === 'picture' || file.kind === 'video'),
+    [files],
+  );
+
+  const documentItems = useMemo(
+    () => files.filter((file) => file.kind !== 'picture' && file.kind !== 'video'),
+    [files],
+  );
+
+  const sharedLinks = useMemo<ExtractedLink[]>(() => {
+    const result: ExtractedLink[] = [];
+    const seen = new Set<string>();
+
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (msg.recalled || msg.groupEvent || msg.deletedForUserIds?.includes(CURRENT_USER_ID)) {
+        continue;
+      }
+      const matches = msg.text.match(URL_REGEX);
+      if (!matches) continue;
+      for (const rawUrl of matches) {
+        const cleaned = rawUrl.replace(/[.,;!?)]+$/, '');
+        const key = `${msg.id}-${cleaned}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        let host = cleaned;
+        try {
+          host = new URL(cleaned).hostname;
+        } catch {
+          // Keep raw string
+        }
+        result.push({
+          id: key,
+          url: cleaned,
+          host,
+          sender: msg.mine ? 'Bạn' : msg.senderName ?? conversation.name,
+          time: msg.time,
+        });
+      }
+    }
+    return result;
+  }, [messages, conversation.name]);
+
+  const totalSharedCount = mediaItems.length + documentItems.length + sharedLinks.length;
 
   async function copyInvite() {
     setCopying(true);
@@ -48,13 +137,300 @@ export function GroupDetails({
     setCopying(false);
   }
 
+  if (view === 'shared') {
+    return (
+      <aside className="details flex flex-col" aria-label="Kho lưu trữ tệp đã chia sẻ">
+        <div className="detailhead">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="icon cursor-pointer"
+              title="Quay lại thông tin nhóm"
+              aria-label="Quay lại thông tin nhóm"
+              onClick={() => setView('overview')}
+            >
+              <ArrowLeft size={18} aria-hidden="true" />
+            </button>
+            <h2>Kho lưu trữ</h2>
+          </div>
+          <button
+            type="button"
+            className="icon cursor-pointer"
+            title="Đóng thông tin"
+            aria-label="Đóng thông tin"
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Phân loại nội dung đã chia sẻ"
+          className="grid grid-cols-3 gap-1 border-b border-border px-3 py-2.5"
+        >
+          {(
+            [
+              { id: 'media', label: `Ảnh/Video`, count: mediaItems.length },
+              { id: 'files', label: `File`, count: documentItems.length },
+              { id: 'links', label: `Link`, count: sharedLinks.length },
+            ] as const
+          ).map((tab) => {
+            const active = sharedTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSharedTab(tab.id)}
+                className={cn(
+                  'cursor-pointer rounded-xl px-2 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line',
+                  active
+                    ? 'bg-uth-mint-soft text-uth-deep dark:bg-uth-deeper dark:text-uth-mint'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {tab.label} ({tab.count})
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3.5">
+          {sharedTab === 'media' && (
+            mediaItems.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-muted-foreground">
+                <ImageIcon className="mb-2 h-8 w-8 opacity-45" aria-hidden="true" />
+                Chưa có ảnh hoặc video nào được chia sẻ.
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {mediaItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-muted/50"
+                  >
+                    {item.kind === 'picture' && item.downloadUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewItem(item)}
+                        title={item.fileName}
+                        aria-label={`Xem ảnh ${item.fileName}`}
+                        className="block h-full w-full cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line"
+                      >
+                        <img
+                          src={item.downloadUrl}
+                          alt={item.fileName}
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                        />
+                      </button>
+                    ) : item.kind === 'video' && item.downloadUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewItem(item)}
+                        title={item.fileName}
+                        aria-label={`Xem video ${item.fileName}`}
+                        className="relative block h-full w-full cursor-pointer overflow-hidden bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line"
+                      >
+                        <video
+                          src={item.downloadUrl}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25"
+                        >
+                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white shadow">
+                            <Play className="ml-0.5 h-4 w-4 fill-current" />
+                          </span>
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void saveFileWithPicker(item.fileName, item.downloadUrl, item.meta);
+                        }}
+                        title={`Tải ${item.fileName}`}
+                        className="flex h-full w-full cursor-pointer flex-col items-center justify-center gap-1 p-2 text-center text-uth-deep hover:bg-uth-mint-soft/70 dark:text-uth-mint"
+                      >
+                        {item.kind === 'video' ? (
+                          <Film className="h-5 w-5" aria-hidden="true" />
+                        ) : (
+                          <ImageIcon className="h-5 w-5" aria-hidden="true" />
+                        )}
+                        <span className="w-full truncate text-[10px] font-medium text-foreground">
+                          {item.fileName}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      title="Tải xuống"
+                      aria-label={`Tải ${item.fileName}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void saveFileWithPicker(item.fileName, item.downloadUrl, item.meta);
+                      }}
+                      className="absolute bottom-1 right-1 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {sharedTab === 'files' && (
+            documentItems.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-muted-foreground">
+                <FileText className="mb-2 h-8 w-8 opacity-45" aria-hidden="true" />
+                Chưa có tệp tài liệu nào được chia sẻ.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {documentItems.map((file) => (
+                  <div
+                    key={file.id}
+                    className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-background/60 p-2.5"
+                  >
+                    <span className={`filetype shrink-0 ${file.kind}`}>
+                      {file.kind === 'word' ? (
+                        'W'
+                      ) : file.kind === 'pdf' ? (
+                        'PDF'
+                      ) : file.kind === 'video' ? (
+                        <Video size={16} aria-hidden="true" />
+                      ) : file.kind === 'audio' ? (
+                        <Mic size={16} aria-hidden="true" />
+                      ) : (
+                        <FileText size={16} aria-hidden="true" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-foreground" title={file.fileName}>
+                        {file.fileName}
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">{file.meta}</p>
+                    </div>
+                    <button
+                      type="button"
+                      title="Tải tệp xuống"
+                      aria-label={`Tải ${file.fileName}`}
+                      onClick={() => {
+                        void saveFileWithPicker(file.fileName, file.downloadUrl, file.meta);
+                      }}
+                      className="icon shrink-0 cursor-pointer text-muted-foreground hover:text-uth-deep dark:hover:text-uth-mint"
+                    >
+                      <Download size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+          {sharedTab === 'links' && (
+            sharedLinks.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-muted-foreground">
+                <Link2 className="mb-2 h-8 w-8 opacity-45" aria-hidden="true" />
+                Chưa có đường dẫn (link) nào được chia sẻ trong hội thoại này.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {sharedLinks.map((link) => (
+                  <a
+                    key={link.id}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-background/60 p-2.5 transition-colors hover:border-uth-line hover:bg-uth-mint-soft/50 dark:hover:bg-uth-deeper/50"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-uth-mint-soft text-uth-deep dark:bg-uth-deeper dark:text-uth-mint">
+                      <Link2 className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-semibold text-foreground">
+                        {link.host}
+                      </span>
+                      <span className="block truncate text-[11px] text-uth-deep dark:text-uth-mint">
+                        {link.url}
+                      </span>
+                      <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                        {link.sender} · {link.time}
+                      </span>
+                    </span>
+                    <ExternalLink className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </a>
+                ))}
+              </div>
+            )
+          )}
+        </div>
+
+        <Dialog open={Boolean(previewItem)} onOpenChange={(next) => !next && setPreviewItem(null)}>
+          <DialogContent className="max-w-3xl gap-3 overflow-hidden p-4 sm:p-5">
+            <DialogHeader>
+              <DialogTitle className="truncate text-base">
+                {previewItem?.fileName ?? 'Xem phương tiện'}
+              </DialogTitle>
+              <DialogDescription>{previewItem?.meta ?? ''}</DialogDescription>
+            </DialogHeader>
+            {previewItem?.downloadUrl && (
+              <div className="flex items-center justify-center overflow-hidden rounded-xl bg-black/90 p-2">
+                {previewItem.kind === 'video' ? (
+                  <video
+                    src={previewItem.downloadUrl}
+                    controls
+                    autoPlay
+                    className="max-h-[72dvh] max-w-full rounded-lg"
+                  />
+                ) : (
+                  <img
+                    src={previewItem.downloadUrl}
+                    alt={previewItem.fileName}
+                    className="max-h-[72dvh] max-w-full rounded-lg object-contain"
+                  />
+                )}
+              </div>
+            )}
+            {previewItem && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void saveFileWithPicker(
+                      previewItem.fileName,
+                      previewItem.downloadUrl,
+                      previewItem.meta,
+                    );
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-uth-deep px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-uth-deeper"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  {previewItem.kind === 'video' ? 'Tải video xuống' : 'Tải ảnh xuống'}
+                </button>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      </aside>
+    );
+  }
+
   return (
     <aside className="details" aria-label={conversation.isGroup ? 'Thông tin nhóm' : 'Thông tin hội thoại'}>
       <div className="detailhead">
         <h2>{conversation.isGroup ? 'Thông tin nhóm' : 'Thông tin hội thoại'}</h2>
         <button
           type="button"
-          className="icon"
+          className="icon cursor-pointer"
           title="Đóng thông tin"
           aria-label="Đóng thông tin"
           onClick={onClose}
@@ -84,7 +460,7 @@ export function GroupDetails({
           {canManageGroup && (
             <button
               type="button"
-              className="icon"
+              className="icon cursor-pointer"
               title="Chỉnh sửa tên, mô tả & ảnh nhóm"
               aria-label="Chỉnh sửa thông tin nhóm"
               onClick={() => onOpenGroupManager('edit')}
@@ -97,7 +473,11 @@ export function GroupDetails({
 
       <div className="section">
         {conversation.isGroup && (
-          <button type="button" className="detailrow" onClick={() => onOpenGroupManager('members')}>
+          <button
+            type="button"
+            className="detailrow cursor-pointer"
+            onClick={() => onOpenGroupManager('members')}
+          >
             <Icon name="groups" />
             <span>Thành viên ({memberCount})</span>
             <Icon name="chevronRight" />
@@ -107,14 +487,19 @@ export function GroupDetails({
           <>
             <button
               type="button"
-              className="detailrow"
+              className="detailrow cursor-pointer"
               onClick={() => onOpenGroupManager('add')}
             >
               <Icon name="contacts" />
               <span>Thêm thành viên</span>
               <Icon name="chevronRight" />
             </button>
-            <button type="button" className="detailrow" disabled={copying} onClick={copyInvite}>
+            <button
+              type="button"
+              className="detailrow cursor-pointer"
+              disabled={copying}
+              onClick={copyInvite}
+            >
               <Link2 size={20} aria-hidden="true" />
               <span>Sao chép link mời nhóm</span>
               <Icon name="chevronRight" />
@@ -133,59 +518,24 @@ export function GroupDetails({
             )}
           </>
         )}
-        <button type="button" className="detailrow">
+        <button
+          type="button"
+          className="detailrow cursor-pointer"
+          onClick={() => setView('shared')}
+        >
           <Icon name="file" />
-          <span>Tệp đã chia sẻ ({files.length})</span>
+          <span>Tệp đã chia sẻ ({totalSharedCount})</span>
           <Icon name="chevronRight" />
         </button>
-        <button type="button" className="detailrow" onClick={onOpenSettings}>
+        <button
+          type="button"
+          className="detailrow cursor-pointer"
+          onClick={onOpenSettings}
+        >
           <Icon name="settings" />
           <span>Cài đặt giao diện</span>
           <Icon name="chevronRight" />
         </button>
-      </div>
-
-      {conversation.isGroup && (
-        <div className="section">
-          <h3>Thành viên nhóm</h3>
-          {members.slice(0, 4).map((member) => (
-            <div className="member" key={member.id}>
-              <AvatarBadge kind={member.avatarKind} initials={member.initials} size="tiny" />
-              <span>
-                <strong>{member.name}</strong>
-                <small>
-                  {member.groupRole === 'OWNER' ? 'OWNER · Chủ nhóm' : `MEMBER · ${member.role}`}
-                </small>
-              </span>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="link"
-            onClick={() => onOpenGroupManager('members')}
-          >
-            Xem tất cả thành viên ({memberCount}) ›
-          </button>
-        </div>
-      )}
-
-      <div className="section">
-        <h3>Tệp đã chia sẻ gần đây</h3>
-        {files.length === 0 ? (
-          <small style={{ color: 'var(--muted)' }}>Chưa có tệp nào được chia sẻ.</small>
-        ) : (
-          files.map((file) => (
-            <div className="shared" key={file.id}>
-              <span className={`filetype ${file.kind}`}>
-                {file.kind === 'word' ? 'W' : file.kind === 'pdf' ? 'PDF' : <Icon name="picture" size={18} />}
-              </span>
-              <span>
-                <strong>{file.fileName}</strong>
-                <small>{file.meta}</small>
-              </span>
-            </div>
-          ))
-        )}
       </div>
     </aside>
   );
