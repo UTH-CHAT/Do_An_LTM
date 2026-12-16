@@ -169,6 +169,11 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
   return (
     <main className="login-page">
+      {!result && (
+        <a className="login-home-link" href="/">
+          <Icon name="arrowLeft" size={16} /> Trang chủ
+        </a>
+      )}
       <div
         className={`login-card${success ? ' login-card--success' : ''}${returning ? ' login-card--returning' : ''}`}
         ref={cardRef}

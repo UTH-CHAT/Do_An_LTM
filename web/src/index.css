@@ -1,0 +1,83 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 147 47% 97%;
+    --foreground: 162 79% 16%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 162 79% 16%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 162 79% 16%;
+
+    --primary: 162 78% 20%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 150 45% 89%;
+    --secondary-foreground: 162 79% 16%;
+
+    --muted: 147 43% 94%;
+    --muted-foreground: 162 32% 35%;
+
+    --accent: 151 49% 71%;
+    --accent-foreground: 162 79% 14%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 150 38% 82%;
+    --input: 150 38% 82%;
+    --ring: 151 49% 71%;
+
+    --radius: 0.875rem;
+  }
+
+  .dark {
+    --background: 164 60% 7%;
+    --foreground: 148 36% 94%;
+
+    --card: 163 54% 11%;
+    --card-foreground: 148 36% 94%;
+
+    --popover: 163 54% 11%;
+    --popover-foreground: 148 36% 94%;
+
+    --primary: 151 49% 71%;
+    --primary-foreground: 162 79% 14%;
+
+    --secondary: 163 44% 16%;
+    --secondary-foreground: 148 36% 94%;
+
+    --muted: 163 40% 15%;
+    --muted-foreground: 150 24% 72%;
+
+    --accent: 162 65% 24%;
+    --accent-foreground: 148 36% 96%;
+
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 162 34% 22%;
+    --input: 162 34% 22%;
+    --ring: 151 49% 71%;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    margin: 0;
+  }
+}

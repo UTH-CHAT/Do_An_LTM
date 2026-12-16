@@ -3,6 +3,7 @@
 Giao diện trò chuyện nội bộ **UTH CHAT** xây dựng bằng **React + TypeScript + Vite**, bám sát thiết kế 4 cột (Thanh điều hướng UTH màu xanh ngọc `#087b78`, Danh sách trò chuyện, Khung chat, Thông tin nhóm).
 
 ## 1. Tính năng giao diện đã có
+- **Landing Page tại `/`:** Giới thiệu UTH CHAT, tính năng dự kiến, các bước bắt đầu, cộng đồng và FAQ. Có chế độ tối theo hệ điều hành và xem trước ảnh đã chọn trên thiết bị.
 - **Bố cục 4 cột hoàn chỉnh:** Thanh điều hướng trái (`UTH`), Danh sách trò chuyện (tìm kiếm, lọc `Tất cả` / `Nhóm` / `Cá nhân`), Khung trò chuyện, Panel `Thông tin nhóm` (đóng/mở được, thêm thành viên).
 - **Cài đặt Chế độ Sáng / Tối (Dark Mode):** Ấn vào nút **Cài đặt** ở góc dưới thanh trái (hoặc trong menu Avatar / Thông tin nhóm) để mở hộp thoại Cài đặt có **nút gạt bật/tắt Chế độ tối**; lựa chọn được tự động lưu lại trên trình duyệt (`localStorage`).
 - **Trạng thái đã xem đặt bên dưới tin nhắn:** Biểu tượng `✓✓ Đã xem` và thời gian gửi của tin nhắn gửi đi hiển thị gọn gàng ngay bên dưới bong bóng tin nhắn.
@@ -25,11 +26,17 @@ npm ci
 npm run dev
 ```
 
-Mở **http://localhost:5173** để bắt đầu ở màn hình đăng nhập.
+Mở **http://localhost:5173** để xem landing page. Chọn **Đăng nhập** hoặc **Tham gia ngay** để vào `/login`.
+
+### Cập nhật nội dung landing page
+
+- Số liệu minh họa, FAQ và các mục điều hướng nằm trong `src/components/landing/landingContent.ts`.
+- Đặt URL APK đã được phê duyệt vào `apkUrl` trong `src/components/landing/landingConfig.ts`. Khi để `null`, trang hiển thị thông báo chưa có bản phát hành.
+- Ảnh sinh viên trong `src/assets/landing/` là ảnh minh họa có nguồn ghi ở footer. Các ảnh chọn qua giao diện chỉ xem trước trong phiên trên trình duyệt. Thay ảnh mặc định trong mã nguồn khi có tư liệu UTH được phê duyệt.
 
 ### Thử màn hình đăng nhập
 
-Màn hình đăng nhập ở `/` và `/login`. Chọn đúng loại tài khoản để thử.
+Màn hình đăng nhập ở `/login`. Chọn đúng loại tài khoản để thử.
 
 | Loại tài khoản | Định danh demo | Mật khẩu demo | Trang đích tạm |
 | :--- | :--- | :--- | :--- |
@@ -75,6 +82,7 @@ web/
 ├── vite.config.ts
 └── src/
     ├── components/
+    │   ├── landing/              # Trang giới thiệu, thống kê, FAQ và xem trước ảnh
     │   ├── Rail.tsx              # Thanh điều hướng trái UTH (#087b78) + nút Cài đặt
     │   ├── ConversationList.tsx  # Danh sách hội thoại, tìm kiếm, lọc
     │   ├── ChatPanel.tsx         # Khung chat (trạng thái đã xem đặt dưới bubble)
@@ -85,6 +93,7 @@ web/
     │   └── Icons.tsx             # Bộ icon SVG
     ├── data/mockChat.ts          # Dữ liệu mẫu giao diện
     ├── styles/app.css            # Hệ màu Sáng/Tối & bố cục
+    ├── styles/landing.css        # Giao diện landing page
     ├── App.tsx
     └── main.tsx
 ```

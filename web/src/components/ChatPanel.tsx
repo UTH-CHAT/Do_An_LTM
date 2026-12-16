@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent, type UIEvent } from 'react';
 import type { ChatMessage, ConversationItem } from '../data/mockChat';
 import { AvatarBadge } from './AvatarBadge';
 import { Icon } from './Icons';
+
+export interface ChatScrollPosition {
+  top: number;
+  followLatest: boolean;
+}
+
+const NEAR_BOTTOM_PX = 80;
 
 interface ChatPanelProps {
   conversation: ConversationItem;
@@ -9,6 +16,9 @@ interface ChatPanelProps {
   panelOpen: boolean;
   onTogglePanel: () => void;
   onSendMessage: (text: string) => void;
+  scrollPositions: Map<string, ChatScrollPosition>;
+  visible: boolean;
+  onShowConversations?: () => void;
 }
 
 export function ChatPanel({
@@ -17,16 +27,42 @@ export function ChatPanel({
   panelOpen,
   onTogglePanel,
   onSendMessage,
+  scrollPositions,
+  visible,
+  onShowConversations,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('');
   const messagesRef = useRef<HTMLDivElement>(null);
+  const messageContentRef = useRef<HTMLDivElement>(null);
+  const conversationId = conversation.id;
 
-  useEffect(() => {
-    const container = messagesRef.current;
-    if (container) {
-      container.scrollTop = container.scrollHeight;
-    }
-  }, [messages, conversation.id]);
+  useLayoutEffect(() => {
+    const viewport = messagesRef.current;
+    const content = messageContentRef.current;
+    if (!visible || !viewport || !content) return;
+
+    const saved = scrollPositions.get(conversationId);
+    viewport.scrollTop = saved && !saved.followLatest ? saved.top : viewport.scrollHeight;
+
+    // Keep the bottom in view when wrapping, fonts or the keyboard resize the chat.
+    const observer = new ResizeObserver(() => {
+      if (viewport.clientHeight && scrollPositions.get(conversationId)?.followLatest !== false) {
+        viewport.scrollTop = viewport.scrollHeight;
+      }
+    });
+    observer.observe(viewport);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [conversationId, messages, scrollPositions, visible]);
+
+  function rememberScroll(event: UIEvent<HTMLDivElement>) {
+    const { clientHeight, scrollHeight, scrollTop } = event.currentTarget;
+    if (!visible || !clientHeight) return;
+    scrollPositions.set(conversationId, {
+      top: scrollTop,
+      followLatest: scrollHeight - clientHeight - scrollTop <= NEAR_BOTTOM_PX,
+    });
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,6 +75,17 @@ export function ChatPanel({
   return (
     <section className="chat" aria-label={`Hội thoại ${conversation.name}`}>
       <header className="chathead">
+        {onShowConversations && (
+          <button
+            type="button"
+            className="icon chat-back"
+            aria-label="Danh sách trò chuyện"
+            title="Danh sách trò chuyện"
+            onClick={onShowConversations}
+          >
+            <Icon name="arrowLeft" size={19} />
+          </button>
+        )}
         <AvatarBadge kind={conversation.avatarKind} initials={conversation.initials} />
         <div className="title">
           <strong>{conversation.name}</strong>
@@ -77,72 +124,81 @@ export function ChatPanel({
         </div>
       </header>
 
-      <div className="messages" ref={messagesRef}>
-        <div className="date">Hôm nay</div>
+      <div
+        className="messages"
+        ref={messagesRef}
+        role="region"
+        aria-label="Lịch sử tin nhắn"
+        tabIndex={0}
+        onScroll={rememberScroll}
+      >
+        <div className="messages-content" ref={messageContentRef}>
+          <div className="date">Hôm nay</div>
 
-        {messages.map((msg) =>
-          msg.mine ? (
-            <article className="mine" key={msg.id}>
-              <div className="bubble">{msg.text}</div>
-              {/* Thời gian và biểu tượng đã xem đặt ở DƯỚI tin nhắn */}
-              <div className="mine-meta">
-                <span>{msg.time}</span>
-                {msg.seen ? (
-                  <span className="seen-icon" title="Đã xem">
-                    <Icon name="checkDouble" size={15} />
-                    Đã xem
-                  </span>
-                ) : (
-                  <span>· Đã gửi</span>
-                )}
-              </div>
-            </article>
-          ) : (
-            <article className="message" key={msg.id}>
-              <AvatarBadge
-                kind={msg.senderAvatar ?? 'person-teal'}
-                initials={msg.senderInitials}
-                size="small"
-              />
-              <div className="msgcontent">
-                <div className="sender">
-                  <b>{msg.senderName}</b>
-                  <small>{msg.time}</small>
+          {messages.map((msg) =>
+            msg.mine ? (
+              <article className="mine" key={msg.id}>
+                <div className="bubble">{msg.text}</div>
+                {/* Thời gian và biểu tượng đã xem đặt ở DƯỚI tin nhắn */}
+                <div className="mine-meta">
+                  <span>{msg.time}</span>
+                  {msg.seen ? (
+                    <span className="seen-icon" title="Đã xem">
+                      <Icon name="checkDouble" size={15} />
+                      Đã xem
+                    </span>
+                  ) : (
+                    <span>· Đã gửi</span>
+                  )}
                 </div>
-                <div className="bubble">
-                  {msg.text}
-                  {msg.attachment && (
-                    <div className="attachment">
-                      <span className={`filetype ${msg.attachment.kind}`}>
-                        {msg.attachment.kind === 'word' ? (
-                          'W'
-                        ) : msg.attachment.kind === 'pdf' ? (
-                          'PDF'
-                        ) : (
-                          <Icon name="picture" />
-                        )}
-                      </span>
-                      <span>
-                        <strong>{msg.attachment.fileName}</strong>
-                        <small>{msg.attachment.size}</small>
-                      </span>
-                      <button type="button" className="icon" title="Tải tệp" aria-label="Tải tệp">
-                        <Icon name="download" />
-                      </button>
+              </article>
+            ) : (
+              <article className="message" key={msg.id}>
+                <AvatarBadge
+                  kind={msg.senderAvatar ?? 'person-teal'}
+                  initials={msg.senderInitials}
+                  size="small"
+                />
+                <div className="msgcontent">
+                  <div className="sender">
+                    <b>{msg.senderName}</b>
+                    <small>{msg.time}</small>
+                  </div>
+                  <div className="bubble">
+                    {msg.text}
+                    {msg.attachment && (
+                      <div className="attachment">
+                        <span className={`filetype ${msg.attachment.kind}`}>
+                          {msg.attachment.kind === 'word' ? (
+                            'W'
+                          ) : msg.attachment.kind === 'pdf' ? (
+                            'PDF'
+                          ) : (
+                            <Icon name="picture" />
+                          )}
+                        </span>
+                        <span>
+                          <strong>{msg.attachment.fileName}</strong>
+                          <small>{msg.attachment.size}</small>
+                        </span>
+                        <button type="button" className="icon" title="Tải tệp" aria-label="Tải tệp">
+                          <Icon name="download" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {msg.reactions && msg.reactions.length > 0 && (
+                    <div className="reactions">
+                      {msg.reactions.map((reaction) => (
+                        <span key={reaction}>{reaction}</span>
+                      ))}
                     </div>
                   )}
                 </div>
-                {msg.reactions && msg.reactions.length > 0 && (
-                  <div className="reactions">
-                    {msg.reactions.map((reaction) => (
-                      <span key={reaction}>{reaction}</span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </article>
-          ),
-        )}
+              </article>
+            ),
+          )}
+        </div>
       </div>
 
       <form className="composer" onSubmit={handleSubmit}>

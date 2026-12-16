@@ -78,14 +78,21 @@ strong {
 }
 
 /* ===== Main Layout ===== */
+body:has(#root > .app) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .app {
   display: grid;
   grid-template-columns: 120px 344px minmax(0, 1fr) 326px;
-  min-width: 1050px;
+  grid-template-rows: minmax(0, 1fr);
   width: 100%;
   height: 100vh;
-  min-height: 700px;
+  height: var(--chat-viewport-height, 100dvh);
+  min-height: 0;
   overflow: hidden;
+  overflow: clip;
   position: relative;
 }
 
@@ -102,6 +109,9 @@ strong {
   align-items: center;
   padding: 20px 10px 18px;
   gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .brand {
@@ -330,9 +340,11 @@ strong {
 
 /* ===== Conversation List ===== */
 .list {
+  min-height: 0;
   background: var(--list);
   border-right: 1px solid var(--line);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .listhead {
@@ -476,8 +488,11 @@ strong {
 /* ===== Center Chat ===== */
 .chat {
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  overflow: clip;
   background: var(--chat);
 }
 
@@ -512,8 +527,20 @@ strong {
 }
 
 .messages {
-  flex: 1;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+}
+
+.messages:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.messages-content {
   padding: 16px 18px 18px;
   display: flex;
   flex-direction: column;
@@ -676,6 +703,7 @@ body.dark .mine-meta .seen-icon {
 
 /* ===== Composer ===== */
 .composer {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -724,9 +752,11 @@ body.dark .mine-meta .seen-icon {
 
 /* ===== Right Details Panel ===== */
 .details {
+  min-height: 0;
   background: var(--surface);
   border-left: 1px solid var(--line);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 16px 21px;
 }
 
@@ -1175,4 +1205,168 @@ body.dark .switch {
   color: var(--muted);
   line-height: 1.6;
   font-size: 14px;
+}
+
+@media (900px < width < 1050px) {
+  .app {
+    grid-template-columns: 94px 220px minmax(0, 1fr) 230px;
+  }
+
+  .app.closed {
+    grid-template-columns: 94px 220px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .app,
+  .app.closed {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .app[data-chat-view='list'] > .chat,
+  .app[data-chat-view='thread'] > .list {
+    display: none;
+  }
+
+  .app > .list,
+  .app > .chat {
+    grid-area: 1 / 2;
+  }
+
+  .app .rail {
+    padding: 10px 4px;
+    gap: 4px;
+  }
+
+  .app .brand {
+    margin-bottom: 9px;
+  }
+
+  .app .brand-uth {
+    font-size: 22px;
+  }
+
+  .app .brand-swoosh {
+    display: none;
+  }
+
+  .app .brand-sub span {
+    font-size: 11px;
+  }
+
+  .app .rail .nav,
+  .app .rail .bottomnav {
+    position: relative;
+    min-height: 38px;
+    height: 44px;
+    justify-content: center;
+    padding: 5px;
+  }
+
+  .app .rail :is(.nav, .bottomnav) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .app .rail .avatar {
+    width: 38px;
+    height: 38px;
+  }
+
+  .app .rail-avatar-btn {
+    margin-top: 3px;
+  }
+
+  .chathead {
+    gap: 6px;
+    height: 64px;
+    padding: 7px 8px;
+  }
+
+  .chathead > .avatar {
+    width: 32px;
+    height: 32px;
+  }
+
+  .chathead strong {
+    margin-bottom: 2px;
+    font-size: 15px;
+  }
+
+  .chathead .tools {
+    flex: none;
+    gap: 0;
+  }
+
+  .chathead .icon {
+    width: 29px;
+    height: 34px;
+    flex: none;
+  }
+
+  .chathead .tools .icon svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .messages-content {
+    gap: 14px;
+    padding: 12px 9px;
+  }
+
+  .message {
+    gap: 6px;
+  }
+
+  .msgcontent,
+  .mine {
+    max-width: 88%;
+  }
+
+  .composer {
+    gap: 4px;
+    margin: 8px 7px max(10px, env(safe-area-inset-bottom));
+    padding: 6px;
+  }
+
+  .composer .field {
+    padding-inline: 7px 2px;
+  }
+
+  .composer input {
+    font-size: 16px;
+  }
+
+  .composer .icon {
+    width: 28px;
+    flex: none;
+  }
+
+  .composer .icon svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .composer .send {
+    width: 38px;
+    flex: none;
+  }
+
+  .app .details {
+    position: absolute;
+    z-index: 2;
+    inset: 0 0 calc(75px + env(safe-area-inset-bottom)) auto;
+    width: min(326px, calc(100% - 56px));
+    box-shadow: -6px 0 18px #00000018;
+  }
+
+  .app .settings-popover,
+  .app .popup {
+    left: 56px;
+    max-width: calc(100% - 62px);
+  }
 }
