@@ -39,10 +39,42 @@ export interface ConversationItem {
   inviteCode?: string;
 }
 
+export type AttachmentKind = 'word' | 'picture' | 'pdf' | 'video' | 'audio' | 'file';
+
 export interface AttachmentItem {
-  kind: 'word' | 'picture' | 'pdf';
+  kind: AttachmentKind;
   fileName: string;
   size: string;
+  previewUrl?: string;
+}
+
+export interface MessageReaction {
+  emoji: string;
+  userId: string;
+  userName: string;
+  userInitials: string;
+  userAvatar: AvatarKind;
+}
+
+export const POPULAR_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '😡'] as const;
+export const EXTENDED_REACTION_EMOJIS = [
+  '🔥',
+  '🎉',
+  '👏',
+  '🙏',
+  '💯',
+  '😍',
+  '🤔',
+  '👀',
+  '✅',
+  '🤝',
+] as const;
+
+export interface MessageReplyRef {
+  messageId: string;
+  senderName: string;
+  text: string;
+  attachmentName?: string;
 }
 
 export interface ChatMessage {
@@ -57,6 +89,12 @@ export interface ChatMessage {
   seen?: boolean;
   attachment?: AttachmentItem;
   reactions?: string[];
+  reactionDetails?: MessageReaction[];
+  replyTo?: MessageReplyRef;
+  recalled?: boolean;
+  deletedForUserIds?: string[];
+  pinnedBy?: { userId: string; userName: string };
+  forwarded?: boolean;
   groupEvent?: GroupMembershipEvent;
 }
 
@@ -87,9 +125,10 @@ export interface MemberItem {
 
 export interface SharedFileItem {
   id: string;
-  kind: 'word' | 'picture' | 'pdf';
+  kind: AttachmentKind;
   fileName: string;
   meta: string;
+  downloadUrl?: string;
 }
 
 export const CURRENT_USER_ID = 'u-me';
@@ -315,7 +354,44 @@ export const initialMessages: Record<string, ChatMessage[]> = {
         fileName: 'Ke_hoach_Hoi_thao_SV.docx',
         size: '452 KB',
       },
-      reactions: ['👍 5', '❤️ 2'],
+      reactions: ['❤️ 3', '👍 2'],
+      reactionDetails: [
+        {
+          emoji: '❤️',
+          userId: 'u-mai',
+          userName: 'Nguyễn Thị Mai',
+          userInitials: 'TM',
+          userAvatar: 'person-pink',
+        },
+        {
+          emoji: '❤️',
+          userId: 'u-hoang',
+          userName: 'Lê Hoàng',
+          userInitials: 'LH',
+          userAvatar: 'person-amber',
+        },
+        {
+          emoji: '❤️',
+          userId: 'u-bao',
+          userName: 'Trần Quốc Bảo',
+          userInitials: 'QB',
+          userAvatar: 'person-blue',
+        },
+        {
+          emoji: '👍',
+          userId: CURRENT_USER_ID,
+          userName: 'Bạn',
+          userInitials: 'NA',
+          userAvatar: 'person-teal',
+        },
+        {
+          emoji: '👍',
+          userId: 'u-lan',
+          userName: 'Phạm Ngọc Lan',
+          userInitials: 'NL',
+          userAvatar: 'person-pink',
+        },
+      ],
     },
     {
       id: 'm2',
@@ -326,6 +402,15 @@ export const initialMessages: Record<string, ChatMessage[]> = {
       senderAvatar: 'person-pink',
       time: '09:15',
       text: 'Kế hoạch rất chi tiết ạ. Em đề xuất bổ sung\nthêm phần truyền thông trên các kênh của Khoa.',
+      reactionDetails: [
+        {
+          emoji: '❤️',
+          userId: 'u-minh',
+          userName: 'Trần Minh',
+          userInitials: 'TM',
+          userAvatar: 'person-teal',
+        },
+      ],
     },
     {
       id: 'm3',
@@ -348,8 +433,26 @@ export const initialMessages: Record<string, ChatMessage[]> = {
         kind: 'picture',
         fileName: 'Poster_Hoi_thao_SV.png',
         size: '1,8 MB',
+        previewUrl:
+          "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360' viewBox='0 0 640 360'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230b5a43'/%3E%3Cstop offset='100%25' stop-color='%2308493a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='640' height='360' fill='url(%23g)'/%3E%3Ccircle cx='540' cy='70' r='90' fill='%238fd8b5' fill-opacity='0.22'/%3E%3Ccircle cx='90' cy='310' r='110' fill='%23d7efe3' fill-opacity='0.14'/%3E%3Ctext x='48' y='110' fill='%238fd8b5' font-family='sans-serif' font-size='20' font-weight='700'%3EUTH %C2%B7 KHOA C%C3%94NG NGH%E1%BB%86 TH%C3%94NG TIN%3C/text%3E%3Ctext x='48' y='175' fill='%23ffffff' font-family='sans-serif' font-size='34' font-weight='700'%3EH%E1%BB%98I TH%E1%BA%A2O KHOA H%E1%BB%8CC%3C/text%3E%3Ctext x='48' y='220' fill='%23d7efe3' font-family='sans-serif' font-size='28' font-weight='600'%3ESINH VI%C3%8AN H%E1%BB%8CC K%E1%BB%B2 II%3C/text%3E%3Crect x='48' y='258' width='220' height='42' rx='21' fill='%23d7efe3'/%3E%3Ctext x='78' y='285' fill='%2308493a' font-family='sans-serif' font-size='16' font-weight='700'%3EPoster d%E1%BB%B1 ki%E1%BA%BFn 2026%3C/text%3E%3C/svg%3E",
       },
-      reactions: ['👍 3'],
+      reactions: ['👍 2'],
+      reactionDetails: [
+        {
+          emoji: '👍',
+          userId: 'u-khang',
+          userName: 'Võ Gia Khang',
+          userInitials: 'GK',
+          userAvatar: 'person-teal',
+        },
+        {
+          emoji: '👍',
+          userId: 'u-vy',
+          userName: 'Lý Thảo Vy',
+          userInitials: 'TV',
+          userAvatar: 'person-pink',
+        },
+      ],
     },
   ],
   daotao: [
@@ -606,7 +709,14 @@ export const initialMembersByConv: Record<string, MemberItem[]> = {
 export const initialFilesByConv: Record<string, SharedFileItem[]> = {
   cntt: [
     { id: 'f1', kind: 'word', fileName: 'Ke_hoach_Hoi_thao_SV.docx', meta: '452 KB · Hôm nay, 09:02' },
-    { id: 'f2', kind: 'picture', fileName: 'Poster_Hoi_thao_SV.png', meta: '1,8 MB · Hôm nay, 10:24' },
+    {
+      id: 'f2',
+      kind: 'picture',
+      fileName: 'Poster_Hoi_thao_SV.png',
+      meta: '1,8 MB · Hôm nay, 10:24',
+      downloadUrl:
+        "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360' viewBox='0 0 640 360'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230b5a43'/%3E%3Cstop offset='100%25' stop-color='%2308493a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='640' height='360' fill='url(%23g)'/%3E%3Ccircle cx='540' cy='70' r='90' fill='%238fd8b5' fill-opacity='0.22'/%3E%3Ccircle cx='90' cy='310' r='110' fill='%23d7efe3' fill-opacity='0.14'/%3E%3Ctext x='48' y='110' fill='%238fd8b5' font-family='sans-serif' font-size='20' font-weight='700'%3EUTH %C2%B7 KHOA C%C3%94NG NGH%E1%BB%86 TH%C3%94NG TIN%3C/text%3E%3Ctext x='48' y='175' fill='%23ffffff' font-family='sans-serif' font-size='34' font-weight='700'%3EH%E1%BB%98I TH%E1%BA%A2O KHOA H%E1%BB%8CC%3C/text%3E%3Ctext x='48' y='220' fill='%23d7efe3' font-family='sans-serif' font-size='28' font-weight='600'%3ESINH VI%C3%8AN H%E1%BB%8CC K%E1%BB%B2 II%3C/text%3E%3Crect x='48' y='258' width='220' height='42' rx='21' fill='%23d7efe3'/%3E%3Ctext x='78' y='285' fill='%2308493a' font-family='sans-serif' font-size='16' font-weight='700'%3EPoster d%E1%BB%B1 ki%E1%BA%BFn 2026%3C/text%3E%3C/svg%3E",
+    },
     { id: 'f3', kind: 'pdf', fileName: 'Tai_lieu_tham_khao.pdf', meta: '3,1 MB · Hôm qua, 16:40' },
   ],
   daotao: [

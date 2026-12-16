@@ -7,7 +7,7 @@ const navItems: { id: NavTab; label: string; icon: IconName }[] = [
   { id: 'chat', label: 'Trò chuyện', icon: 'chat' },
   { id: 'contacts', label: 'Danh bạ', icon: 'contacts' },
   { id: 'groups', label: 'Nhóm', icon: 'groups' },
-  { id: 'calls', label: 'Cuộc gọi', icon: 'phone' },
+  { id: 'calls', label: 'Họp nhóm', icon: 'video' },
   { id: 'calendar', label: 'Lịch', icon: 'calendar' },
   { id: 'files', label: 'Tệp', icon: 'file' },
 ];
