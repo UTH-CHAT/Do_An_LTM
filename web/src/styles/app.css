@@ -425,23 +425,183 @@ body:has(#root > .app) {
 }
 
 .conversation {
+  position: relative;
   display: flex;
   align-items: center;
-  width: 100%;
+  width: calc(100% - 16px);
+  margin: 4px 8px;
   text-align: left;
-  padding: 12px 17px;
+  padding: 11px 13px;
   gap: 13px;
-  min-height: 74px;
-  border-bottom: 1px solid var(--line);
-  transition: background-color 0.12s ease;
+  min-height: 72px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 0.24s ease,
+    border-color 0.24s ease,
+    box-shadow 0.28s ease;
+}
+
+.conversation::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    180px circle at var(--glass-x, 50%) var(--glass-y, 50%),
+    rgba(143, 216, 181, 0.42),
+    rgba(255, 255, 255, 0.35) 42%,
+    transparent 74%
+  );
+  transition: opacity 0.25s ease;
+}
+
+.conversation::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0.62) 0%,
+    rgba(255, 255, 255, 0.14) 48%,
+    rgba(11, 90, 67, 0.08) 100%
+  );
+  transition: opacity 0.25s ease;
 }
 
 .conversation:hover:not(.selected) {
-  background: var(--soft);
+  background: rgba(232, 246, 238, 0.68);
+  border-color: rgba(143, 216, 181, 0.65);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.85),
+    inset 0 -1px 2px rgba(11, 90, 67, 0.08),
+    0 10px 24px -12px rgba(8, 73, 58, 0.32);
+  transform: translateY(-1px) scale(1.008);
+}
+
+.conversation:hover::before,
+.conversation:hover::after {
+  opacity: 1;
+}
+
+.conversation:active {
+  transform: scale(0.978);
+  transition-duration: 0.1s;
 }
 
 .conversation.selected {
-  background: var(--selected);
+  background: linear-gradient(
+    135deg,
+    rgba(215, 239, 227, 0.88) 0%,
+    rgba(232, 246, 238, 0.72) 60%,
+    rgba(143, 216, 181, 0.32) 100%
+  );
+  border-color: rgba(11, 90, 67, 0.26);
+  backdrop-filter: blur(18px) saturate(185%);
+  -webkit-backdrop-filter: blur(18px) saturate(185%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.9),
+    inset 0 -1px 2px rgba(11, 90, 67, 0.12),
+    0 10px 24px -12px rgba(8, 73, 58, 0.34);
+  animation: conv-select-pop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+body.dark .conversation::before {
+  background: radial-gradient(
+    180px circle at var(--glass-x, 50%) var(--glass-y, 50%),
+    rgba(143, 216, 181, 0.26),
+    rgba(255, 255, 255, 0.1) 44%,
+    transparent 74%
+  );
+}
+
+body.dark .conversation::after {
+  background: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(0, 121, 111, 0.12) 100%
+  );
+}
+
+body.dark .conversation:hover:not(.selected) {
+  background: rgba(20, 58, 49, 0.62);
+  border-color: rgba(143, 216, 181, 0.32);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.22),
+    0 12px 26px -12px rgba(0, 0, 0, 0.55);
+}
+
+body.dark .conversation.selected {
+  background: linear-gradient(
+    135deg,
+    rgba(21, 74, 62, 0.82) 0%,
+    rgba(15, 52, 44, 0.72) 100%
+  );
+  border-color: rgba(143, 216, 181, 0.42);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.24),
+    0 12px 28px -12px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes conv-select-pop {
+  0% {
+    transform: scale(0.978);
+  }
+  55% {
+    transform: scale(1.012);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes chat-spring-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.965) translateY(8px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.008) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.chat-thread-pop {
+  animation: chat-spring-pop 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center top;
+}
+
+.chathead-pop {
+  animation: chat-spring-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation,
+  .conversation.selected,
+  .chat-thread-pop,
+  .chathead-pop {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 .convtext {

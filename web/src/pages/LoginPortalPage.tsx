@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { App as ChatWorkspace } from '@/components/ChatWorkspace';
 import { LoginPage } from '@/components/LoginPage';
 import type { AuthenticatedAccount } from '@/services/login';
@@ -7,6 +7,7 @@ import '@/styles/app.css';
 
 export function LoginPortalPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [account, setAccount] = useState<AuthenticatedAccount | null>(null);
 
   useEffect(() => {
@@ -24,7 +25,10 @@ export function LoginPortalPage() {
 
   function handleSuccess(authenticated: AuthenticatedAccount) {
     setAccount(authenticated);
-    navigate(authenticated.role === 'admin' ? '/admin' : '/chat', { replace: true });
+    const inviteSearch = location.pathname === '/chat' && new URLSearchParams(location.search).has('invite')
+      ? location.search
+      : '';
+    navigate(authenticated.role === 'admin' ? '/admin' : `/chat${inviteSearch}`, { replace: true });
   }
 
   function handleLogout() {

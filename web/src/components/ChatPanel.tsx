@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type UIEvent } from 'react';
+import { Link2, UserMinus, UserPlus } from 'lucide-react';
+import { describeGroupEvent } from '@/data/groupMembership';
 import type { ChatMessage, ConversationItem } from '../data/mockChat';
 import { AvatarBadge } from './AvatarBadge';
 import { Icon } from './Icons';
@@ -9,6 +11,35 @@ export interface ChatScrollPosition {
 }
 
 const NEAR_BOTTOM_PX = 80;
+
+const groupEventIcons = {
+  'member-added': UserPlus,
+  'member-removed': UserMinus,
+  'invite-joined': Link2,
+};
+
+function GroupEventMessage({ event, time }: { event: NonNullable<ChatMessage['groupEvent']>; time: string }) {
+  const EventIcon = groupEventIcons[event.type];
+  const { actor, action, ending } = describeGroupEvent(event);
+  const occurredAt = new Date(event.occurredAt);
+  const olderDate = occurredAt.toDateString() !== new Date().toDateString()
+    ? occurredAt.toLocaleDateString('vi-VN')
+    : '';
+
+  return (
+    <article aria-label="Thông báo hệ thống" className="mx-auto max-w-full text-center font-sans">
+      <div className="inline-flex max-w-full items-center gap-2 rounded-2xl bg-uth-mint-soft px-2.5 py-1.5 text-xs leading-relaxed text-uth-deeper dark:bg-uth-deeper dark:text-uth-mint">
+        <EventIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <p className="min-w-0 break-words">
+          {actor && <strong>{actor}</strong>}{action}<strong>{event.member.name}</strong>{ending}
+        </p>
+      </div>
+      <time dateTime={event.occurredAt} className="mt-1 block text-[11px] text-muted-foreground">
+        {olderDate ? `${time} · ${olderDate}` : time}
+      </time>
+    </article>
+  );
+}
 
 interface ChatPanelProps {
   conversation: ConversationItem;
@@ -86,8 +117,12 @@ export function ChatPanel({
             <Icon name="arrowLeft" size={19} />
           </button>
         )}
-        <AvatarBadge kind={conversation.avatarKind} initials={conversation.initials} />
-        <div className="title">
+        <AvatarBadge
+          kind={conversation.avatarKind}
+          initials={conversation.initials}
+          avatarUrl={conversation.avatarUrl}
+        />
+        <div key={conversationId} className="title chathead-pop">
           <strong>{conversation.name}</strong>
           <small>
             {conversation.isGroup
@@ -132,11 +167,17 @@ export function ChatPanel({
         tabIndex={0}
         onScroll={rememberScroll}
       >
-        <div className="messages-content" ref={messageContentRef}>
+        <div
+          key={conversationId}
+          className="messages-content chat-thread-pop"
+          ref={messageContentRef}
+        >
           <div className="date">Hôm nay</div>
 
           {messages.map((msg) =>
-            msg.mine ? (
+            msg.groupEvent ? (
+              <GroupEventMessage key={msg.id} event={msg.groupEvent} time={msg.time} />
+            ) : msg.mine ? (
               <article className="mine" key={msg.id}>
                 <div className="bubble">{msg.text}</div>
                 {/* Thời gian và biểu tượng đã xem đặt ở DƯỚI tin nhắn */}
