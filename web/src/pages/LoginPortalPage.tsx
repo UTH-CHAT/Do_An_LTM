@@ -1,0 +1,56 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { App as ChatWorkspace } from '@/components/ChatWorkspace';
+import { LoginPage } from '@/components/LoginPage';
+import type { AuthenticatedAccount } from '@/services/login';
+import '@/styles/app.css';
+
+export function LoginPortalPage() {
+  const navigate = useNavigate();
+  const [account, setAccount] = useState<AuthenticatedAccount | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.remove('dark');
+    document.body.classList.remove('dark');
+
+    if (!account) {
+      document.title = 'Đăng nhập | UTH CHAT';
+      return;
+    }
+
+    document.title =
+      account.role === 'admin' ? 'Trang quản trị | UTH CHAT' : 'Trò chuyện | UTH CHAT';
+  }, [account]);
+
+  function handleSuccess(authenticated: AuthenticatedAccount) {
+    setAccount(authenticated);
+    navigate(authenticated.role === 'admin' ? '/admin' : '/chat', { replace: true });
+  }
+
+  function handleLogout() {
+    setAccount(null);
+    navigate('/login', { replace: true });
+  }
+
+  if (!account) {
+    return <LoginPage onSuccess={handleSuccess} />;
+  }
+
+  if (account.role === 'admin') {
+    return (
+      <main className="login-page">
+        <section className="login-admin-demo" aria-labelledby="admin-demo-title">
+          <h1 id="admin-demo-title" className="login-title">
+            Trang quản trị demo
+          </h1>
+          <p>Xin chào, {account.displayName || account.identifier}.</p>
+          <button type="button" className="login-submit" onClick={handleLogout}>
+            Đăng xuất
+          </button>
+        </section>
+      </main>
+    );
+  }
+
+  return <ChatWorkspace onLogout={handleLogout} />;
+}
