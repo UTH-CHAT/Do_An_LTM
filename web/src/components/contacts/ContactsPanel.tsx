@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   ArrowUpDown,
@@ -113,8 +113,95 @@ export function ContactsPanel() {
   const [emailModalContact, setEmailModalContact] = useState<ContactPerson | null>(null);
   const [incomingToast, setIncomingToast] = useState<ContactPerson | null>(null);
   const [actionToast, setActionToast] = useState<string | null>(null);
+  const [highlightList, setHighlightList] = useState(false);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const tabListRef = useRef<HTMLDivElement | null>(null);
+  const tabBtnRefs = useRef<Record<ContactTab, HTMLButtonElement | null>>({
+    all: null,
+    friends: null,
+    requests: null,
+    sent: null,
+    blocked: null,
+  });
+  const contactListSectionRef = useRef<HTMLElement | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const [tabPill, setTabPill] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    ready: boolean;
+  }>({ left: 0, top: 0, width: 0, height: 40, ready: false });
+
+  const measureActiveTab = useCallback(() => {
+    const btn = tabBtnRefs.current[activeTab];
+    if (!btn) return;
+    setTabPill({
+      left: btn.offsetLeft,
+      top: btn.offsetTop,
+      width: btn.offsetWidth,
+      height: btn.offsetHeight,
+      ready: true,
+    });
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    measureActiveTab();
+  }, [measureActiveTab]);
+
+  useEffect(() => {
+    const listEl = tabListRef.current;
+    if (!listEl) return;
+    const ro =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureActiveTab()) : null;
+    ro?.observe(listEl);
+    window.addEventListener('resize', measureActiveTab);
+    document.fonts?.ready.then(measureActiveTab).catch(() => {});
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureActiveTab);
+    };
+  }, [measureActiveTab]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const selectTabWithSlide = useCallback((tab: ContactTab, scrollToList = false) => {
+    setActiveTab(tab);
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const behavior: ScrollBehavior = reduced ? 'auto' : 'smooth';
+
+    window.requestAnimationFrame(() => {
+      tabBtnRefs.current[tab]?.scrollIntoView({
+        behavior,
+        inline: 'center',
+        block: 'nearest',
+      });
+      if (scrollToList) {
+        contactListSectionRef.current?.scrollIntoView({
+          behavior,
+          block: 'start',
+        });
+        setHighlightList(true);
+        if (highlightTimerRef.current !== null) {
+          window.clearTimeout(highlightTimerRef.current);
+        }
+        highlightTimerRef.current = window.setTimeout(() => {
+          setHighlightList(false);
+          highlightTimerRef.current = null;
+        }, 1100);
+      }
+    });
+  }, []);
 
   // Close action menu on outside click or Escape
   useEffect(() => {
@@ -277,19 +364,19 @@ export function ContactsPanel() {
       className="workspace-full-panel overflow-x-hidden bg-[#F4F7F6] text-[#0F2430] dark:bg-[#090b0e] dark:text-[#f1f3f7]"
       aria-label="Danh bạ UTH Chat"
     >
-      <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
-        <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5">
+      <div className="mobile-scroll-smooth flex-1 overflow-y-auto px-3 py-3.5 pb-[max(20px,env(safe-area-inset-bottom))] sm:px-6 sm:py-5 lg:px-8">
+        <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3.5 sm:gap-5">
           {/* Header: Icon + Title + Subtitle (left) | Notification Bell ONLY (right) */}
-          <header className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#0B6B4C] text-white dark:border dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7]">
-                <BookUser className="h-6 w-6" />
+          <header className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B6B4C] text-white dark:border dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7] sm:h-12 sm:w-12">
+                <BookUser className="h-5 w-5 sm:h-6 sm:w-6" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-[24px] font-bold leading-tight tracking-tight text-[#0F2430] dark:text-[#f1f3f7] sm:text-[28px]">
+                <h1 className="text-[20px] font-bold leading-tight tracking-tight text-[#0F2430] dark:text-[#f1f3f7] sm:text-[26px]">
                   Danh bạ
                 </h1>
-                <p className="mt-0.5 text-[15px] text-[#4D5F6B] dark:text-[#9aa3b2] sm:text-[16px]">
+                <p className="mt-0.5 text-[13.5px] leading-snug text-[#4D5F6B] dark:text-[#9aa3b2] sm:text-[15.5px]">
                   Kết nối với bạn bè và giảng viên trong cộng đồng UTH
                 </p>
               </div>
@@ -297,14 +384,14 @@ export function ContactsPanel() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('requests')}
+              onClick={() => selectTabWithSlide('requests', true)}
               aria-label={
                 receivedCount > 0
                   ? `Thông báo: ${receivedCount} lời mời kết bạn`
                   : 'Thông báo danh bạ'
               }
               title="Lời mời kết bạn"
-              className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#D9E2E5] bg-white text-[#0F2430] transition-colors hover:border-[#0B6B4C] hover:text-[#0B6B4C] dark:border-[#232730] dark:bg-[#121418] dark:text-[#f1f3f7] dark:hover:border-[#3b4252] dark:hover:bg-[#1b1f27]"
+              className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#D9E2E5] bg-white text-[#0F2430] transition-[transform,colors] active:scale-95 hover:border-[#0B6B4C] hover:text-[#0B6B4C] dark:border-[#232730] dark:bg-[#121418] dark:text-[#f1f3f7] dark:hover:border-[#3b4252] dark:hover:bg-[#1b1f27]"
             >
               <Bell className="h-5 w-5" />
               {receivedCount > 0 && (
@@ -322,7 +409,7 @@ export function ContactsPanel() {
               className="flex w-full flex-col gap-2 rounded-xl border border-[#D9E2E5] bg-white p-2 dark:border-[#232730] dark:bg-[#121418] sm:flex-row sm:items-center"
             >
               <div className="relative flex-1">
-                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[#4D5F6B] dark:text-[#9aa3b2]" />
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-[#4D5F6B] dark:text-[#9aa3b2]" />
                 <Input
                   value={emailInput}
                   onChange={(e) => {
@@ -331,9 +418,9 @@ export function ContactsPanel() {
                     if (searchError) setSearchError(null);
                     if (!nextVal.trim()) setSubmittedQuery(null);
                   }}
-                  placeholder="Nhập email UTH để tìm kiếm người dùng..."
+                  placeholder="Nhập email UTH để tìm kiếm..."
                   aria-label="Nhập email UTH để tìm kiếm người dùng"
-                  className="h-11 border-0 bg-transparent pl-11 pr-9 text-[16px] text-[#0F2430] shadow-none placeholder:text-[#4D5F6B] focus-visible:ring-0 dark:text-[#f1f3f7] dark:placeholder:text-[#7a8494]"
+                  className="h-11 border-0 bg-transparent pl-10 pr-10 text-[16px] text-[#0F2430] shadow-none placeholder:text-[#4D5F6B] focus-visible:ring-0 dark:text-[#f1f3f7] dark:placeholder:text-[#7a8494]"
                 />
                 {emailInput && (
                   <button
@@ -344,7 +431,7 @@ export function ContactsPanel() {
                       setSearchError(null);
                       setSubmittedQuery(null);
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#4D5F6B] hover:bg-[#E9EEF0] hover:text-[#0F2430] dark:text-[#9aa3b2] dark:hover:bg-[#1b1f27] dark:hover:text-[#f1f3f7]"
+                    className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#4D5F6B] active:scale-95 hover:bg-[#E9EEF0] hover:text-[#0F2430] dark:text-[#9aa3b2] dark:hover:bg-[#1b1f27] dark:hover:text-[#f1f3f7]"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -353,7 +440,7 @@ export function ContactsPanel() {
 
               <Button
                 type="submit"
-                className="h-11 shrink-0 gap-2 rounded-lg bg-[#0B6B4C] px-5 text-[15.5px] font-semibold text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
+                className="h-11 w-full shrink-0 gap-2 rounded-lg bg-[#0B6B4C] px-5 text-[15px] font-semibold text-white active:scale-[0.98] hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544] sm:w-auto sm:text-[15.5px]"
               >
                 <Search className="h-4 w-4" />
                 <span>Tìm kiếm</span>
@@ -363,21 +450,36 @@ export function ContactsPanel() {
             {searchError && (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg border border-[#C62828]/25 bg-white px-3.5 py-2.5 text-[14.5px] font-medium text-[#C62828] dark:border-red-500/35 dark:bg-[#1b1315] dark:text-red-400"
+                className="flex items-start gap-2 rounded-lg border border-[#C62828]/25 bg-white px-3.5 py-2.5 text-[14px] font-medium text-[#C62828] dark:border-red-500/35 dark:bg-[#1b1315] dark:text-red-400"
               >
-                <AlertCircle className="h-4 w-4 shrink-0" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{searchError}</span>
               </div>
             )}
           </div>
 
-          {/* Navigation Bar: 5 Tabs + Sort Dropdown on far right */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D9E2E5] bg-white p-2 dark:border-[#232730] dark:bg-[#121418]">
+          {/* Navigation Bar: Smooth Horizontal Swipeable Tabs on Mobile + Sort Dropdown */}
+          <div className="flex flex-col gap-2.5 rounded-xl border border-[#D9E2E5] bg-white p-2 dark:border-[#232730] dark:bg-[#121418] lg:flex-row lg:items-center lg:justify-between lg:gap-3">
             <div
+              ref={tabListRef}
               role="tablist"
               aria-label="Bộ lọc danh bạ"
-              className="flex flex-wrap items-center gap-1.5"
+              className="no-scrollbar relative flex flex-nowrap items-center gap-1.5 overflow-x-auto snap-x snap-mandatory touch-pan-x lg:flex-wrap lg:overflow-visible"
             >
+              {/* Smooth sliding active tab indicator */}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none absolute left-0 top-0 z-0 rounded-lg bg-[#0B6B4C] transition-[transform,width,height,opacity] duration-300 ease-[cubic-bezier(0.25,0.8,0.25,1)] motion-reduce:transition-none dark:bg-[#232833]',
+                  tabPill.ready ? 'opacity-100' : 'opacity-0',
+                )}
+                style={{
+                  width: `${tabPill.width}px`,
+                  height: `${tabPill.height}px`,
+                  transform: `translate3d(${tabPill.left}px, ${tabPill.top}px, 0)`,
+                }}
+              />
+
               {CONTACT_TABS.map((tab) => {
                 const TabIcon = tab.icon;
                 const isActive = activeTab === tab.id;
@@ -386,23 +488,26 @@ export function ContactsPanel() {
                 return (
                   <button
                     key={tab.id}
+                    ref={(node) => {
+                      tabBtnRefs.current[tab.id] = node;
+                    }}
                     type="button"
                     role="tab"
                     aria-selected={isActive}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => selectTabWithSlide(tab.id)}
                     className={cn(
-                      'inline-flex h-10 items-center gap-2 rounded-lg px-4 text-[15.5px] font-semibold transition-colors',
+                      'relative z-10 inline-flex h-10 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-[14px] font-semibold transition-[transform,colors] active:scale-[0.97] sm:gap-2 sm:px-4 sm:text-[15px]',
                       isActive
-                        ? 'bg-[#0B6B4C] text-white dark:bg-[#232833] dark:text-white'
-                        : 'text-[#4D5F6B] hover:bg-[#E8F6EE] hover:text-[#0F2430] dark:text-[#9aa3b2] dark:hover:bg-[#1b1f27] dark:hover:text-[#f1f3f7]',
+                        ? 'text-white'
+                        : 'text-[#4D5F6B] hover:bg-[#E8F6EE]/70 hover:text-[#0F2430] dark:text-[#9aa3b2] dark:hover:bg-[#1b1f27]/70 dark:hover:text-[#f1f3f7]',
                     )}
                   >
-                    <TabIcon className="h-[18px] w-[18px] shrink-0" />
+                    <TabIcon className="h-4 w-4 shrink-0 sm:h-[18px] sm:w-[18px]" />
                     <span>{tab.label}</span>
                     {showBadge && (
                       <span
                         className={cn(
-                          'flex h-5 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-bold',
+                          'flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11.5px] font-bold',
                           isActive
                             ? 'bg-white text-[#0B6B4C] dark:bg-[#C62828] dark:text-white'
                             : 'bg-[#C62828] text-white',
@@ -416,13 +521,13 @@ export function ContactsPanel() {
               })}
             </div>
 
-            <label className="relative inline-flex items-center">
+            <label className="relative inline-flex w-full items-center lg:w-auto">
               <ArrowUpDown className="pointer-events-none absolute left-3 h-4 w-4 text-[#4D5F6B] dark:text-[#9aa3b2]" />
               <select
                 aria-label="Sắp xếp danh bạ"
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                className="h-10 cursor-pointer rounded-lg border border-[#D9E2E5] bg-[#F4F7F6] pl-9 pr-3.5 text-[15px] font-semibold text-[#0F2430] outline-none transition-colors hover:border-[#0B6B4C] focus-visible:ring-2 focus-visible:ring-[#0B6B4C] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7] dark:hover:border-[#3b4252]"
+                className="h-10 w-full cursor-pointer rounded-lg border border-[#D9E2E5] bg-[#F4F7F6] pl-9 pr-3.5 text-[14.5px] font-semibold text-[#0F2430] outline-none transition-colors hover:border-[#0B6B4C] focus-visible:ring-2 focus-visible:ring-[#0B6B4C] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7] dark:hover:border-[#3b4252] lg:w-auto sm:text-[15px]"
               >
                 <option value="asc">Tên (A-Z)</option>
                 <option value="desc">Tên (Z-A)</option>
@@ -430,39 +535,39 @@ export function ContactsPanel() {
             </label>
           </div>
 
-          {/* Main 2-Column Content (40 : 60 ratio) */}
-          <div className="grid min-h-[520px] grid-cols-1 gap-5 lg:grid-cols-[minmax(0,40fr)_minmax(0,60fr)]">
+          {/* Main 2-Column Content (40 : 60 ratio on desktop, single smooth scroll on mobile) */}
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:min-h-[520px] lg:grid-cols-[minmax(0,40fr)_minmax(0,60fr)]">
             {/* LEFT COLUMN (40%) — Search Results */}
             <section
               aria-label="Kết quả tìm kiếm"
               className="flex flex-col overflow-hidden rounded-2xl border border-[#D9E2E5] bg-white dark:border-[#232730] dark:bg-[#121418]"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-[#D9E2E5] px-5 py-4 dark:border-[#232730]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9E2E5] px-4 py-3.5 dark:border-[#232730] sm:px-5 sm:py-4">
                 <div className="min-w-0">
-                  <h2 className="text-[17px] font-bold text-[#0F2430] dark:text-[#f1f3f7]">
+                  <h2 className="text-[16px] font-bold text-[#0F2430] dark:text-[#f1f3f7] sm:text-[17px]">
                     Kết quả tìm kiếm
                   </h2>
                   {submittedQuery && (
-                    <p className="truncate text-[14px] text-[#4D5F6B] dark:text-[#9aa3b2]">
+                    <p className="break-all text-[13.5px] text-[#4D5F6B] dark:text-[#9aa3b2] sm:truncate sm:text-[14px]">
                       Email: <span className="font-semibold text-[#0B6B4C] dark:text-[#5eead4]">{submittedQuery}</span>
                     </p>
                   )}
                 </div>
-                <span className="shrink-0 rounded-full bg-[#E8F6EE] px-3 py-1 text-[13.5px] font-semibold text-[#0B6B4C] dark:bg-[#1b1f27] dark:text-[#cbd5e1]">
+                <span className="shrink-0 rounded-full bg-[#E8F6EE] px-2.5 py-1 text-[13px] font-semibold text-[#0B6B4C] dark:bg-[#1b1f27] dark:text-[#cbd5e1] sm:px-3 sm:text-[13.5px]">
                   {searchResults.length} kết quả
                 </span>
               </div>
 
-              <div className="flex-1 divide-y divide-[#D9E2E5]/65 overflow-y-auto p-3 dark:divide-[#232730]">
+              <div className="flex-1 divide-y divide-[#D9E2E5]/65 p-2.5 dark:divide-[#232730] sm:p-3 lg:overflow-y-auto">
                 {searchResults.length === 0 ? (
-                  <div className="flex h-full min-h-[280px] flex-col items-center justify-center px-4 py-10 text-center">
+                  <div className="flex min-h-[220px] flex-col items-center justify-center px-4 py-8 text-center sm:min-h-[280px] sm:py-10">
                     <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#E8F6EE] text-[#0B6B4C] dark:bg-[#1b1f27] dark:text-[#9aa3b2]">
                       <Search className="h-5 w-5" />
                     </div>
-                    <p className="text-[16px] font-semibold text-[#0F2430] dark:text-[#f1f3f7]">
+                    <p className="text-[15.5px] font-semibold text-[#0F2430] dark:text-[#f1f3f7] sm:text-[16px]">
                       Không tìm thấy người dùng phù hợp
                     </p>
-                    <p className="mt-1 max-w-xs text-[14.5px] text-[#4D5F6B] dark:text-[#9aa3b2]">
+                    <p className="mt-1 max-w-xs text-[14px] text-[#4D5F6B] dark:text-[#9aa3b2] sm:text-[14.5px]">
                       Kiểm tra lại địa chỉ email @uth.edu.vn hoặc xóa từ khóa để xem danh sách gợi ý.
                     </p>
                   </div>
@@ -470,12 +575,12 @@ export function ContactsPanel() {
                   searchResults.map((person) => (
                     <div
                       key={person.id}
-                      className="flex items-start justify-between gap-3 rounded-xl px-3 py-3.5 transition-colors hover:bg-[#F4F7F6] dark:hover:bg-[#1b1f27]"
+                      className="flex flex-col gap-3 rounded-xl px-2.5 py-3 transition-colors hover:bg-[#F4F7F6] dark:hover:bg-[#1b1f27] sm:flex-row sm:items-center sm:justify-between sm:px-3 sm:py-3.5"
                     >
-                      <div className="flex min-w-0 items-start gap-3.5">
+                      <div className="flex min-w-0 items-start gap-3 sm:gap-3.5">
                         <div className="relative shrink-0">
                           <div
-                            className="flex h-12 w-12 items-center justify-center rounded-full text-[15px] font-bold text-white"
+                            className="flex h-11 w-11 items-center justify-center rounded-full text-[14px] font-bold text-white sm:h-12 sm:w-12 sm:text-[15px]"
                             style={{ backgroundColor: person.avatarColor }}
                           >
                             {person.initials}
@@ -489,32 +594,32 @@ export function ContactsPanel() {
                           />
                         </div>
 
-                        <div className="min-w-0">
-                          <p className="flex items-center gap-1.5 text-[16.5px] font-semibold leading-snug text-[#0F2430] dark:text-[#f1f3f7]">
-                            <span className="truncate">{person.fullName}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="flex items-center gap-1.5 text-[15.5px] font-semibold leading-snug text-[#0F2430] dark:text-[#f1f3f7] sm:text-[16.5px]">
+                            <span className="break-words sm:truncate">{person.fullName}</span>
                             {person.verified && (
                               <BadgeCheck
-                                className="h-[18px] w-[18px] shrink-0 text-[#0B6B4C] dark:text-[#5eead4]"
+                                className="h-[17px] w-[17px] shrink-0 text-[#0B6B4C] dark:text-[#5eead4] sm:h-[18px] sm:w-[18px]"
                                 aria-label="Tài khoản UTH đã xác thực"
                               />
                             )}
                           </p>
-                          <p className="mt-0.5 truncate text-[14.5px] text-[#4D5F6B] dark:text-[#9aa3b2]">
+                          <p className="mt-0.5 text-[13.5px] leading-snug text-[#4D5F6B] dark:text-[#9aa3b2] sm:truncate sm:text-[14.5px]">
                             {person.role} · {person.department}
                           </p>
-                          <p className="mt-0.5 truncate text-[14px] font-medium text-[#0B6B4C] dark:text-[#5eead4]">
+                          <p className="mt-0.5 break-all text-[13px] font-medium text-[#0B6B4C] dark:text-[#5eead4] sm:truncate sm:text-[14px]">
                             {person.email}
                           </p>
                         </div>
                       </div>
 
-                      <div className="shrink-0 pt-0.5">
+                      <div className="w-full shrink-0 sm:w-auto sm:pt-0.5">
                         {person.status === 'none' && (
                           <Button
                             type="button"
                             size="sm"
                             onClick={() => handleSendRequest(person)}
-                            className="h-9 gap-1.5 rounded-lg bg-[#0B6B4C] px-3.5 text-[14px] font-semibold text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
+                            className="h-10 w-full gap-1.5 rounded-lg bg-[#0B6B4C] px-3.5 text-[14px] font-semibold text-white active:scale-[0.98] hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544] sm:h-9 sm:w-auto"
                           >
                             <UserPlus className="h-4 w-4" />
                             Kết bạn
@@ -526,7 +631,7 @@ export function ContactsPanel() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleRevokeRequest(person)}
-                            className="h-9 gap-1.5 rounded-lg border-[#D9E2E5] px-3 text-[14px] font-medium text-[#4D5F6B] hover:bg-[#E9EEF0] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#1b1f27]"
+                            className="h-10 w-full gap-1.5 rounded-lg border-[#D9E2E5] px-3 text-[14px] font-medium text-[#4D5F6B] active:scale-[0.98] hover:bg-[#E9EEF0] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#1b1f27] sm:h-9 sm:w-auto"
                           >
                             <Undo2 className="h-4 w-4" />
                             Thu hồi
@@ -537,14 +642,14 @@ export function ContactsPanel() {
                             type="button"
                             size="sm"
                             onClick={() => handleAcceptRequest(person)}
-                            className="h-9 gap-1.5 rounded-lg bg-[#0B6B4C] px-3.5 text-[14px] font-semibold text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
+                            className="h-10 w-full gap-1.5 rounded-lg bg-[#0B6B4C] px-3.5 text-[14px] font-semibold text-white active:scale-[0.98] hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544] sm:h-9 sm:w-auto"
                           >
                             <Check className="h-4 w-4" />
                             Đồng ý
                           </Button>
                         )}
                         {person.status === 'friend' && (
-                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#E8F6EE] px-3 py-1.5 text-[14px] font-semibold text-[#0B6B4C] dark:bg-[#1b1f27] dark:text-[#5eead4]">
+                          <span className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#E8F6EE] px-3 py-1.5 text-[14px] font-semibold text-[#0B6B4C] dark:bg-[#1b1f27] dark:text-[#5eead4] sm:w-auto">
                             <UserCheck className="h-4 w-4" />
                             Bạn bè
                           </span>
@@ -555,7 +660,7 @@ export function ContactsPanel() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleUnblockUser(person)}
-                            className="h-9 gap-1.5 rounded-lg border-[#D9E2E5] px-3 text-[14px] font-medium text-[#4D5F6B] hover:bg-[#E9EEF0] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#1b1f27]"
+                            className="h-10 w-full gap-1.5 rounded-lg border-[#D9E2E5] px-3 text-[14px] font-medium text-[#4D5F6B] active:scale-[0.98] hover:bg-[#E9EEF0] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#1b1f27] sm:h-9 sm:w-auto"
                           >
                             <ShieldOff className="h-4 w-4" />
                             Bỏ chặn
@@ -570,8 +675,14 @@ export function ContactsPanel() {
 
             {/* RIGHT COLUMN (60%) — Contact List for Active Tab */}
             <section
+              ref={contactListSectionRef}
               aria-label={activeTabMeta.label}
-              className="relative flex flex-col overflow-hidden rounded-2xl border border-[#D9E2E5] bg-white dark:border-[#232730] dark:bg-[#121418]"
+              className={cn(
+                'relative flex scroll-mt-3 flex-col overflow-hidden rounded-2xl border bg-white transition-[box-shadow,border-color] duration-300 dark:bg-[#121418]',
+                highlightList
+                  ? 'border-[#0B6B4C] ring-2 ring-[#0B6B4C]/35 dark:border-[#5eead4] dark:ring-[#5eead4]/35'
+                  : 'border-[#D9E2E5] dark:border-[#232730]',
+              )}
             >
               {/* Subtle geometric mint accents in corners (no leaves/flowers/scenery) */}
               <div
@@ -583,23 +694,23 @@ export function ContactsPanel() {
                 className="pointer-events-none absolute -bottom-10 -left-10 h-28 w-28 rounded-2xl rotate-12 bg-[#DFF1EE]/65 dark:bg-white/[0.025]"
               />
 
-              <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[#D9E2E5] px-5 py-4 dark:border-[#232730]">
-                <h2 className="text-[17px] font-bold text-[#0F2430] dark:text-[#f1f3f7]">
+              <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[#D9E2E5] px-4 py-3.5 dark:border-[#232730] sm:px-5 sm:py-4">
+                <h2 className="text-[16px] font-bold text-[#0F2430] dark:text-[#f1f3f7] sm:text-[17px]">
                   {activeTabMeta.label}
                 </h2>
-                <span className="rounded-full bg-[#F4F7F6] px-3 py-1 text-[13.5px] font-semibold text-[#4D5F6B] dark:bg-[#1b1f27] dark:text-[#cbd5e1]">
+                <span className="shrink-0 rounded-full bg-[#F4F7F6] px-2.5 py-1 text-[13px] font-semibold text-[#4D5F6B] dark:bg-[#1b1f27] dark:text-[#cbd5e1] sm:px-3 sm:text-[13.5px]">
                   {tabContacts.length} liên hệ
                 </span>
               </div>
 
-              <div className="relative z-10 flex-1 overflow-y-auto p-4">
+              <div className="relative z-10 flex-1 p-2.5 sm:p-4 lg:overflow-y-auto">
                 {tabContacts.length === 0 ? (
-                  <div className="flex h-full min-h-[360px] flex-col items-center justify-center px-6 py-10 text-center">
+                  <div className="flex min-h-[260px] flex-col items-center justify-center px-5 py-10 text-center sm:min-h-[360px]">
                     <ContactEmptyIllustration />
-                    <h3 className="mt-4 text-[18px] font-bold text-[#0F2430] dark:text-[#f1f3f7]">
+                    <h3 className="mt-4 text-[17px] font-bold text-[#0F2430] dark:text-[#f1f3f7] sm:text-[18px]">
                       Chưa có liên hệ nào
                     </h3>
-                    <p className="mt-1.5 max-w-sm text-[15.5px] leading-relaxed text-[#4D5F6B] dark:text-[#9aa3b2]">
+                    <p className="mt-1.5 max-w-sm text-[14.5px] leading-relaxed text-[#4D5F6B] dark:text-[#9aa3b2] sm:text-[15.5px]">
                       Hãy tìm kiếm bằng email UTH để kết nối với bạn bè và giảng viên trong trường
                       nhé!
                     </p>
@@ -608,16 +719,22 @@ export function ContactsPanel() {
                   <div className="divide-y divide-[#D9E2E5]/60 dark:divide-[#232730]">
                     {tabContacts.map((person) => {
                       const isMenuOpen = openMenuId === person.id;
+                      const isFriendRow = person.status === 'friend';
 
                       return (
                         <div
                           key={person.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-3.5 transition-colors hover:bg-[#F4F7F6]/85 dark:hover:bg-[#1b1f27]"
+                          className={cn(
+                            'flex gap-3 rounded-xl px-2.5 py-3 transition-colors hover:bg-[#F4F7F6]/85 dark:hover:bg-[#1b1f27] sm:px-3 sm:py-3.5',
+                            isFriendRow
+                              ? 'flex-row items-start justify-between sm:items-center'
+                              : 'flex-col sm:flex-row sm:items-center sm:justify-between',
+                          )}
                         >
-                          <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                          <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center sm:gap-3.5">
                             <div className="relative shrink-0">
                               <div
-                                className="flex h-12 w-12 items-center justify-center rounded-full text-[15px] font-bold text-white"
+                                className="flex h-11 w-11 items-center justify-center rounded-full text-[14px] font-bold text-white sm:h-12 sm:w-12 sm:text-[15px]"
                                 style={{ backgroundColor: person.avatarColor }}
                               >
                                 {person.initials}
@@ -632,23 +749,23 @@ export function ContactsPanel() {
                             </div>
 
                             <div className="min-w-0 flex-1">
-                              <p className="flex items-center gap-1.5 text-[17px] font-semibold leading-snug text-[#0F2430] dark:text-[#f1f3f7]">
-                                <span className="truncate">{person.fullName}</span>
+                              <p className="flex items-center gap-1.5 text-[15.5px] font-semibold leading-snug text-[#0F2430] dark:text-[#f1f3f7] sm:text-[17px]">
+                                <span className="break-words sm:truncate">{person.fullName}</span>
                                 {person.verified && (
                                   <BadgeCheck
-                                    className="h-[18px] w-[18px] shrink-0 text-[#0B6B4C] dark:text-[#5eead4]"
+                                    className="h-[17px] w-[17px] shrink-0 text-[#0B6B4C] dark:text-[#5eead4] sm:h-[18px] sm:w-[18px]"
                                     aria-label="Đã xác thực"
                                   />
                                 )}
                               </p>
-                              <p className="mt-0.5 truncate text-[14.5px] text-[#4D5F6B] dark:text-[#9aa3b2]">
+                              <p className="mt-0.5 text-[13.5px] leading-snug text-[#4D5F6B] dark:text-[#9aa3b2] sm:truncate sm:text-[14.5px]">
                                 {person.role} · {person.department}
                               </p>
-                              <p className="mt-0.5 truncate text-[14px] text-[#4D5F6B] dark:text-[#7f8a9a]">
+                              <p className="mt-0.5 break-all text-[13px] text-[#4D5F6B] dark:text-[#7f8a9a] sm:truncate sm:text-[14px]">
                                 {person.email}
                               </p>
                               {activeTab === 'requests' && person.requestNote && (
-                                <p className="mt-2 rounded-lg border border-[#D9E2E5] bg-[#F4F7F6] px-3 py-2 text-[14.5px] text-[#0F2430] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#e2e8f0]">
+                                <p className="mt-2 rounded-lg border border-[#D9E2E5] bg-[#F4F7F6] px-3 py-2 text-[13.5px] leading-relaxed text-[#0F2430] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#e2e8f0] sm:text-[14.5px]">
                                   {person.requestNote}
                                 </p>
                               )}
@@ -656,7 +773,16 @@ export function ContactsPanel() {
                           </div>
 
                           {/* Row Actions */}
-                          <div className="flex shrink-0 items-center gap-2">
+                          <div
+                            className={cn(
+                              'shrink-0 items-center gap-2',
+                              isFriendRow
+                                ? 'flex'
+                                : person.status === 'received'
+                                  ? 'grid w-full grid-cols-2 sm:flex sm:w-auto'
+                                  : 'flex w-full sm:w-auto',
+                            )}
+                          >
                             {person.status === 'received' && (
                               <>
                                 <Button
@@ -664,7 +790,7 @@ export function ContactsPanel() {
                                   size="sm"
                                   variant="outline"
                                   onClick={() => handleRejectRequest(person)}
-                                  className="h-9 rounded-lg border-[#D9E2E5] px-3.5 text-[14px] font-semibold text-[#4D5F6B] hover:bg-[#E9EEF0] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#1b1f27]"
+                                  className="h-10 w-full rounded-lg border-[#D9E2E5] px-3.5 text-[14px] font-semibold text-[#4D5F6B] active:scale-[0.98] hover:bg-[#E9EEF0] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#1b1f27] sm:h-9 sm:w-auto"
                                 >
                                   Từ chối
                                 </Button>
@@ -672,7 +798,7 @@ export function ContactsPanel() {
                                   type="button"
                                   size="sm"
                                   onClick={() => handleAcceptRequest(person)}
-                                  className="h-9 rounded-lg bg-[#0B6B4C] px-3.5 text-[14px] font-semibold text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
+                                  className="h-10 w-full rounded-lg bg-[#0B6B4C] px-3.5 text-[14px] font-semibold text-white active:scale-[0.98] hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544] sm:h-9 sm:w-auto"
                                 >
                                   Đồng ý
                                 </Button>
@@ -685,7 +811,7 @@ export function ContactsPanel() {
                                 size="sm"
                                 variant="outline"
                                 onClick={() => handleRevokeRequest(person)}
-                                className="h-9 gap-1.5 rounded-lg border-[#D9E2E5] px-3.5 text-[14px] font-semibold text-[#4D5F6B] hover:bg-[#E9EEF0] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#1b1f27]"
+                                className="h-10 w-full gap-1.5 rounded-lg border-[#D9E2E5] px-3.5 text-[14px] font-semibold text-[#4D5F6B] active:scale-[0.98] hover:bg-[#E9EEF0] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#1b1f27] sm:h-9 sm:w-auto"
                               >
                                 <Undo2 className="h-4 w-4" />
                                 Thu hồi
@@ -698,7 +824,7 @@ export function ContactsPanel() {
                                 size="sm"
                                 variant="outline"
                                 onClick={() => handleUnblockUser(person)}
-                                className="h-9 gap-1.5 rounded-lg border-[#D9E2E5] px-3.5 text-[14px] font-semibold text-[#0F2430] hover:bg-[#E8F6EE] dark:border-[#2a303c] dark:bg-transparent dark:text-[#f1f3f7] dark:hover:bg-[#1b1f27]"
+                                className="h-10 w-full gap-1.5 rounded-lg border-[#D9E2E5] px-3.5 text-[14px] font-semibold text-[#0F2430] active:scale-[0.98] hover:bg-[#E8F6EE] dark:border-[#2a303c] dark:bg-transparent dark:text-[#f1f3f7] dark:hover:bg-[#1b1f27] sm:h-9 sm:w-auto"
                               >
                                 <ShieldOff className="h-4 w-4 text-[#0B6B4C] dark:text-[#5eead4]" />
                                 Bỏ chặn
@@ -710,7 +836,7 @@ export function ContactsPanel() {
                                 type="button"
                                 size="sm"
                                 onClick={() => handleSendRequest(person)}
-                                className="h-9 gap-1.5 rounded-lg bg-[#0B6B4C] px-3.5 text-[14px] font-semibold text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
+                                className="h-10 w-full gap-1.5 rounded-lg bg-[#0B6B4C] px-3.5 text-[14px] font-semibold text-white active:scale-[0.98] hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544] sm:h-9 sm:w-auto"
                               >
                                 <UserPlus className="h-4 w-4" />
                                 Kết bạn
@@ -732,7 +858,7 @@ export function ContactsPanel() {
                                       cur === person.id ? null : person.id,
                                     )
                                   }
-                                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#4D5F6B] transition-colors hover:bg-[#E8F6EE] hover:text-[#0B6B4C] dark:text-[#9aa3b2] dark:hover:bg-[#232730] dark:hover:text-[#f1f3f7]"
+                                  className="flex h-10 w-10 items-center justify-center rounded-lg text-[#4D5F6B] transition-[transform,colors] active:scale-95 hover:bg-[#E8F6EE] hover:text-[#0B6B4C] dark:text-[#9aa3b2] dark:hover:bg-[#232730] dark:hover:text-[#f1f3f7]"
                                 >
                                   <MoreHorizontal className="h-5 w-5" />
                                 </button>
@@ -740,7 +866,7 @@ export function ContactsPanel() {
                                 {isMenuOpen && (
                                   <div
                                     role="menu"
-                                    className="absolute right-0 top-full z-20 mt-1 w-48 rounded-xl border border-[#D9E2E5] bg-white p-1.5 shadow-lg dark:border-[#232730] dark:bg-[#161920]"
+                                    className="absolute right-0 top-full z-20 mt-1 w-48 max-w-[calc(100vw-80px)] rounded-xl border border-[#D9E2E5] bg-white p-1.5 shadow-lg dark:border-[#232730] dark:bg-[#161920]"
                                   >
                                     <button
                                       type="button"
@@ -749,7 +875,7 @@ export function ContactsPanel() {
                                         setOpenMenuId(null);
                                         setEmailModalContact(person);
                                       }}
-                                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[15px] font-medium text-[#0F2430] hover:bg-[#E8F6EE] dark:text-[#f1f3f7] dark:hover:bg-[#232730]"
+                                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[15px] font-medium text-[#0F2430] active:bg-[#E8F6EE] hover:bg-[#E8F6EE] dark:text-[#f1f3f7] dark:hover:bg-[#232730]"
                                     >
                                       <Mail className="h-4 w-4 text-[#0B6B4C] dark:text-[#5eead4]" />
                                       <span>Xem email</span>
@@ -763,7 +889,7 @@ export function ContactsPanel() {
                                           `Đã chọn nhắn tin với ${person.fullName}.`,
                                         );
                                       }}
-                                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[15px] font-medium text-[#0F2430] hover:bg-[#E8F6EE] dark:text-[#f1f3f7] dark:hover:bg-[#232730]"
+                                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[15px] font-medium text-[#0F2430] active:bg-[#E8F6EE] hover:bg-[#E8F6EE] dark:text-[#f1f3f7] dark:hover:bg-[#232730]"
                                     >
                                       <MessageSquare className="h-4 w-4 text-[#0B6B4C] dark:text-[#5eead4]" />
                                       <span>Nhắn tin</span>
@@ -776,7 +902,7 @@ export function ContactsPanel() {
                                         setOpenMenuId(null);
                                         handleBlockUser(person);
                                       }}
-                                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[15px] font-medium text-[#4D5F6B] hover:bg-[#E9EEF0] dark:text-[#cbd5e1] dark:hover:bg-[#232730]"
+                                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[15px] font-medium text-[#4D5F6B] active:bg-[#E9EEF0] hover:bg-[#E9EEF0] dark:text-[#cbd5e1] dark:hover:bg-[#232730]"
                                     >
                                       <Ban className="h-4 w-4" />
                                       <span>Chặn</span>
@@ -788,7 +914,7 @@ export function ContactsPanel() {
                                         setOpenMenuId(null);
                                         handleRemoveFriend(person);
                                       }}
-                                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[15px] font-semibold text-[#C62828] hover:bg-[#C62828]/10 dark:text-red-400 dark:hover:bg-red-500/15"
+                                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-[#C62828] active:bg-[#C62828]/10 hover:bg-[#C62828]/10 dark:text-red-400 dark:hover:bg-red-500/15"
                                     >
                                       <UserMinus className="h-4 w-4" />
                                       <span>Xóa bạn</span>
@@ -816,12 +942,12 @@ export function ContactsPanel() {
           if (!open) setEmailModalContact(null);
         }}
       >
-        <DialogContent className="max-w-sm rounded-2xl border border-[#D9E2E5] bg-white p-6 text-[#0F2430] dark:border-[#232730] dark:bg-[#121418] dark:text-[#f1f3f7]">
+        <DialogContent className="w-[calc(100vw-24px)] max-w-sm rounded-2xl border border-[#D9E2E5] bg-white p-5 text-[#0F2430] dark:border-[#232730] dark:bg-[#121418] dark:text-[#f1f3f7] sm:p-6">
           <DialogHeader className="text-left">
-            <DialogTitle className="text-base font-bold text-[#0F2430] dark:text-[#f1f3f7]">
+            <DialogTitle className="text-[17px] font-bold text-[#0F2430] dark:text-[#f1f3f7]">
               Thông tin liên hệ
             </DialogTitle>
-            <DialogDescription className="text-xs text-[#4D5F6B] dark:text-[#9aa3b2]">
+            <DialogDescription className="text-[14px] text-[#4D5F6B] dark:text-[#9aa3b2]">
               Tài khoản thành viên UTH
             </DialogDescription>
           </DialogHeader>
@@ -836,19 +962,19 @@ export function ContactsPanel() {
                   {emailModalContact.initials}
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[#0F2430] dark:text-[#f1f3f7]">
+                  <p className="break-words text-[16px] font-semibold text-[#0F2430] dark:text-[#f1f3f7]">
                     {emailModalContact.fullName}
                   </p>
-                  <p className="truncate text-xs text-[#4D5F6B] dark:text-[#9aa3b2]">
+                  <p className="text-[13.5px] text-[#4D5F6B] dark:text-[#9aa3b2]">
                     {emailModalContact.role} · {emailModalContact.department}
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-1.5 rounded-xl border border-[#D9E2E5] bg-[#F4F7F6] p-3 text-xs dark:border-[#232730] dark:bg-[#1b1f27]">
-                <div className="flex items-center justify-between gap-2">
+              <div className="space-y-2 rounded-xl border border-[#D9E2E5] bg-[#F4F7F6] p-3.5 text-[14px] dark:border-[#232730] dark:bg-[#1b1f27]">
+                <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                   <span className="text-[#4D5F6B] dark:text-[#9aa3b2]">Email UTH</span>
-                  <span className="font-semibold text-[#0B6B4C] dark:text-[#5eead4]">{emailModalContact.email}</span>
+                  <span className="break-all font-semibold text-[#0B6B4C] dark:text-[#5eead4]">{emailModalContact.email}</span>
                 </div>
                 {emailModalContact.studentId && (
                   <div className="flex items-center justify-between gap-2">
@@ -866,7 +992,7 @@ export function ContactsPanel() {
             <Button
               type="button"
               onClick={() => setEmailModalContact(null)}
-              className="bg-[#0B6B4C] text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
+              className="h-10 w-full bg-[#0B6B4C] text-[15px] text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544] sm:w-auto"
             >
               Đóng
             </Button>
@@ -879,10 +1005,10 @@ export function ContactsPanel() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 w-[340px] max-w-[calc(100vw-24px)] rounded-xl border border-[#D9E2E5] bg-white p-4 shadow-lg dark:border-[#232730] dark:bg-[#161920]"
+          className="fixed bottom-[max(14px,env(safe-area-inset-bottom))] left-[66px] right-3 z-50 rounded-xl border border-[#D9E2E5] bg-white p-3.5 shadow-lg dark:border-[#232730] dark:bg-[#161920] sm:bottom-5 sm:left-auto sm:right-5 sm:w-[340px] sm:p-4"
         >
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#0B6B4C] dark:text-[#5eead4]">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#0B6B4C] dark:text-[#5eead4]">
               <Bell className="h-4 w-4" />
               <span>Lời mời kết bạn mới</span>
             </div>
@@ -890,36 +1016,36 @@ export function ContactsPanel() {
               type="button"
               onClick={() => setIncomingToast(null)}
               aria-label="Đóng thông báo"
-              className="rounded-md p-0.5 text-[#4D5F6B] hover:bg-[#E9EEF0] hover:text-[#0F2430] dark:text-[#9aa3b2] dark:hover:bg-[#232730] dark:hover:text-[#f1f3f7]"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-[#4D5F6B] hover:bg-[#E9EEF0] hover:text-[#0F2430] dark:text-[#9aa3b2] dark:hover:bg-[#232730] dark:hover:text-[#f1f3f7]"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="mt-3 flex items-center gap-3">
+          <div className="mt-2.5 flex items-center gap-3">
             <div
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white sm:h-11 sm:w-11"
               style={{ backgroundColor: incomingToast.avatarColor }}
             >
               {incomingToast.initials}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-[#0F2430] dark:text-[#f1f3f7]">
+              <p className="truncate text-[15px] font-semibold text-[#0F2430] dark:text-[#f1f3f7]">
                 {incomingToast.fullName}
               </p>
-              <p className="truncate text-xs text-[#4D5F6B] dark:text-[#9aa3b2]">
+              <p className="truncate text-[13px] text-[#4D5F6B] dark:text-[#9aa3b2]">
                 {incomingToast.role} · {incomingToast.department}
               </p>
             </div>
           </div>
 
-          <div className="mt-3 flex justify-end gap-2">
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
             <Button
               type="button"
               size="sm"
               variant="outline"
               onClick={() => setIncomingToast(null)}
-              className="h-8 border-[#D9E2E5] text-xs text-[#4D5F6B] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#232730]"
+              className="h-9 border-[#D9E2E5] text-[13.5px] text-[#4D5F6B] dark:border-[#2a303c] dark:bg-transparent dark:text-[#cbd5e1] dark:hover:bg-[#232730]"
             >
               Để sau
             </Button>
@@ -927,10 +1053,10 @@ export function ContactsPanel() {
               type="button"
               size="sm"
               onClick={() => {
-                setActiveTab('requests');
+                selectTabWithSlide('requests', true);
                 setIncomingToast(null);
               }}
-              className="h-8 bg-[#0B6B4C] text-xs font-semibold text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
+              className="h-9 bg-[#0B6B4C] text-[13.5px] font-semibold text-white hover:bg-[#084F38] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
             >
               Xem lời mời
             </Button>
@@ -943,7 +1069,7 @@ export function ContactsPanel() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#0F2430] px-4 py-2.5 text-xs font-medium text-white shadow-lg dark:border dark:border-[#2a303c] dark:bg-[#1b1f27]"
+          className="fixed bottom-[max(14px,env(safe-area-inset-bottom))] left-[66px] right-3 z-50 rounded-xl bg-[#0F2430] px-4 py-2.5 text-[13.5px] font-medium text-white shadow-lg dark:border dark:border-[#2a303c] dark:bg-[#1b1f27] sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-[360px]"
         >
           {actionToast}
         </div>
