@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Ban,
   Download,
   ExternalLink,
   FileText,
@@ -9,6 +10,8 @@ import {
   Link2,
   Mic,
   Play,
+  ShieldOff,
+  Trash2,
   Video,
 } from 'lucide-react';
 import {
@@ -20,10 +23,12 @@ import {
 } from '@/data/mockChat';
 import { saveFileWithPicker } from '@/lib/download';
 import { cn } from '@/lib/utils';
+import { Button } from './ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from './ui/dialog';
@@ -50,10 +55,13 @@ interface GroupDetailsProps {
   members: MemberItem[];
   files: SharedFileItem[];
   canManageGroup: boolean;
+  isBlocked: boolean;
   onClose: () => void;
   onOpenGroupManager: (tab: GroupManageTab) => void;
   onCopyInvite: () => Promise<{ url: string; copied: boolean } | null>;
   onOpenSettings: () => void;
+  onToggleBlock: () => void;
+  onDeleteConversation: () => void;
 }
 
 export function GroupDetails({
@@ -62,15 +70,19 @@ export function GroupDetails({
   members,
   files,
   canManageGroup,
+  isBlocked,
   onClose,
   onOpenGroupManager,
   onCopyInvite,
   onOpenSettings,
+  onToggleBlock,
+  onDeleteConversation,
 }: GroupDetailsProps) {
   const memberCount = conversation.isGroup ? members.length : 2;
   const [view, setView] = useState<'overview' | 'shared'>('overview');
   const [sharedTab, setSharedTab] = useState<SharedTab>('media');
   const [previewItem, setPreviewItem] = useState<SharedFileItem | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<'block' | 'delete' | null>(null);
   const [copying, setCopying] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
@@ -529,14 +541,98 @@ export function GroupDetails({
         </button>
         <button
           type="button"
-          className="detailrow cursor-pointer"
+          className="detailrow detailrow-settings cursor-pointer"
           onClick={onOpenSettings}
         >
           <Icon name="settings" />
           <span>Cài đặt giao diện</span>
           <Icon name="chevronRight" />
         </button>
+
+        <div className="my-2 h-px bg-border/70" />
+
+        {!conversation.isGroup && (
+          <button
+            type="button"
+            className={cn(
+              'detailrow cursor-pointer',
+              !isBlocked && 'detailrow-warn',
+            )}
+            onClick={() => {
+              if (isBlocked) {
+                onToggleBlock();
+              } else {
+                setConfirmDialog('block');
+              }
+            }}
+          >
+            {isBlocked ? (
+              <ShieldOff size={20} className="text-uth-deep dark:text-uth-mint" aria-hidden="true" />
+            ) : (
+              <Ban size={20} className="text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            )}
+            <span className={isBlocked ? 'text-uth-deep dark:text-uth-mint' : 'text-amber-700 dark:text-amber-400'}>
+              {isBlocked ? 'Bỏ chặn người dùng' : 'Chặn người dùng'}
+            </span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="detailrow detailrow-danger cursor-pointer"
+          onClick={() => setConfirmDialog('delete')}
+        >
+          <Trash2 size={20} className="text-destructive" aria-hidden="true" />
+          <span className="text-destructive">Xóa đoạn chat</span>
+        </button>
       </div>
+
+      {/* Dialog xác nhận Chặn hoặc Xóa đoạn chat */}
+      <Dialog
+        open={confirmDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDialog(null);
+        }}
+      >
+        <DialogContent className="max-w-sm rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {confirmDialog === 'block'
+                ? `Chặn ${conversation.name}?`
+                : `Xóa đoạn chat với ${conversation.name}?`}
+            </DialogTitle>
+            <DialogDescription>
+              {confirmDialog === 'block'
+                ? 'Bạn và người này sẽ không thể gửi tin nhắn hoặc gọi điện cho nhau cho đến khi bạn bỏ chặn.'
+                : 'Toàn bộ lịch sử tin nhắn và tệp trong đoạn chat này sẽ bị xóa khỏi danh sách của bạn.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmDialog(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const action = confirmDialog;
+                setConfirmDialog(null);
+                if (action === 'block') {
+                  onToggleBlock();
+                } else if (action === 'delete') {
+                  onDeleteConversation();
+                }
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {confirmDialog === 'block' ? 'Xác nhận chặn' : 'Xóa đoạn chat'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </aside>
   );
 }

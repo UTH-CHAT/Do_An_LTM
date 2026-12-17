@@ -12,6 +12,7 @@ import { Icon } from './Icons';
 import { Rail, type NavTab } from './Rail';
 import { SettingsModal, type UserProfile } from './SettingsModal';
 import { CallModal, type CallMode } from './chat/CallModal';
+import { ContactsPanel } from './contacts/ContactsPanel';
 import { MeetingReminderBar } from './meetings/MeetingReminderBar';
 import { MeetingsPanel, type InstantMeetingOptions } from './meetings/MeetingsPanel';
 import { type ScheduleMeetingFormValues } from './meetings/ScheduleMeetingDialog';
@@ -77,6 +78,7 @@ interface PersistedWorkspace {
   membersByConv: Record<string, MemberItem[]>;
   filesByConv: Record<string, SharedFileItem[]>;
   pinnedConvIdsByUser: Record<string, string[]>;
+  blockedConvIdsByUser?: Record<string, string[]>;
   selectedId: string;
 }
 
@@ -107,6 +109,7 @@ function loadWorkspace(): PersistedWorkspace {
       membersByConv: parsed.membersByConv ?? initialMembersByConv,
       filesByConv: parsed.filesByConv ?? initialFilesByConv,
       pinnedConvIdsByUser: parsed.pinnedConvIdsByUser ?? DEFAULT_PINNED_BY_USER,
+      blockedConvIdsByUser: parsed.blockedConvIdsByUser ?? {},
       selectedId:
         typeof parsed.selectedId === 'string' &&
         parsed.conversations.some((c) => c.id === parsed.selectedId)
@@ -266,6 +269,11 @@ export function App({ onLogout }: AppProps) {
     [workspace.pinnedConvIdsByUser],
   );
 
+  const blockedConvIds = useMemo(
+    () => new Set(workspace.blockedConvIdsByUser?.[CURRENT_USER_ID] ?? []),
+    [workspace.blockedConvIdsByUser],
+  );
+
   const visibleConversations = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = conversations.filter((conv) => {
@@ -282,10 +290,19 @@ export function App({ onLogout }: AppProps) {
   }, [conversations, search, filter, pinnedConvIds]);
 
   const selectedConversation =
-    conversations.find((c) => c.id === selectedId) ?? conversations[0];
-  const currentMembers = membersByConv[selectedConversation.id] ?? EMPTY_MEMBERS;
-  const currentFiles = filesByConv[selectedConversation.id] ?? EMPTY_FILES;
-  const canManageGroup = selectedConversation.isGroup && Boolean(findCurrentGroupOwner(currentMembers));
+    conversations.find((c) => c.id === selectedId) ?? conversations[0] ?? null;
+  const currentMembers = selectedConversation
+    ? membersByConv[selectedConversation.id] ?? EMPTY_MEMBERS
+    : EMPTY_MEMBERS;
+  const currentFiles = selectedConversation
+    ? filesByConv[selectedConversation.id] ?? EMPTY_FILES
+    : EMPTY_FILES;
+  const canManageGroup = Boolean(
+    selectedConversation?.isGroup && findCurrentGroupOwner(currentMembers),
+  );
+  const isSelectedBlocked = Boolean(
+    selectedConversation && !selectedConversation.isGroup && blockedConvIds.has(selectedConversation.id),
+  );
   const inviteCode = searchParams.get('invite');
   const invitedGroup = inviteCode
     ? conversations.find((conversation) => conversation.isGroup && conversation.inviteCode === inviteCode)
@@ -827,6 +844,81 @@ export function App({ onLogout }: AppProps) {
     return () => window.clearTimeout(timer);
   }, [meetingNotice]);
 
+  function handleToggleBlockConversation(conversationId: string) {
+    const current = latestWorkspace.current;
+    const target = current.conversations.find((c) => c.id === conversationId);
+    if (!target || target.isGroup) return;
+    const existing = current.blockedConvIdsByUser?.[CURRENT_USER_ID] ?? [];
+    const alreadyBlocked = existing.includes(conversationId);
+    const nextList = alreadyBlocked
+      ? existing.filter((id) => id !== conversationId)
+      : [...existing, conversationId];
+
+    commitWorkspace({
+      ...current,
+      blockedConvIdsByUser: {
+        ...(current.blockedConvIdsByUser ?? {}),
+        [CURRENT_USER_ID]: nextList,
+      },
+    });
+    setMeetingNotice(
+      alreadyBlocked
+        ? `Đã bỏ chặn ${target.name}.`
+        : `Đã chặn ${target.name}.`,
+    );
+  }
+
+  function handleDeleteConversation(conversationId: string) {
+    const current = latestWorkspace.current;
+    const target = current.conversations.find((c) => c.id === conversationId);
+    if (!target) return;
+
+    const nextConversations = current.conversations.filter((c) => c.id !== conversationId);
+    const nextMessages = { ...current.messagesByConv };
+    const nextMembers = { ...current.membersByConv };
+    const nextFiles = { ...current.filesByConv };
+    delete nextMessages[conversationId];
+    delete nextMembers[conversationId];
+    delete nextFiles[conversationId];
+
+    const nextPinned = (current.pinnedConvIdsByUser[CURRENT_USER_ID] ?? []).filter(
+      (id) => id !== conversationId,
+    );
+    const nextBlocked = (current.blockedConvIdsByUser?.[CURRENT_USER_ID] ?? []).filter(
+      (id) => id !== conversationId,
+    );
+
+    commitWorkspace({
+      ...current,
+      conversations: nextConversations,
+      messagesByConv: nextMessages,
+      membersByConv: nextMembers,
+      filesByConv: nextFiles,
+      pinnedConvIdsByUser: {
+        ...current.pinnedConvIdsByUser,
+        [CURRENT_USER_ID]: nextPinned,
+      },
+      blockedConvIdsByUser: {
+        ...(current.blockedConvIdsByUser ?? {}),
+        [CURRENT_USER_ID]: nextBlocked,
+      },
+      selectedId:
+        current.selectedId === conversationId
+          ? (nextConversations[0]?.id ?? '')
+          : current.selectedId,
+    });
+
+    setDraftsByConv((prev) => {
+      if (!(conversationId in prev)) return prev;
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+    setGroupManagerState(null);
+    setMobileDetailsOpen(false);
+    setMeetingNotice(`Đã xóa đoạn chat với ${target.name}.`);
+  }
+
   function handleStartCall(conversationId: string, mode: CallMode) {
     setActiveCall({ conversationId, mode });
   }
@@ -1116,7 +1208,7 @@ export function App({ onLogout }: AppProps) {
             allConversations={conversations}
             draftsByConv={draftsByConv}
             pinnedConvIds={pinnedConvIds}
-            selectedId={selectedConversation.id}
+            selectedId={selectedConversation?.id ?? ''}
             search={search}
             filter={filter}
             onSelect={selectConversation}
@@ -1127,61 +1219,88 @@ export function App({ onLogout }: AppProps) {
             onOpenNewChat={() => setNewChatOpen(true)}
             onOpenCreateGroup={() => setCreateGroupOpen(true)}
           />
-          <ChatPanel
-            conversation={selectedConversation}
-            allConversations={conversations}
-            messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
-            panelOpen={showingDetails}
-            onTogglePanel={() => {
-              const setOpen = compactLayout ? setMobileDetailsOpen : setPanelOpen;
-              setOpen((open) => !open);
-            }}
-            onSendMessage={handleSendMessage}
-            draft={draftsByConv[selectedConversation.id] ?? ''}
-            onDraftChange={(value) => handleDraftChange(selectedConversation.id, value)}
-            onToggleReaction={(messageId, emoji) =>
-              handleToggleReaction(selectedConversation.id, messageId, emoji)
-            }
-            onForwardMessage={handleForwardMessage}
-            onTogglePinMessage={(messageId) =>
-              handleTogglePinMessage(selectedConversation.id, messageId)
-            }
-            onRecallMessage={(messageId) =>
-              handleRecallMessage(selectedConversation.id, messageId)
-            }
-            onDeleteMessageForMe={(messageId) =>
-              handleDeleteMessageForMe(selectedConversation.id, messageId)
-            }
-            onStartCall={(mode) => handleStartCall(selectedConversation.id, mode)}
-            scrollPositions={scrollPositions.current}
-            visible={!showingConversationList}
-            onShowConversations={compactLayout ? () => {
-              setMobileDetailsOpen(false);
-              setMobileListOpen(true);
-            } : undefined}
-          />
-          {showingDetails && (
-            <GroupDetails
-              key={selectedConversation.id}
-              conversation={selectedConversation}
-              messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
-              members={currentMembers}
-              files={currentFiles}
-              canManageGroup={canManageGroup}
-              onClose={() => {
-                const setOpen = compactLayout ? setMobileDetailsOpen : setPanelOpen;
-                setOpen(false);
-              }}
-              onOpenGroupManager={(tab) => {
-                if (tab === 'members' || canManageGroup) {
-                  setGroupManagerState({ conversationId: selectedConversation.id, tab });
+          {selectedConversation ? (
+            <>
+              <ChatPanel
+                conversation={selectedConversation}
+                allConversations={conversations}
+                messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
+                panelOpen={showingDetails}
+                onTogglePanel={() => {
+                  const setOpen = compactLayout ? setMobileDetailsOpen : setPanelOpen;
+                  setOpen((open) => !open);
+                }}
+                onSendMessage={handleSendMessage}
+                draft={draftsByConv[selectedConversation.id] ?? ''}
+                onDraftChange={(value) => handleDraftChange(selectedConversation.id, value)}
+                onToggleReaction={(messageId, emoji) =>
+                  handleToggleReaction(selectedConversation.id, messageId, emoji)
                 }
-              }}
-              onCopyInvite={() => handleCopyInvite(selectedConversation.id)}
-              onOpenSettings={() => setSettingsOpen(true)}
-            />
+                onForwardMessage={handleForwardMessage}
+                onTogglePinMessage={(messageId) =>
+                  handleTogglePinMessage(selectedConversation.id, messageId)
+                }
+                onRecallMessage={(messageId) =>
+                  handleRecallMessage(selectedConversation.id, messageId)
+                }
+                onDeleteMessageForMe={(messageId) =>
+                  handleDeleteMessageForMe(selectedConversation.id, messageId)
+                }
+                onStartCall={(mode) => handleStartCall(selectedConversation.id, mode)}
+                isBlocked={isSelectedBlocked}
+                onUnblock={() => handleToggleBlockConversation(selectedConversation.id)}
+                scrollPositions={scrollPositions.current}
+                visible={!showingConversationList}
+                onShowConversations={compactLayout ? () => {
+                  setMobileDetailsOpen(false);
+                  setMobileListOpen(true);
+                } : undefined}
+              />
+              {showingDetails && (
+                <GroupDetails
+                  key={selectedConversation.id}
+                  conversation={selectedConversation}
+                  messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
+                  members={currentMembers}
+                  files={currentFiles}
+                  canManageGroup={canManageGroup}
+                  isBlocked={isSelectedBlocked}
+                  onClose={() => {
+                    const setOpen = compactLayout ? setMobileDetailsOpen : setPanelOpen;
+                    setOpen(false);
+                  }}
+                  onOpenGroupManager={(tab) => {
+                    if (tab === 'members' || canManageGroup) {
+                      setGroupManagerState({ conversationId: selectedConversation.id, tab });
+                    }
+                  }}
+                  onCopyInvite={() => handleCopyInvite(selectedConversation.id)}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onToggleBlock={() => handleToggleBlockConversation(selectedConversation.id)}
+                  onDeleteConversation={() => handleDeleteConversation(selectedConversation.id)}
+                />
+              )}
+            </>
+          ) : (
+            <section className="chat flex flex-col items-center justify-center p-8 text-center">
+              <p className="text-base font-semibold text-foreground">
+                Chưa có cuộc trò chuyện nào
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Bắt đầu cuộc trò chuyện mới với bạn bè hoặc nhóm UTH.
+              </p>
+              <button
+                type="button"
+                onClick={() => setNewChatOpen(true)}
+                className="mt-4 rounded-xl bg-uth-deep px-4 py-2 text-sm font-semibold text-white hover:bg-uth-deeper"
+              >
+                Tạo cuộc trò chuyện mới
+              </button>
+            </section>
           )}
         </>
+      ) : activeTab === 'contacts' ? (
+        <ContactsPanel />
       ) : activeTab === 'calls' ? (
         <MeetingsPanel
           meetings={meetings}
@@ -1288,7 +1407,7 @@ export function App({ onLogout }: AppProps) {
         onCreateGroup={handleCreateGroup}
       />
 
-      {selectedConversation.isGroup && groupManagerState?.conversationId === selectedConversation.id && (
+      {selectedConversation?.isGroup && groupManagerState?.conversationId === selectedConversation.id && (
         <AddMemberModal
           key={groupManagerState.conversationId}
           initialTab={groupManagerState.tab}

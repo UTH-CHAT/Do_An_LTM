@@ -137,7 +137,7 @@ export function ScheduleMeetingDialog({
                 if (error) setError(null);
               }}
               placeholder="Ví dụ: Họp nhóm đồ án Lập trình mạng"
-              className="h-11 border-[#CBD8D1] text-[16px]"
+              className="h-11 border-[#CBD8D1] text-[16px] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7]"
             />
           </div>
 
@@ -157,7 +157,7 @@ export function ScheduleMeetingDialog({
                 setDate(e.target.value);
                 if (error) setError(null);
               }}
-              className="h-11 border-[#CBD8D1] text-[16px]"
+              className="h-11 border-[#CBD8D1] text-[16px] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7]"
             />
           </div>
 
@@ -178,7 +178,7 @@ export function ScheduleMeetingDialog({
                   setStartTime(e.target.value);
                   if (error) setError(null);
                 }}
-                className="h-11 border-[#CBD8D1] text-[16px]"
+                className="h-11 border-[#CBD8D1] text-[16px] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7]"
               />
             </div>
 
@@ -198,14 +198,14 @@ export function ScheduleMeetingDialog({
                   setEndTime(e.target.value);
                   if (error) setError(null);
                 }}
-                className="h-11 border-[#CBD8D1] text-[16px]"
+                className="h-11 border-[#CBD8D1] text-[16px] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7]"
               />
             </div>
           </div>
 
           <label
             htmlFor="schedule-approval"
-            className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-[#CBD8D1] bg-[#F4F7F5] px-3.5 py-2.5 text-[16px] font-medium"
+            className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-[#CBD8D1] bg-[#F4F7F5] px-3.5 py-2.5 text-[16px] font-medium dark:border-[#232730] dark:bg-[#1b1f27]"
             style={{ color: 'var(--meet-text)' }}
           >
             <input
@@ -219,8 +219,8 @@ export function ScheduleMeetingDialog({
           </label>
 
           {error && (
-            <p className="flex items-start gap-2 rounded-lg border border-[#F2B21D] bg-[#FFF1CC] px-3 py-2 text-[16px] font-medium text-[#14231D]">
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5A00]" strokeWidth={2} />
+            <p className="flex items-start gap-2 rounded-lg border border-[#F2B21D] bg-[#FFF1CC] px-3 py-2 text-[16px] font-medium text-[#14231D] dark:border-[#b45309] dark:bg-[#1f1a10] dark:text-[#fde68a]">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5A00] dark:text-[#f59e0b]" strokeWidth={2} />
               <span>{error}</span>
             </p>
           )}
@@ -230,7 +230,7 @@ export function ScheduleMeetingDialog({
               type="button"
               variant="outline"
               onClick={onClose}
-              className="min-h-[44px] border-[#CBD8D1] text-[16px] font-medium text-[#14231D]"
+              className="min-h-[44px] border-[#CBD8D1] text-[16px] font-medium text-[#14231D] dark:border-[#2a303c] dark:bg-transparent dark:text-[#f1f3f7] dark:hover:bg-[#1b1f27]"
             >
               Hủy
             </Button>

@@ -103,7 +103,9 @@ function VoiceWaveIndicator({
       aria-hidden="true"
       className={cn(
         'inline-flex h-5 w-5 items-center justify-center gap-[2px] rounded-full',
-        speaking ? 'bg-emerald-500 text-white' : 'bg-white/15 text-emerald-200',
+        speaking
+          ? 'bg-[#0B5A43] text-white dark:bg-[#2E8B6E]'
+          : 'bg-[#DCE8E2] text-[#4B635B] dark:bg-white/15 dark:text-slate-200',
         className,
       )}
     >
@@ -159,20 +161,33 @@ export function MeetingRoomModal({
   const [audioLevel, setAudioLevel] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
-  // Room Chat state
+  // Ephemeral Zoom-style Room Chat state (in-memory only, resets on leave/rejoin)
+  const [joinedAtLabel] = useState(() =>
+    new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+  );
   const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([
-    {
-      id: 'rc-1',
-      sender: 'Nguyễn Thị Mai',
-      text: 'Chào cả nhóm, mình đã sẵn sàng phần trình bày giao diện UTH Meet rồi nhé!',
-      time: 'Vừa xong',
-      isSelf: false,
-    },
-  ]);
+  const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const drawerOpenRef = useRef(drawerOpen);
+  const drawerTabRef = useRef(drawerTab);
   const replyCursorRef = useRef(0);
   const replyTimersRef = useRef<number[]>([]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    drawerOpenRef.current = drawerOpen;
+    drawerTabRef.current = drawerTab;
+    if (drawerOpen && drawerTab === 'chat') {
+      setUnreadChatCount(0);
+    }
+  }, [drawerOpen, drawerTab]);
+
+  // Clear ephemeral chat immediately if switching rooms
+  useEffect(() => {
+    setChatMessages([]);
+    setUnreadChatCount(0);
+    setChatInput('');
+  }, [meeting.id]);
 
   const screenSharing = screenMode !== 'none';
 
@@ -415,6 +430,9 @@ export function MeetingRoomModal({
           isSelf: false,
         },
       ]);
+      if (!drawerOpenRef.current || drawerTabRef.current !== 'chat') {
+        setUnreadChatCount((c) => c + 1);
+      }
     }, 1300);
     replyTimersRef.current.push(tid);
   };
@@ -515,45 +533,45 @@ export function MeetingRoomModal({
     <>
       <div
         className={cn(
-          'fixed z-50 flex flex-col overflow-hidden bg-[#0a231c] text-white shadow-2xl transition-all duration-200 motion-reduce:transition-none',
+          'fixed z-50 flex flex-col overflow-hidden bg-[#ECF3EF] text-[#162C25] shadow-2xl transition-[transform,opacity] duration-200 motion-reduce:transition-none dark:bg-[#0F1215] dark:text-[#E6ECF0]',
           compact
-            ? 'bottom-5 right-5 h-[520px] w-[min(92vw,760px)] rounded-2xl border border-emerald-500/30'
+            ? 'bottom-5 right-5 h-[560px] w-[min(92vw,820px)] rounded-2xl border border-[#D5E4DC] dark:border-[#272E37]'
             : 'inset-0',
         )}
         role="dialog"
         aria-modal="true"
         aria-label={`Phòng họp ${meeting.title}`}
       >
-        {/* Top bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#0B221B] px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <UthMeetLogo variant="light" size="sm" className="hidden sm:inline-flex" />
-            <span className="hidden h-5 w-px bg-white/15 sm:inline-block" aria-hidden="true" />
-            <span className="inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-[#F97316]" />
+        {/* Top bar — Quiet sage off-white chrome (DESIGN.md + Unslop) */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D5E4DC] bg-[#F5F9F7] px-5 py-3.5 dark:border-[#272E37] dark:bg-[#15191E]">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <UthMeetLogo variant="dark" size="sm" className="hidden sm:inline-flex" />
+            <span className="hidden h-6 w-px bg-[#D5E4DC] dark:bg-[#272E37] sm:inline-block" aria-hidden="true" />
+            <span className="inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-[#0B5A43] dark:bg-[#8FD8B5]" />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="font-meet-heading truncate text-sm font-bold text-white sm:text-base">
+              <div className="flex items-center gap-2.5">
+                <h2 className="truncate text-[18px] font-semibold leading-snug text-[#162C25] dark:text-[#E6ECF0] sm:text-[20px]">
                   {meeting.title}
                 </h2>
                 {isHost && (
-                  <Badge className="hidden bg-emerald-500/20 text-[11px] text-emerald-200 hover:bg-emerald-500/25 sm:inline-flex">
-                    <Crown className="mr-1 h-3 w-3" /> Chủ phòng
+                  <Badge className="hidden border border-[#CBE0D5] bg-[#E8F6EE] px-2.5 py-0.5 text-[13px] font-medium text-[#08493A] hover:bg-[#D7EFE3] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#8FD8B5] sm:inline-flex">
+                    <Crown className="mr-1 h-3.5 w-3.5" /> Chủ phòng
                   </Badge>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-200/80">
-                <span className="font-meet-mono">{meeting.code}</span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[14px] text-[#4B635B] dark:text-[#98A4B0]">
+                <span className="font-meet-mono font-medium">{meeting.code}</span>
                 <span>•</span>
-                <span className="font-meet-mono tabular-nums">{formatElapsed(elapsedSeconds)}</span>
+                <span className="font-meet-mono font-medium tabular-nums">{formatElapsed(elapsedSeconds)}</span>
                 <span>•</span>
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 font-medium">
                   {meeting.joinPolicy === 'approval' ? (
                     <>
-                      <Lock className="h-3 w-3 text-[#F97316]" /> Cần phê duyệt
+                      <Lock className="h-3.5 w-3.5 text-[#B45309] dark:text-[#F59E0B]" /> Cần phê duyệt
                     </>
                   ) : (
                     <>
-                      <Unlock className="h-3 w-3 text-[#10B981]" /> Vào thẳng
+                      <Unlock className="h-3.5 w-3.5 text-[#0B5A43] dark:text-[#8FD8B5]" /> Vào thẳng
                     </>
                   )}
                 </span>
@@ -561,24 +579,24 @@ export function MeetingRoomModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <Button
               type="button"
               size="sm"
-              variant="ghost"
+              variant="outline"
               onClick={handleCopy}
-              className="h-8 gap-1.5 rounded-full bg-white/10 px-3 text-xs text-white hover:bg-white/20 hover:text-white"
+              className="h-10 gap-2 rounded-full border-[#CFE0D7] bg-[#FAFCFB] px-4 text-[14.5px] font-medium text-[#162C25] transition-colors hover:bg-[#E8F6EE] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#232A33]"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? <Check className="h-4 w-4 text-[#0B5A43] dark:text-[#8FD8B5]" /> : <Copy className="h-4 w-4" />}
               <span className="hidden sm:inline">{copied ? 'Đã sao chép link' : 'Sao chép link'}</span>
             </Button>
             <Button
               type="button"
               size="icon"
-              variant="ghost"
+              variant="outline"
               aria-label={compact ? 'Mở toàn màn hình' : 'Thu gọn cửa sổ họp'}
               onClick={() => setCompact((v) => !v)}
-              className="h-8 w-8 rounded-full bg-white/10 text-white hover:bg-white/20 hover:text-white"
+              className="h-10 w-10 rounded-full border-[#CFE0D7] bg-[#FAFCFB] text-[#162C25] transition-colors hover:bg-[#E8F6EE] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#232A33]"
             >
               {compact ? <Maximize2 className="h-4 w-4" /> : <Minimize2 className="h-4 w-4" />}
             </Button>
@@ -588,7 +606,7 @@ export function MeetingRoomModal({
         {/* Main body */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {/* Stage */}
-          <div className="relative flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+          <div className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-5">
             {/* Floating Reactions Overlay */}
             <div
               aria-hidden="true"
@@ -597,7 +615,7 @@ export function MeetingRoomModal({
               {floatingReactions.map((r) => (
                 <span
                   key={r.id}
-                  className="animate-meet-float absolute bottom-8 text-3xl drop-shadow-md"
+                  className="animate-meet-float absolute bottom-8 text-4xl drop-shadow-sm"
                   style={{ left: `${r.leftPct}%` }}
                 >
                   {r.emoji}
@@ -606,19 +624,19 @@ export function MeetingRoomModal({
             </div>
 
             {(cameraError || micError || screenError) && (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {cameraError && (
-                  <div className="rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs text-amber-100">
+                  <div className="rounded-xl border border-[#E5C98B] bg-[#FBF4E2] px-4 py-2.5 text-[14.5px] font-medium text-[#6B4B0D] dark:border-amber-500/30 dark:bg-[#241E12] dark:text-amber-200">
                     {cameraError}
                   </div>
                 )}
                 {micError && (
-                  <div className="rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs text-amber-100">
+                  <div className="rounded-xl border border-[#E5C98B] bg-[#FBF4E2] px-4 py-2.5 text-[14.5px] font-medium text-[#6B4B0D] dark:border-amber-500/30 dark:bg-[#241E12] dark:text-amber-200">
                     {micError}
                   </div>
                 )}
                 {screenError && (
-                  <div className="rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs text-amber-100">
+                  <div className="rounded-xl border border-[#E5C98B] bg-[#FBF4E2] px-4 py-2.5 text-[14.5px] font-medium text-[#6B4B0D] dark:border-amber-500/30 dark:bg-[#241E12] dark:text-amber-200">
                     {screenError}
                   </div>
                 )}
@@ -626,13 +644,13 @@ export function MeetingRoomModal({
             )}
 
             {screenSharing && (
-              <div className="flex min-h-[280px] flex-[2] flex-col overflow-hidden rounded-2xl border border-[#10B981]/40 bg-[#071914] shadow-lg">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0B221B] px-4 py-2 text-xs">
-                  <span className="inline-flex items-center gap-2 font-semibold text-emerald-100">
+              <div className="flex min-h-[280px] flex-[2] flex-col overflow-hidden rounded-2xl border border-[#D5E4DC] bg-[#FAFCFB] shadow-sm dark:border-[#272E37] dark:bg-[#15191E]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D5E4DC] bg-[#F3FAF6] px-4 py-2.5 text-[14.5px] dark:border-[#272E37] dark:bg-[#1B2026]">
+                  <span className="inline-flex items-center gap-2 font-semibold text-[#162C25] dark:text-[#E6ECF0]">
                     {screenMode === 'real' ? (
-                      <MonitorUp className="h-4 w-4 text-[#10B981]" />
+                      <MonitorUp className="h-4 w-4 text-[#0B5A43] dark:text-[#8FD8B5]" />
                     ) : (
-                      <Code2 className="h-4 w-4 text-[#10B981]" />
+                      <Code2 className="h-4 w-4 text-[#0B5A43] dark:text-[#8FD8B5]" />
                     )}
                     {screenMode === 'real'
                       ? 'Bạn đang trình bày màn hình'
@@ -642,11 +660,11 @@ export function MeetingRoomModal({
                     <Button
                       type="button"
                       size="sm"
-                      variant="ghost"
+                      variant="outline"
                       onClick={() =>
                         setScreenMode((cur) => (cur === 'demo' ? 'none' : 'demo'))
                       }
-                      className="h-7 rounded-lg bg-white/10 px-2.5 text-[11px] text-white hover:bg-white/20 hover:text-white"
+                      className="h-8 rounded-lg border-[#CFE0D7] bg-[#FAFCFB] px-3 text-[13.5px] font-medium text-[#162C25] hover:bg-[#E8F6EE] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#E6ECF0]"
                     >
                       {screenMode === 'demo' ? 'Tắt Demo' : 'Chuyển Demo Slide'}
                     </Button>
@@ -654,13 +672,13 @@ export function MeetingRoomModal({
                       type="button"
                       size="sm"
                       onClick={stopScreenShare}
-                      className="h-7 rounded-lg bg-red-500 px-3 text-xs font-semibold text-white hover:bg-red-600"
+                      className="h-8 rounded-lg bg-[#C93B32] px-3.5 text-[13.5px] font-semibold text-white hover:bg-[#B13028]"
                     >
                       Dừng trình bày
                     </Button>
                   </div>
                 </div>
-                <div className="relative flex min-h-0 flex-1 items-center justify-center bg-[#06130F]">
+                <div className="relative flex min-h-0 flex-1 items-center justify-center bg-[#F3FAF6] dark:bg-[#0F1215]">
                   {screenMode === 'real' ? (
                     <video
                       ref={screenVideoRef}
@@ -671,25 +689,25 @@ export function MeetingRoomModal({
                     />
                   ) : (
                     <div className="grid h-full w-full gap-4 p-5 md:grid-cols-2">
-                      <div className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#0B221B] p-4">
+                      <div className="flex flex-col justify-between rounded-xl border border-[#D5E4DC] bg-[#FAFCFB] p-5 dark:border-[#272E37] dark:bg-[#1B2026]">
                         <div>
-                          <span className="font-meet-mono text-[11px] text-[#10B981]">
-                            SLIDE 04 / 12 · LẬP TRÌNH MẠNG
+                          <span className="font-meet-mono text-[13px] font-medium text-[#0B5A43] dark:text-[#8FD8B5]">
+                            Slide 04 / 12 · Lập trình mạng
                           </span>
-                          <h3 className="font-meet-heading mt-1.5 text-lg font-bold text-white">
+                          <h3 className="mt-2 text-[20px] font-semibold text-[#162C25] dark:text-[#E6ECF0]">
                             Kiến trúc WebSocket & Signaling phòng họp UTH Meet
                           </h3>
-                          <ul className="mt-3 space-y-2 text-xs text-emerald-100/85">
+                          <ul className="mt-3.5 space-y-2.5 text-[15px] text-[#4B635B] dark:text-[#B8C2CC]">
                             <li>• Xác thực JWT tài khoản trường @ut.edu.vn</li>
                             <li>• Đồng bộ trạng thái phòng chờ & duyệt thành viên</li>
                             <li>• Truyền tải Media SFU độ trễ thấp (dự kiến LiveKit)</li>
                           </ul>
                         </div>
-                        <p className="font-meet-mono mt-4 text-[11px] text-emerald-300/75">
+                        <p className="font-meet-mono mt-4 text-[13px] text-[#677E76] dark:text-[#98A4B0]">
                           Khoa Công nghệ thông tin · ĐH GTVT TP.HCM
                         </p>
                       </div>
-                      <pre className="font-meet-mono overflow-auto rounded-xl border border-white/10 bg-[#05100D] p-4 text-[11px] leading-relaxed text-emerald-200">
+                      <pre className="font-meet-mono overflow-auto rounded-xl border border-[#272E37] bg-[#161C20] p-5 text-[13.5px] leading-relaxed text-[#D7EFE3]">
 {`// WebSocket Meeting Signaling (Demo)
 socket.on('room:approve', ({ roomId, userId }) => {
   const room = activeRooms.get(roomId);
@@ -707,7 +725,7 @@ socket.on('room:approve', ({ roomId, userId }) => {
 
             <div
               className={cn(
-                'grid w-full gap-3',
+                'grid w-full gap-4',
                 screenSharing
                   ? 'shrink-0 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
                   : cn('flex-1 auto-rows-fr', gridColsClass),
@@ -728,13 +746,13 @@ socket.on('room:approve', ({ roomId, userId }) => {
                   <div
                     key={person.id}
                     className={cn(
-                      'group relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#0f352a] p-4 transition-all duration-200 motion-reduce:transition-none',
-                      screenSharing ? 'min-h-[124px]' : 'min-h-[180px]',
+                      'group relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border bg-[#FAFCFB] p-5 transition-colors duration-200 motion-reduce:transition-none dark:bg-[#1B2026]',
+                      screenSharing ? 'min-h-[132px]' : 'min-h-[200px]',
                       isActiveSpeaker
-                        ? 'border-[#10B981] ring-2 ring-[#10B981]/80 shadow-[0_0_24px_rgba(16,185,129,0.25)]'
+                        ? 'border-[#0B5A43] ring-2 ring-[#8FD8B5] dark:border-[#8FD8B5] dark:ring-[#8FD8B5]/40'
                         : isPinned && !screenSharing
-                          ? 'border-emerald-400 ring-2 ring-emerald-400/40 sm:col-span-2'
-                          : 'border-white/10 hover:border-emerald-400/40',
+                          ? 'border-[#0B5A43] ring-1 ring-[#0B5A43]/30 sm:col-span-2'
+                          : 'border-[#D5E4DC] hover:border-[#B6CEC2] dark:border-[#272E37] dark:hover:border-[#39424E]',
                     )}
                   >
                     {showLocalVideo ? (
@@ -744,40 +762,44 @@ socket.on('room:approve', ({ roomId, userId }) => {
                         playsInline
                         muted
                         className={cn(
-                          'absolute inset-0 h-full w-full -scale-x-100 object-cover transition-all duration-300',
+                          'absolute inset-0 h-full w-full -scale-x-100 object-cover transition-[filter,transform] duration-300',
                           blurBackground && 'blur-[6px] scale-105',
                         )}
                       />
                     ) : (
-                      <div className="flex flex-col items-center gap-2 text-center">
+                      <div className="flex flex-col items-center gap-3 text-center">
                         <div
                           className={cn(
                             'rounded-full transition-shadow duration-150',
-                            screenSharing ? 'scale-100' : 'scale-125',
-                            isActiveSpeaker && 'ring-4 ring-[#10B981]/60',
+                            screenSharing ? 'scale-110' : 'scale-150 mb-1.5',
+                            isActiveSpeaker && 'ring-4 ring-[#8FD8B5]/65 dark:ring-[#8FD8B5]/35',
                           )}
                         >
                           <AvatarBadge kind={person.avatarKind} initials={person.initials} />
                         </div>
-                        <p className="text-sm font-semibold text-white">{person.name}</p>
+                        <p className="text-[18px] font-semibold text-[#162C25] dark:text-[#E6ECF0] sm:text-[20px]">
+                          {person.name}
+                        </p>
                         {!screenSharing && (
-                          <p className="text-[11px] text-emerald-200/75">{person.email}</p>
+                          <p className="text-[14.5px] text-[#4B635B] dark:text-[#98A4B0]">
+                            {person.email}
+                          </p>
                         )}
                       </div>
                     )}
 
                     {/* Top-right voice wave + pin + raise hand */}
-                    <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                    <div className="absolute right-3 top-3 flex items-center gap-2">
                       {isActiveSpeaker && (
                         <VoiceWaveIndicator
                           level={speakingSelf ? audioLevel : 0.72}
                           speaking
-                          className="h-6 w-6 shadow-md"
+                          className="h-7 w-7 shadow-sm"
                         />
                       )}
                       {isSelf && handRaised && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-semibold text-slate-900">
-                          <Hand className="h-3 w-3" /> Giơ tay
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5C98B] bg-[#FBF4E2] px-3 py-1 text-[13.5px] font-semibold text-[#6B4B0D]">
+                          <Hand className="h-3.5 w-3.5" /> Giơ tay
                         </span>
                       )}
                       <button
@@ -785,35 +807,47 @@ socket.on('room:approve', ({ roomId, userId }) => {
                         onClick={() => setPinnedId((cur) => (cur === person.id ? null : person.id))}
                         aria-label={isPinned ? 'Bỏ ghim khung hình' : 'Ghim khung hình'}
                         className={cn(
-                          'flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white transition-opacity duration-200 hover:bg-black/65',
-                          isPinned ? 'opacity-100 text-emerald-300' : 'opacity-0 group-hover:opacity-100',
+                          'flex h-8 w-8 items-center justify-center rounded-full bg-[#162C25]/70 text-white transition-opacity duration-200 hover:bg-[#162C25]/85',
+                          isPinned ? 'opacity-100 text-[#8FD8B5]' : 'opacity-0 group-hover:opacity-100',
                         )}
                       >
-                        <Pin className="h-3.5 w-3.5" />
+                        <Pin className="h-4 w-4" />
                       </button>
                     </div>
 
                     {/* Bottom-left name & mic status */}
                     <div
                       className={cn(
-                        'absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs backdrop-blur-sm transition-colors duration-150',
-                        isActiveSpeaker ? 'bg-[#0B5D42]/90 text-white' : 'bg-black/50 text-white',
+                        'absolute bottom-3 left-3 flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[14.5px] transition-colors duration-150',
+                        isActiveSpeaker
+                          ? 'bg-[#0B5A43] text-white'
+                          : showLocalVideo
+                            ? 'bg-[#162C25]/75 text-white backdrop-blur-sm'
+                            : 'border border-[#D5E4DC] bg-[#F3FAF6] text-[#162C25] dark:border-[#272E37] dark:bg-[#15191E] dark:text-[#E6ECF0]',
                       )}
                     >
                       {person.muted ? (
-                        <MicOff className="h-3.5 w-3.5 text-red-400" />
+                        <MicOff className="h-4 w-4 text-[#C93B32] dark:text-[#F87171]" />
                       ) : isActiveSpeaker ? (
                         <VoiceWaveIndicator
                           level={speakingSelf ? audioLevel : 0.72}
                           speaking
-                          className="h-4 w-4 bg-white/20"
+                          className="h-4 w-4 bg-white/25"
                         />
                       ) : (
-                        <Mic className="h-3.5 w-3.5 text-emerald-300" />
+                        <Mic className="h-4 w-4 text-[#0B5A43] dark:text-[#8FD8B5]" />
                       )}
-                      <span className="max-w-[160px] truncate font-medium">{person.name}</span>
+                      <span className="max-w-[200px] truncate font-medium">{person.name}</span>
                       {person.isHost && (
-                        <Crown className="h-3 w-3 shrink-0 text-amber-300" aria-label="Chủ phòng" />
+                        <Crown
+                          className={cn(
+                            'h-3.5 w-3.5 shrink-0',
+                            isActiveSpeaker || showLocalVideo
+                              ? 'text-[#F6D58E]'
+                              : 'text-[#B45309] dark:text-[#F59E0B]',
+                          )}
+                          aria-label="Chủ phòng"
+                        />
                       )}
                     </div>
                   </div>
@@ -824,36 +858,41 @@ socket.on('room:approve', ({ roomId, userId }) => {
 
           {/* Right Drawer: 2 Tabs (Chat phòng họp + Thành viên & Phòng chờ) — Full overlay on mobile */}
           {drawerOpen && (
-            <aside className="fixed inset-0 z-30 flex w-full flex-col border-l border-white/10 bg-[#07211A] md:static md:inset-auto md:z-auto md:max-w-[340px] md:shrink-0">
-              <div className="flex items-center justify-between border-b border-white/10 px-3 py-2.5">
-                <div className="flex items-center gap-1 rounded-lg bg-white/5 p-0.5">
+            <aside className="fixed inset-0 z-30 flex w-full flex-col border-l border-[#D5E4DC] bg-[#F5F9F7] dark:border-[#272E37] dark:bg-[#15191E] md:static md:inset-auto md:z-auto md:max-w-[380px] md:shrink-0">
+              <div className="flex items-center justify-between border-b border-[#D5E4DC] px-4 py-3 dark:border-[#272E37]">
+                <div className="flex items-center gap-1 rounded-xl bg-[#E6F0EB] p-1 dark:bg-[#1B2026]">
                   <button
                     type="button"
                     onClick={() => setDrawerTab('chat')}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                      'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[15px] font-medium transition-colors',
                       drawerTab === 'chat'
-                        ? 'bg-[#0B5D42] text-white'
-                        : 'text-emerald-200/80 hover:text-white',
+                        ? 'bg-[#FAFCFB] font-semibold text-[#08493A] shadow-sm dark:bg-[#252C35] dark:text-[#E6ECF0]'
+                        : 'text-[#4B635B] hover:text-[#162C25] dark:text-[#98A4B0] dark:hover:text-[#E6ECF0]',
                     )}
                   >
-                    <MessageSquare className="h-3.5 w-3.5" />
+                    <MessageSquare className="h-4 w-4" />
                     Chat phòng
+                    {unreadChatCount > 0 && (
+                      <span className="rounded-full bg-[#0B5A43] px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                        {unreadChatCount}
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"
                     onClick={() => setDrawerTab('people')}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                      'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[15px] font-medium transition-colors',
                       drawerTab === 'people'
-                        ? 'bg-[#0B5D42] text-white'
-                        : 'text-emerald-200/80 hover:text-white',
+                        ? 'bg-[#FAFCFB] font-semibold text-[#08493A] shadow-sm dark:bg-[#252C35] dark:text-[#E6ECF0]'
+                        : 'text-[#4B635B] hover:text-[#162C25] dark:text-[#98A4B0] dark:hover:text-[#E6ECF0]',
                     )}
                   >
-                    <Users className="h-3.5 w-3.5" />
+                    <Users className="h-4 w-4" />
                     Thành viên ({activeParticipants.length})
                     {meeting.waitingRoom.length > 0 && (
-                      <span className="rounded-full bg-[#F97316] px-1.5 text-[10px] font-bold text-white">
+                      <span className="rounded-full bg-[#B45309] px-1.5 py-0.5 text-[11px] font-semibold text-white">
                         {meeting.waitingRoom.length}
                       </span>
                     )}
@@ -863,57 +902,74 @@ socket.on('room:approve', ({ roomId, userId }) => {
                   type="button"
                   onClick={() => setDrawerOpen(false)}
                   aria-label="Đóng thanh bên"
-                  className="rounded-lg p-1 text-emerald-200/80 hover:bg-white/10 hover:text-white"
+                  className="rounded-lg p-1.5 text-[#4B635B] transition-colors hover:bg-[#E6F0EB] hover:text-[#162C25] dark:text-[#98A4B0] dark:hover:bg-[#1B2026] dark:hover:text-[#E6ECF0]"
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
 
               {drawerTab === 'chat' ? (
                 <div className="flex min-h-0 flex-1 flex-col">
-                  <div className="flex-1 space-y-3 overflow-y-auto p-4">
-                    {chatMessages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className={cn(
-                          'flex flex-col gap-1',
-                          msg.isSelf ? 'items-end' : 'items-start',
-                        )}
-                      >
-                        <div className="flex items-center gap-1.5 text-[11px] text-emerald-200/70">
-                          <span className="font-medium text-emerald-100">{msg.sender}</span>
-                          <span className="font-meet-mono">{msg.time}</span>
-                        </div>
+                  <div className="border-b border-[#D5E4DC] bg-[#ECF3EF] px-4 py-3 text-[13.5px] leading-relaxed text-[#4B635B] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#98A4B0]">
+                    Tin nhắn chỉ hiển thị từ lúc bạn vào phòng (<strong className="font-semibold text-[#162C25] dark:text-[#E6ECF0]">{joinedAtLabel}</strong>) và
+                    tự xóa khi bạn rời phòng.
+                  </div>
+
+                  <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
+                    {chatMessages.length === 0 ? (
+                      <div className="flex h-full min-h-[180px] flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBE0D5] bg-[#FAFCFB]/80 px-5 py-8 text-center dark:border-[#272E37] dark:bg-[#1B2026]/60">
+                        <MessageSquare className="mb-2.5 h-7 w-7 text-[#677E76] dark:text-[#98A4B0]" />
+                        <p className="text-[15.5px] font-semibold text-[#162C25] dark:text-[#E6ECF0]">
+                          Chưa có tin nhắn trong phiên họp này
+                        </p>
+                        <p className="mt-1 text-[14px] text-[#4B635B] dark:text-[#98A4B0]">
+                          Gửi tin nhắn tới mọi người đang có mặt trong phòng.
+                        </p>
+                      </div>
+                    ) : (
+                      chatMessages.map((msg) => (
                         <div
+                          key={msg.id}
                           className={cn(
-                            'max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed',
-                            msg.isSelf
-                              ? 'bg-[#0B5D42] text-white'
-                              : 'bg-white/10 text-emerald-50',
+                            'flex flex-col gap-1',
+                            msg.isSelf ? 'items-end' : 'items-start',
                           )}
                         >
-                          {msg.text}
+                          <div className="flex items-center gap-2 text-[13px] text-[#677E76] dark:text-[#98A4B0]">
+                            <span className="font-medium text-[#162C25] dark:text-[#E6ECF0]">{msg.sender}</span>
+                            <span className="font-meet-mono">{msg.time}</span>
+                          </div>
+                          <div
+                            className={cn(
+                              'max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[15.5px] leading-relaxed',
+                              msg.isSelf
+                                ? 'bg-[#0B5A43] text-white dark:bg-[#232A33] dark:text-[#E6ECF0]'
+                                : 'border border-[#D5E4DC] bg-[#FAFCFB] text-[#162C25] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#E6ECF0]',
+                            )}
+                          >
+                            {msg.text}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))
+                    )}
                     <div ref={chatEndRef} />
                   </div>
 
                   <form
                     onSubmit={handleSendRoomChat}
-                    className="flex items-center gap-2 border-t border-white/10 p-3"
+                    className="flex items-center gap-2 border-t border-[#D5E4DC] bg-[#F5F9F7] p-3.5 dark:border-[#272E37] dark:bg-[#15191E]"
                   >
                     <Input
                       value={chatInput}
                       onChange={(e) => setChatInput(e.target.value)}
                       placeholder="Nhắn tin trong phòng họp..."
-                      className="h-9 flex-1 border-white/15 bg-white/10 text-xs text-white placeholder:text-emerald-200/50 focus-visible:ring-[#10B981]"
+                      className="h-11 flex-1 rounded-full border-[#CFE0D7] bg-[#FAFCFB] px-4 text-[15px] text-[#162C25] placeholder:text-[#677E76] focus-visible:ring-[#0B5A43] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:placeholder:text-[#7F8A96]"
                     />
                     <Button
                       type="submit"
                       size="icon"
                       aria-label="Gửi tin nhắn phòng họp"
-                      className="h-9 w-9 shrink-0 bg-[#10B981] text-white hover:bg-[#0D9488]"
+                      className="h-11 w-11 shrink-0 rounded-full bg-[#0B5A43] text-white transition-colors hover:bg-[#08493A] dark:bg-[#252C35] dark:hover:bg-[#303945]"
                     >
                       <Send className="h-4 w-4" />
                     </Button>
@@ -922,49 +978,49 @@ socket.on('room:approve', ({ roomId, userId }) => {
               ) : (
                 <div className="flex-1 space-y-5 overflow-y-auto p-4">
                 {/* Join Policy Control */}
-                <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-emerald-100">
+                <div className="rounded-2xl border border-[#D5E4DC] bg-[#FAFCFB] p-3.5 dark:border-[#272E37] dark:bg-[#1B2026]">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <span className="text-[15px] font-semibold text-[#162C25] dark:text-[#E6ECF0]">
                       Quyền vào phòng
                     </span>
-                    <span className="text-[11px] text-emerald-200/70">
+                    <span className="text-[13px] text-[#677E76] dark:text-[#98A4B0]">
                       Email @ut.edu.vn
                     </span>
                   </div>
 
                   {isHost ? (
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => onUpdateJoinPolicy(meeting.id, 'direct')}
                         className={cn(
-                          'flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors',
+                          'flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[14px] font-medium transition-colors',
                           meeting.joinPolicy === 'direct'
-                            ? 'bg-emerald-500 text-white'
-                            : 'bg-white/10 text-emerald-100 hover:bg-white/15',
+                            ? 'bg-[#0B5A43] text-white dark:bg-[#252C35]'
+                            : 'border border-[#D5E4DC] bg-[#F5F9F7] text-[#162C25] hover:bg-[#E8F6EE] dark:border-[#272E37] dark:bg-[#15191E] dark:text-[#B8C2CC]',
                         )}
                       >
-                        <Unlock className="h-3.5 w-3.5" /> Vào thẳng
+                        <Unlock className="h-4 w-4" /> Vào thẳng
                       </button>
                       <button
                         type="button"
                         onClick={() => onUpdateJoinPolicy(meeting.id, 'approval')}
                         className={cn(
-                          'flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors',
+                          'flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[14px] font-medium transition-colors',
                           meeting.joinPolicy === 'approval'
-                            ? 'bg-amber-500 text-slate-950'
-                            : 'bg-white/10 text-emerald-100 hover:bg-white/15',
+                            ? 'bg-[#B45309] text-white'
+                            : 'border border-[#D5E4DC] bg-[#F5F9F7] text-[#162C25] hover:bg-[#E8F6EE] dark:border-[#272E37] dark:bg-[#15191E] dark:text-[#B8C2CC]',
                         )}
                       >
-                        <Lock className="h-3.5 w-3.5" /> Phê duyệt
+                        <Lock className="h-4 w-4" /> Phê duyệt
                       </button>
                     </div>
                   ) : (
-                    <p className="flex items-start gap-1.5 text-[11px] text-emerald-200/80">
-                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <p className="flex items-start gap-2 text-[13.5px] leading-relaxed text-[#4B635B] dark:text-[#98A4B0]">
+                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309] dark:text-[#F59E0B]" />
                       <span>
                         Chế độ hiện tại:{' '}
-                        <strong>
+                        <strong className="font-semibold text-[#162C25] dark:text-[#E6ECF0]">
                           {meeting.joinPolicy === 'approval' ? 'Cần phê duyệt' : 'Vào thẳng'}
                         </strong>
                         . Chỉ chủ phòng được thay đổi cài đặt và duyệt người.
@@ -975,57 +1031,57 @@ socket.on('room:approve', ({ roomId, userId }) => {
 
                 {/* Waiting room */}
                 <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-emerald-200/80">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <span className="text-[14px] font-semibold text-[#4B635B] dark:text-[#98A4B0]">
                       Phòng chờ ({meeting.waitingRoom.length})
                     </span>
                     {isHost && (
                       <button
                         type="button"
                         onClick={() => onSimulateJoinRequest(meeting.id)}
-                        className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-white/20"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#CFE0D7] bg-[#FAFCFB] px-2.5 py-1.5 text-[13px] font-medium text-[#0B5A43] transition-colors hover:bg-[#E8F6EE] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#8FD8B5]"
                       >
-                        <UserPlus className="h-3 w-3" /> Mô phỏng xin vào
+                        <UserPlus className="h-3.5 w-3.5" /> Mô phỏng xin vào
                       </button>
                     )}
                   </div>
 
                   {meeting.waitingRoom.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-white/15 px-3 py-3 text-center text-xs text-emerald-200/60">
-                      Chưa có ai đang chờ duyệt.
+                    <p className="rounded-xl border border-dashed border-[#CBE0D5] bg-[#FAFCFB] px-3.5 py-4 text-center text-[14.5px] text-[#677E76] dark:border-[#272E37] dark:bg-[#1B2026] dark:text-[#98A4B0]">
+                      Chưa có ai đang chờ duyệt
                     </p>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {meeting.waitingRoom.map((item) => (
                         <div
                           key={item.id}
-                          className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-2.5"
+                          className="rounded-xl border border-[#E5C98B] bg-[#FBF4E2] p-3 dark:border-amber-500/30 dark:bg-[#241E12]"
                         >
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-3">
                             <AvatarBadge kind={item.avatarKind} initials={item.initials} />
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-semibold text-white">{item.name}</p>
-                              <p className="truncate text-[11px] text-emerald-100/75">{item.email}</p>
+                              <p className="truncate text-[15px] font-semibold text-[#162C25] dark:text-[#E6ECF0]">{item.name}</p>
+                              <p className="truncate text-[13.5px] text-[#4B635B] dark:text-[#98A4B0]">{item.email}</p>
                             </div>
                           </div>
                           {isHost && (
-                            <div className="mt-2.5 flex gap-2">
+                            <div className="mt-3 flex gap-2">
                               <Button
                                 type="button"
                                 size="sm"
                                 onClick={() => onApproveAttendee(meeting.id, item.id)}
-                                className="h-7 flex-1 gap-1 bg-emerald-500 text-xs text-white hover:bg-emerald-600"
+                                className="h-9 flex-1 gap-1.5 bg-[#0B5A43] text-[14px] font-medium text-white hover:bg-[#08493A]"
                               >
-                                <CheckCircle2 className="h-3.5 w-3.5" /> Duyệt
+                                <CheckCircle2 className="h-4 w-4" /> Duyệt
                               </Button>
                               <Button
                                 type="button"
                                 size="sm"
-                                variant="ghost"
+                                variant="outline"
                                 onClick={() => onRejectAttendee(meeting.id, item.id)}
-                                className="h-7 flex-1 gap-1 bg-white/10 text-xs text-red-200 hover:bg-red-500/30 hover:text-white"
+                                className="h-9 flex-1 gap-1.5 border-[#E2B4B0] bg-[#FAFCFB] text-[14px] font-medium text-[#B13028] hover:bg-[#FDF2F2] dark:border-red-500/30 dark:bg-transparent dark:text-red-400 dark:hover:bg-red-500/15"
                               >
-                                <XCircle className="h-3.5 w-3.5" /> Từ chối
+                                <XCircle className="h-4 w-4" /> Từ chối
                               </Button>
                             </div>
                           )}
@@ -1037,39 +1093,39 @@ socket.on('room:approve', ({ roomId, userId }) => {
 
                 {/* Active participants */}
                 <div>
-                  <span className="mb-2 block text-xs font-semibold uppercase tracking-wide text-emerald-200/80">
+                  <span className="mb-2.5 block text-[14px] font-semibold text-[#4B635B] dark:text-[#98A4B0]">
                     Đang trong phòng ({activeParticipants.length})
                   </span>
                   <div className="space-y-2">
                     {activeParticipants.map((p) => (
                       <div
                         key={p.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-2.5 py-2"
+                        className="flex items-center justify-between gap-2.5 rounded-xl border border-[#D5E4DC] bg-[#FAFCFB] px-3 py-2.5 dark:border-[#272E37] dark:bg-[#1B2026]"
                       >
-                        <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex min-w-0 items-center gap-3">
                           <AvatarBadge kind={p.avatarKind} initials={p.initials} />
                           <div className="min-w-0">
-                            <p className="flex items-center gap-1 truncate text-xs font-medium text-white">
+                            <p className="flex items-center gap-1.5 truncate text-[15.5px] font-semibold text-[#162C25] dark:text-[#E6ECF0]">
                               <span className="truncate">{p.name}</span>
                               {p.isHost && (
-                                <Crown className="h-3 w-3 shrink-0 text-amber-300" />
+                                <Crown className="h-3.5 w-3.5 shrink-0 text-[#B45309] dark:text-[#F59E0B]" />
                               )}
                             </p>
-                            <p className="truncate text-[11px] text-emerald-200/65">{p.email}</p>
+                            <p className="truncate text-[13.5px] text-[#4B635B] dark:text-[#98A4B0]">{p.email}</p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 text-emerald-200/80">
+                        <div className="flex items-center gap-2 text-[#4B635B] dark:text-[#98A4B0]">
                           {p.muted ? (
-                            <MicOff className="h-3.5 w-3.5 text-red-400" />
+                            <MicOff className="h-4 w-4 text-[#C93B32] dark:text-[#F87171]" />
                           ) : p.id === CURRENT_USER_ID && isSpeaking ? (
                             <VoiceWaveIndicator level={audioLevel} speaking />
                           ) : (
-                            <Mic className="h-3.5 w-3.5 text-emerald-300" />
+                            <Mic className="h-4 w-4 text-[#0B5A43] dark:text-[#8FD8B5]" />
                           )}
                           {p.cameraOn ? (
-                            <Video className="h-3.5 w-3.5 text-emerald-300" />
+                            <Video className="h-4 w-4 text-[#0B5A43] dark:text-[#8FD8B5]" />
                           ) : (
-                            <VideoOff className="h-3.5 w-3.5 text-slate-400" />
+                            <VideoOff className="h-4 w-4 text-[#677E76]" />
                           )}
                         </div>
                       </div>
@@ -1082,19 +1138,19 @@ socket.on('room:approve', ({ roomId, userId }) => {
           )}
         </div>
 
-        {/* Bottom control bar */}
-        <footer className="relative flex flex-wrap items-center justify-center gap-2 border-t border-white/10 bg-[#0B221B] px-3 py-2.5 sm:gap-2.5 sm:px-4 sm:py-3">
+        {/* Bottom control bar — Soft sage off-white chrome, toned-down semantic actions */}
+        <footer className="relative flex flex-wrap items-center justify-center gap-2.5 border-t border-[#D5E4DC] bg-[#F5F9F7] px-4 py-3 dark:border-[#272E37] dark:bg-[#15191E] sm:gap-3 sm:px-5 sm:py-3.5">
           <button
             type="button"
             onClick={() => setMicOn((v) => !v)}
             aria-label={micOn ? 'Tắt micro' : 'Bật micro'}
             className={cn(
-              'relative flex h-11 w-11 items-center justify-center rounded-full transition-all duration-150 motion-reduce:transition-none',
+              'relative flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none',
               !micOn
-                ? 'bg-red-500 hover:bg-red-600'
+                ? 'bg-[#C93B32] text-white hover:bg-[#B13028]'
                 : isSpeaking
-                  ? 'bg-[#10B981] text-white ring-4 ring-[#10B981]/40'
-                  : 'bg-white/15 hover:bg-white/25',
+                  ? 'bg-[#0B5A43] text-white ring-4 ring-[#8FD8B5]/60'
+                  : 'bg-[#E6F0EB] text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35]',
             )}
           >
             {micOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
@@ -1105,8 +1161,10 @@ socket.on('room:approve', ({ roomId, userId }) => {
             onClick={() => setCameraOn((v) => !v)}
             aria-label={cameraOn ? 'Tắt camera' : 'Bật camera'}
             className={cn(
-              'flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
-              cameraOn ? 'bg-white/15 hover:bg-white/25' : 'bg-red-500 hover:bg-red-600',
+              'flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
+              cameraOn
+                ? 'bg-[#E6F0EB] text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35]'
+                : 'bg-[#C93B32] text-white hover:bg-[#B13028]',
             )}
           >
             {cameraOn ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
@@ -1118,8 +1176,10 @@ socket.on('room:approve', ({ roomId, userId }) => {
             aria-label={blurBackground ? 'Tắt làm mờ hậu cảnh' : 'Làm mờ hậu cảnh'}
             title="Làm mờ hậu cảnh"
             className={cn(
-              'flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
-              blurBackground ? 'bg-[#0D9488] text-white' : 'bg-white/15 hover:bg-white/25',
+              'flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
+              blurBackground
+                ? 'bg-[#0B5A43] text-white'
+                : 'bg-[#E6F0EB] text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35]',
             )}
           >
             <Aperture className="h-5 w-5" />
@@ -1131,8 +1191,10 @@ socket.on('room:approve', ({ roomId, userId }) => {
             aria-label={screenSharing ? 'Dừng chia sẻ màn hình' : 'Chia sẻ màn hình'}
             title="Chia sẻ màn hình"
             className={cn(
-              'flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
-              screenSharing ? 'bg-[#10B981] text-white' : 'bg-white/15 hover:bg-white/25',
+              'flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
+              screenSharing
+                ? 'bg-[#0B5A43] text-white'
+                : 'bg-[#E6F0EB] text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35]',
             )}
           >
             <MonitorUp className="h-5 w-5" />
@@ -1146,22 +1208,24 @@ socket.on('room:approve', ({ roomId, userId }) => {
               aria-label="Thả cảm xúc"
               title="Thả cảm xúc"
               className={cn(
-                'flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
-                reactionPickerOpen ? 'bg-[#F97316] text-white' : 'bg-white/15 hover:bg-white/25',
+                'flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
+                reactionPickerOpen
+                  ? 'bg-[#0B5A43] text-white'
+                  : 'bg-[#E6F0EB] text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35]',
               )}
             >
               <Smile className="h-5 w-5" />
             </button>
 
             {reactionPickerOpen && (
-              <div className="absolute bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-[#0E2A22] px-2.5 py-1.5 shadow-xl">
+              <div className="absolute bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[#D5E4DC] bg-[#FAFCFB] px-3 py-2 shadow-lg dark:border-[#272E37] dark:bg-[#1B2026]">
                 {ROOM_REACTION_EMOJIS.map((emoji) => (
                   <button
                     key={emoji}
                     type="button"
                     onClick={() => handleTriggerReaction(emoji)}
                     aria-label={`Thả cảm xúc ${emoji}`}
-                    className="flex h-9 w-9 items-center justify-center rounded-full text-lg transition-transform hover:scale-125 hover:bg-white/10"
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-xl transition-transform hover:scale-110 hover:bg-[#E8F6EE] dark:hover:bg-[#252C35]"
                   >
                     {emoji}
                   </button>
@@ -1175,8 +1239,10 @@ socket.on('room:approve', ({ roomId, userId }) => {
             onClick={() => setHandRaised((v) => !v)}
             aria-label={handRaised ? 'Hạ tay' : 'Giơ tay phát biểu'}
             className={cn(
-              'flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
-              handRaised ? 'bg-[#F97316] text-white' : 'bg-white/15 hover:bg-white/25',
+              'flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
+              handRaised
+                ? 'bg-[#B45309] text-white'
+                : 'bg-[#E6F0EB] text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35]',
             )}
           >
             <Hand className="h-5 w-5" />
@@ -1185,19 +1251,29 @@ socket.on('room:approve', ({ roomId, userId }) => {
           <button
             type="button"
             onClick={() => {
-              setDrawerOpen(true);
-              setDrawerTab('chat');
+              if (drawerOpen && drawerTab === 'chat') {
+                setDrawerOpen(false);
+              } else {
+                setDrawerOpen(true);
+                setDrawerTab('chat');
+                setUnreadChatCount(0);
+              }
             }}
             aria-label="Mở chat phòng họp"
             title="Chat phòng họp"
             className={cn(
-              'flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
+              'relative flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
               drawerOpen && drawerTab === 'chat'
-                ? 'bg-[#0B5D42] text-white'
-                : 'bg-white/15 hover:bg-white/25',
+                ? 'bg-[#D7EFE3] text-[#08493A] dark:bg-[#252C35] dark:text-[#E6ECF0]'
+                : 'bg-[#E6F0EB] text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35]',
             )}
           >
             <MessageSquare className="h-5 w-5" />
+            {unreadChatCount > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#0B5A43] px-1 text-[11px] font-semibold text-white">
+                {unreadChatCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -1213,15 +1289,15 @@ socket.on('room:approve', ({ roomId, userId }) => {
             aria-label="Danh sách thành viên và phòng chờ"
             title="Thành viên & Phòng chờ"
             className={cn(
-              'relative flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
+              'relative flex h-12 w-12 items-center justify-center rounded-full transition-colors duration-200 motion-reduce:transition-none',
               drawerOpen && drawerTab === 'people'
-                ? 'bg-[#0B5D42] text-white'
-                : 'bg-white/15 hover:bg-white/25',
+                ? 'bg-[#D7EFE3] text-[#08493A] dark:bg-[#252C35] dark:text-[#E6ECF0]'
+                : 'bg-[#E6F0EB] text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35]',
             )}
           >
             <Users className="h-5 w-5" />
             {meeting.waitingRoom.length > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#F97316] px-1 text-[11px] font-bold text-white">
+              <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#B45309] px-1 text-[11px] font-semibold text-white">
                 {meeting.waitingRoom.length}
               </span>
             )}
@@ -1230,9 +1306,9 @@ socket.on('room:approve', ({ roomId, userId }) => {
           <button
             type="button"
             onClick={() => setLeaveConfirmOpen(true)}
-            className="ml-2 inline-flex h-11 items-center gap-2 rounded-full bg-red-600 px-5 text-sm font-semibold text-white transition-colors duration-200 hover:bg-red-700 motion-reduce:transition-none"
+            className="ml-2 inline-flex h-12 items-center gap-2 rounded-full bg-[#C93B32] px-6 text-[15.5px] font-semibold text-white transition-colors duration-200 hover:bg-[#B13028] motion-reduce:transition-none"
           >
-            <PhoneOff className="h-4 w-4" />
+            <PhoneOff className="h-5 w-5" />
             <span>Rời phòng</span>
           </button>
         </footer>
@@ -1240,22 +1316,23 @@ socket.on('room:approve', ({ roomId, userId }) => {
 
       {/* Leave / End meeting confirmation dialog */}
       <Dialog open={leaveConfirmOpen} onOpenChange={setLeaveConfirmOpen}>
-        <DialogContent className="z-[60] max-w-md rounded-2xl border border-[#d7efe3] bg-white">
+        <DialogContent className="z-[60] w-[calc(100vw-24px)] max-w-[520px] rounded-2xl border border-[#D5E4DC] bg-[#FAFCFB] p-5 text-[#162C25] dark:border-[#272E37] dark:bg-[#15191E] dark:text-[#E6ECF0] sm:p-6">
           <DialogHeader>
-            <DialogTitle className="text-[#08493a]">
+            <DialogTitle className="text-[19px] font-semibold text-[#162C25] dark:text-[#E6ECF0]">
               Rời khỏi cuộc họp nhóm?
             </DialogTitle>
-            <DialogDescription className="text-slate-600">
+            <DialogDescription className="text-[15px] leading-relaxed text-[#4B635B] dark:text-[#98A4B0]">
               {isHost
                 ? 'Bạn là chủ phòng. Bạn có thể rời phòng tạm thời hoặc kết thúc cuộc họp cho tất cả thành viên.'
                 : 'Bạn có chắc chắn muốn rời khỏi cuộc họp hiện tại không?'}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="mt-2 flex-col gap-2 sm:flex-row sm:justify-end">
+          <DialogFooter className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
             <Button
               type="button"
               variant="outline"
               onClick={() => setLeaveConfirmOpen(false)}
+              className="h-10 w-full rounded-full bg-[#E6F0EB] px-4 text-[14.5px] font-medium text-[#162C25] hover:bg-[#D7E7DF] dark:bg-[#1B2026] dark:text-[#E6ECF0] dark:hover:bg-[#252C35] sm:w-auto"
             >
               Ở lại phòng
             </Button>
@@ -1266,7 +1343,7 @@ socket.on('room:approve', ({ roomId, userId }) => {
                 setLeaveConfirmOpen(false);
                 onLeave();
               }}
-              className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+              className="h-10 w-full rounded-full bg-[#FCECEC] px-4 text-[14.5px] font-semibold text-[#B13028] hover:bg-[#F9DADA] dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-500/25 sm:w-auto"
             >
               Rời phòng
             </Button>
@@ -1274,7 +1351,7 @@ socket.on('room:approve', ({ roomId, userId }) => {
               <Button
                 type="button"
                 onClick={handleEndAll}
-                className="bg-red-600 text-white hover:bg-red-700"
+                className="h-10 w-full rounded-full bg-[#C93B32] px-5 text-[14.5px] font-semibold text-white hover:bg-[#B13028] sm:w-auto"
               >
                 Kết thúc cuộc họp
               </Button>

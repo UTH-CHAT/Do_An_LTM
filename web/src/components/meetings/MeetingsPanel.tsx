@@ -383,7 +383,7 @@ export function MeetingsPanel({
                 type="button"
                 role="menuitem"
                 onClick={openInstantDialog}
-                className="flex min-h-[44px] w-full items-center rounded-[12px] px-4 text-left text-[17px] font-medium hover:bg-[#F4F7F5]"
+                className="flex min-h-[44px] w-full items-center rounded-[12px] px-4 text-left text-[17px] font-medium hover:bg-[#F4F7F5] dark:hover:bg-[#1b1f27]"
                 style={{ color: 'var(--meet-text)' }}
               >
                 Họp ngay
@@ -392,7 +392,7 @@ export function MeetingsPanel({
                 type="button"
                 role="menuitem"
                 onClick={openScheduleDialog}
-                className="flex min-h-[44px] w-full items-center rounded-[12px] px-4 text-left text-[17px] font-medium hover:bg-[#F4F7F5]"
+                className="flex min-h-[44px] w-full items-center rounded-[12px] px-4 text-left text-[17px] font-medium hover:bg-[#F4F7F5] dark:hover:bg-[#1b1f27]"
                 style={{ color: 'var(--meet-text)' }}
               >
                 Hẹn lịch họp
@@ -401,7 +401,7 @@ export function MeetingsPanel({
                 type="button"
                 role="menuitem"
                 onClick={openJoinDialog}
-                className="flex min-h-[44px] w-full items-center rounded-[12px] px-4 text-left text-[17px] font-medium hover:bg-[#F4F7F5]"
+                className="flex min-h-[44px] w-full items-center rounded-[12px] px-4 text-left text-[17px] font-medium hover:bg-[#F4F7F5] dark:hover:bg-[#1b1f27]"
                 style={{ color: 'var(--meet-text)' }}
               >
                 Vào bằng mã
@@ -737,7 +737,7 @@ export function MeetingsPanel({
                   upcomingList.map((meeting) => (
                     <div
                       key={meeting.id}
-                      className="flex flex-col gap-3 px-4 py-3.5 hover:bg-[#F4F7F5] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-4"
+                      className="flex flex-col gap-3 px-4 py-3.5 hover:bg-[#F4F7F5] dark:hover:bg-[#1b1f27] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-4"
                     >
                       <div className="min-w-0 flex-1">
                         <h3
@@ -810,13 +810,13 @@ export function MeetingsPanel({
                   if (instantError && isSchoolAccount) setInstantError(null);
                 }}
                 placeholder="Ví dụ: Họp nhanh nhóm đồ án"
-                className="h-11 rounded-[12px] border-[#CBD8D1] text-[16px]"
+                className="h-11 rounded-[12px] border-[#CBD8D1] text-[16px] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7]"
               />
             </div>
 
             <label
               htmlFor="instant-approval"
-              className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-[12px] border border-[#CBD8D1] bg-[#F4F7F5] px-3.5 py-2.5 text-[16px] font-medium"
+              className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-[12px] border border-[#CBD8D1] bg-[#F4F7F5] px-3.5 py-2.5 text-[16px] font-medium dark:border-[#232730] dark:bg-[#1b1f27]"
               style={{ color: 'var(--meet-text)' }}
             >
               <input
@@ -830,8 +830,8 @@ export function MeetingsPanel({
             </label>
 
             {instantError && (
-              <p className="flex items-start gap-2 rounded-[12px] border border-[#F2B21D] bg-[#FFF1CC] px-3 py-2 text-[16px] font-medium text-[#14231D]">
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5A00]" strokeWidth={2} />
+              <p className="flex items-start gap-2 rounded-[12px] border border-[#F2B21D] bg-[#FFF1CC] px-3 py-2 text-[16px] font-medium text-[#14231D] dark:border-[#b45309] dark:bg-[#1f1a10] dark:text-[#fde68a]">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5A00] dark:text-[#f59e0b]" strokeWidth={2} />
                 <span>{instantError}</span>
               </p>
             )}
@@ -841,7 +841,7 @@ export function MeetingsPanel({
                 type="button"
                 variant="outline"
                 onClick={() => setInstantOpen(false)}
-                className="min-h-[44px] rounded-[12px] border-[#CBD8D1] text-[17px] font-medium text-[#14231D]"
+                className="min-h-[44px] rounded-[12px] border-[#CBD8D1] text-[17px] font-medium text-[#14231D] dark:border-[#2a303c] dark:bg-transparent dark:text-[#f1f3f7] dark:hover:bg-[#1b1f27]"
               >
                 Hủy
               </Button>
@@ -893,13 +893,13 @@ export function MeetingsPanel({
                   if (joinError) setJoinError(null);
                 }}
                 placeholder="Ví dụ: uth-cntt-204"
-                className="h-11 rounded-[12px] border-[#CBD8D1] text-[16px]"
+                className="h-11 rounded-[12px] border-[#CBD8D1] text-[16px] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7]"
               />
             </div>
 
             {joinError && (
-              <p className="flex items-start gap-2 rounded-[12px] border border-[#F2B21D] bg-[#FFF1CC] px-3 py-2 text-[16px] font-medium text-[#14231D]">
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5A00]" strokeWidth={2} />
+              <p className="flex items-start gap-2 rounded-[12px] border border-[#F2B21D] bg-[#FFF1CC] px-3 py-2 text-[16px] font-medium text-[#14231D] dark:border-[#b45309] dark:bg-[#1f1a10] dark:text-[#fde68a]">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#8A5A00] dark:text-[#f59e0b]" strokeWidth={2} />
                 <span>{joinError}</span>
               </p>
             )}
@@ -909,7 +909,7 @@ export function MeetingsPanel({
                 type="button"
                 variant="outline"
                 onClick={() => setJoinOpen(false)}
-                className="min-h-[44px] rounded-[12px] border-[#CBD8D1] text-[17px] font-medium text-[#14231D]"
+                className="min-h-[44px] rounded-[12px] border-[#CBD8D1] text-[17px] font-medium text-[#14231D] dark:border-[#2a303c] dark:bg-transparent dark:text-[#f1f3f7] dark:hover:bg-[#1b1f27]"
               >
                 Hủy
               </Button>
@@ -959,7 +959,7 @@ export function MeetingsPanel({
               type="button"
               variant="outline"
               onClick={() => setShareReminderOpen(false)}
-              className="min-h-[44px] rounded-[12px] border-[#CBD8D1] text-[17px] font-medium text-[#14231D]"
+              className="min-h-[44px] rounded-[12px] border-[#CBD8D1] text-[17px] font-medium text-[#14231D] dark:border-[#2a303c] dark:bg-transparent dark:text-[#f1f3f7] dark:hover:bg-[#1b1f27]"
             >
               Đóng
             </Button>

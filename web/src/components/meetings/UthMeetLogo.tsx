@@ -29,7 +29,7 @@ export function UthMeetLogo({
         aria-hidden="true"
         className="shrink-0"
       >
-        {/* Top-left capsule — Xanh rừng #0B5D42 */}
+        {/* Top-left capsule — Xanh rừng #0B5D42 (dark: monochrome charcoal) */}
         <rect
           x="15.5"
           y="3.5"
@@ -37,7 +37,7 @@ export function UthMeetLogo({
           height="19"
           rx="4.5"
           transform="rotate(-45 20 20)"
-          fill="#0B5D42"
+          className="fill-[#0B5D42] dark:fill-[#2d3340]"
         />
         {/* Top-right capsule — Xanh ngọc sáng #10B981 */}
         <rect
@@ -47,7 +47,7 @@ export function UthMeetLogo({
           height="19"
           rx="4.5"
           transform="rotate(45 20 20)"
-          fill="#10B981"
+          className="fill-[#10B981] dark:fill-[#647084]"
         />
         {/* Bottom-right capsule — Xanh cổ vịt #0D9488 */}
         <rect
@@ -57,7 +57,7 @@ export function UthMeetLogo({
           height="19"
           rx="4.5"
           transform="rotate(135 20 20)"
-          fill="#0D9488"
+          className="fill-[#0D9488] dark:fill-[#475061]"
         />
         {/* Bottom-left capsule — Cam san hô #F97316 */}
         <rect
@@ -67,17 +67,17 @@ export function UthMeetLogo({
           height="19"
           rx="4.5"
           transform="rotate(225 20 20)"
-          fill="#F97316"
+          className="fill-[#F97316] dark:fill-[#94a3b8]"
         />
-        {/* Center convergence white dot */}
-        <circle cx="20" cy="20" r="5.2" fill="#FFFFFF" />
+        {/* Center convergence dot */}
+        <circle cx="20" cy="20" r="5.2" className="fill-white dark:fill-[#121418]" />
       </svg>
 
       <span
         className={cn(
           'font-meet-heading font-extrabold tracking-[-0.03em] leading-none',
           size === 'sm' ? 'text-[17px]' : 'text-[20px]',
-          variant === 'light' ? 'text-white' : 'text-[#0E2A22]',
+          variant === 'light' ? 'text-white' : 'text-[#0E2A22] dark:text-[#f1f3f7]',
         )}
       >
         UTH Meet
