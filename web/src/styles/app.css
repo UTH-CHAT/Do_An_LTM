@@ -97,6 +97,30 @@ button {
   background: none;
   color: inherit;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a,
+select,
+[role='button'],
+[role='tab'] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-scroll-smooth {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 button:focus-visible,
@@ -167,6 +191,10 @@ body.dark .brand {
   box-shadow: none;
 }
 
+body.dark .brand-logo-img {
+  filter: contrast(1.06) saturate(1.04);
+}
+
 body.dark .rail-glass-pill-inner {
   background: linear-gradient(
     160deg,
@@ -215,7 +243,7 @@ body.dark .bottomnav {
   height: auto;
   object-fit: contain;
   display: block;
-  filter: contrast(1.08) brightness(1.06);
+  filter: contrast(1.1);
 }
 
 .rail-nav-group {

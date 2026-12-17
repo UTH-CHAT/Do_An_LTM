@@ -7,7 +7,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { cn } from '@/lib/utils';
-import uthChatBrandLogo from '@/assets/uth-chat-brand-logo.png';
+import uthChatBrandLogo from '@/assets/uth-chat-brand-logo.svg';
 import { AvatarBadge } from './AvatarBadge';
 import { Icon, type IconName } from './Icons';
 
