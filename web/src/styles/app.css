@@ -7,8 +7,10 @@ body,
 #root {
   margin: 0;
   height: 100%;
-  font-family: Inter, 'Segoe UI', Arial, sans-serif;
-  font-size: 15px;
+  font-family: 'Segoe UI', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', sans-serif;
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   color: var(--text);
   background: var(--surface);
 }
@@ -23,7 +25,7 @@ body {
   --soft: #f0f2f5;
   --selected: #e1f2ef;
   --teal: #00766c;
-  --rail: linear-gradient(180deg, #00796f 0%, #006b63 100%);
+  --rail: #047864;
   --blue: #1677f2;
   --bubble: #ffffff;
 
@@ -50,18 +52,38 @@ body {
 }
 
 body.dark {
-  --surface: #20242b;
-  --list: #1d2128;
-  --chat: #171b22;
-  --text: #e9edf2;
-  --muted: #aab2bf;
-  --line: #343a44;
-  --soft: #2c333d;
-  --selected: #234441;
-  --teal: #6fd3c7;
-  --rail: linear-gradient(180deg, #065d56 0%, #044a45 100%);
+  --surface: #121418;
+  --list: #0f1115;
+  --chat: #090b0e;
+  --text: #f1f3f7;
+  --muted: #9aa3b2;
+  --line: #232730;
+  --soft: #1b1f27;
+  --selected: #1c222c;
+  --teal: #5eead4;
+  --rail: #090b0e;
   --blue: #1677f2;
-  --bubble: #292f38;
+  --bubble: #1b1f27;
+
+  /* Biến màu Dark Mode trang Họp nhóm */
+  --meet-page-bg: #090b0e;
+  --meet-surface: #121418;
+  --meet-text: #f1f3f7;
+  --meet-text-secondary: #9aa3b2;
+  --meet-border: #232730;
+  --meet-rail-bg: #090b0e;
+  --meet-rail-active: #1b1f27;
+  --meet-primary: #1f242d;
+  --meet-primary-hover: #2b323e;
+  --meet-orange: #ea580c;
+  --meet-banner-bg: #111419;
+  --meet-banner-hill: #191e26;
+  --meet-banner-road: #2a313e;
+  --meet-banner-sun: #4b5563;
+  --meet-remind-bg: #1f1a10;
+  --meet-remind-border: #b45309;
+  --meet-remind-icon: #f59e0b;
+
   color-scheme: dark;
 }
 
@@ -89,7 +111,7 @@ svg {
 }
 
 small {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--muted);
 }
 
@@ -134,83 +156,205 @@ body:has(#root > .app) {
   overscroll-behavior-y: contain;
 }
 
+body.dark .rail {
+  background: #090b0e;
+  border-right: 1px solid #1e222a;
+}
+
+body.dark .brand {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+body.dark .rail-glass-pill-inner {
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.24),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.45),
+    0 8px 20px -6px rgba(0, 0, 0, 0.65);
+}
+
+body.dark .nav {
+  color: rgba(229, 231, 235, 0.72);
+}
+
+body.dark .nav:hover:not(.active),
+body.dark .nav:focus-visible:not(.active) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+body.dark .bottomnav {
+  color: rgba(229, 231, 235, 0.74);
+}
+
 .brand {
-  margin-bottom: 22px;
-  text-align: center;
+  width: 76px;
+  max-width: 100%;
+  margin: 0 auto 16px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   user-select: none;
   display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  display: block;
+  filter: contrast(1.08) brightness(1.06);
+}
+
+.rail-nav-group {
+  position: relative;
+  display: flex;
   flex-direction: column;
-  align-items: center;
+  width: 100%;
+  gap: 8px;
+  isolation: isolate;
 }
 
-.brand-uth {
-  font-size: 31px;
-  font-weight: 900;
-  letter-spacing: -0.5px;
-  line-height: 0.95;
-  color: #ffffff;
+/* Shared Floating Liquid Glass Pill (iOS 26 style) */
+.rail-glass-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: var(--pill-h, 68px);
+  transform: translate3d(0, var(--pill-y, 0px), 0);
+  border-radius: 15px;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, height;
+  transition:
+    transform 0.38s cubic-bezier(0.34, 1.25, 0.64, 1),
+    height 0.38s cubic-bezier(0.34, 1.25, 0.64, 1),
+    opacity 0.18s ease;
 }
 
-.brand-sub {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 3px;
+.rail-glass-pill.is-ready {
+  opacity: 1;
 }
 
-.brand-swoosh {
-  color: #ffffff;
-  transform: translateY(1px);
+.rail-glass-pill-inner {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 15px;
+  overflow: hidden;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(12px) saturate(165%);
+  -webkit-backdrop-filter: blur(12px) saturate(165%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.56),
+    inset 0 -1px 2px rgba(0, 36, 30, 0.22),
+    0 8px 20px -6px rgba(0, 32, 26, 0.36);
+  transition: transform 0.24s cubic-bezier(0.34, 1.35, 0.64, 1);
 }
 
-.brand-sub span {
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.3px;
-  line-height: 1;
-  color: #ffffff;
+/* Cursor-tracking specular sheen over the active glass pill */
+.rail-glass-pill-inner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    86px circle at var(--pill-mouse-x, 50%) var(--pill-mouse-y, 50%),
+    rgba(255, 255, 255, 0.42),
+    rgba(255, 255, 255, 0.08) 48%,
+    transparent 76%
+  );
+  transition: opacity 0.22s ease;
+}
+
+.rail-glass-pill.is-hovered .rail-glass-pill-inner::before {
+  opacity: 1;
+}
+
+/* Top glass rim highlight */
+.rail-glass-pill-inner::after {
+  content: '';
+  position: absolute;
+  inset: 1px 8px auto 8px;
+  height: 36%;
+  border-radius: 9999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.rail-glass-pill.is-stretching .rail-glass-pill-inner {
+  transform: scaleY(1.06) scaleX(0.95);
 }
 
 .nav {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 68px;
-  border-radius: 16px;
+  border-radius: 15px;
   gap: 7px;
   font-size: 13.5px;
   font-weight: 500;
+  color: rgba(255, 255, 255, 0.84);
   border: 1px solid transparent;
   transition:
-    background 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    transform 0.15s ease;
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    color 0.2s ease,
+    transform 0.16s ease;
 }
 
-.nav:hover:not(.active) {
-  background: rgba(255, 255, 255, 0.12);
+.nav svg {
+  transition: transform 0.24s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.nav:hover:not(.active),
+.nav:focus-visible:not(.active) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
-/* Liquid Glass active state */
+.nav:hover svg,
+.nav:focus-visible svg,
+.nav.active svg {
+  transform: scale(1.08);
+}
+
 .nav.active {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.3) 0%,
-    rgba(255, 255, 255, 0.14) 55%,
-    rgba(255, 255, 255, 0.22) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.38);
-  backdrop-filter: blur(16px) saturate(170%);
-  -webkit-backdrop-filter: blur(16px) saturate(170%);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.55),
-    inset 0 -1px 2px rgba(0, 40, 36, 0.16),
-    0 8px 20px -6px rgba(0, 35, 32, 0.35);
+  color: #ffffff;
   font-weight: 600;
 }
 
@@ -225,21 +369,89 @@ body:has(#root > .app) {
 .bottomnav {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.86);
   width: 100%;
-  padding: 9px 10px;
-  border-radius: 12px;
+  padding: 9px 6px;
+  border-radius: 14px;
   border: 1px solid transparent;
   transition:
-    background 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
+    background 0.24s cubic-bezier(0.25, 0.8, 0.25, 1),
+    border-color 0.24s ease,
+    box-shadow 0.24s ease,
+    color 0.2s ease,
+    transform 0.16s ease;
 }
 
-.bottomnav:hover:not(.active) {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.16);
+.bottomnav svg {
+  flex-shrink: 0;
+  transition: transform 0.28s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.bottomnav:hover:not(.active),
+.bottomnav:focus-visible:not(.active) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.bottomnav:hover svg,
+.bottomnav:focus-visible svg {
+  transform: scale(1.08);
+}
+
+.bottomnav-settings:hover svg,
+.bottomnav-settings:focus-visible svg {
+  transform: scale(1.08) rotate(90deg);
+}
+
+.bottomnav.active {
+  color: #ffffff;
+  font-weight: 600;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(12px) saturate(165%);
+  -webkit-backdrop-filter: blur(12px) saturate(165%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.56),
+    inset 0 -1px 2px rgba(0, 36, 30, 0.22),
+    0 8px 18px -6px rgba(0, 32, 26, 0.34);
+}
+
+.bottomnav:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-glass-pill,
+  .rail-glass-pill-inner,
+  .rail-glass-pill-inner::before,
+  .nav,
+  .nav svg,
+  .bottomnav,
+  .bottomnav svg {
+    transition: none;
+  }
+
+  .rail-glass-pill.is-stretching .rail-glass-pill-inner,
+  .nav:hover svg,
+  .nav.active svg,
+  .bottomnav:hover svg,
+  .bottomnav-settings:hover svg,
+  .nav:active,
+  .bottomnav:active {
+    transform: none;
+  }
 }
 
 .bottomnav.active {
@@ -424,24 +636,208 @@ body:has(#root > .app) {
   font-size: 14px;
 }
 
+/* ===== iOS 26 Liquid Glass Segmented Control (Filters) ===== */
 .filters {
-  display: flex;
-  gap: 9px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-top: 16px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(241, 245, 244, 0.72);
+  border: 1px solid rgba(15, 118, 110, 0.1);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  box-shadow:
+    inset 0 1px 2px rgba(15, 23, 42, 0.06),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.8);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Specular spotlight following cursor across the glass track */
+.filters::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    110px circle at var(--track-x, 50%) var(--track-y, 50%),
+    rgba(255, 255, 255, 0.78),
+    rgba(20, 184, 166, 0.18) 48%,
+    transparent 78%
+  );
+  transition: opacity 0.25s ease;
+}
+
+.filters:hover::before {
+  opacity: 1;
+}
+
+/* Sliding Active Liquid Glass Pill */
+.filter-glass-pill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  z-index: 1;
+  width: var(--pill-w, 0px);
+  transform: translate3d(var(--pill-x, 4px), 0, 0);
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+  transition:
+    transform 0.38s cubic-bezier(0.34, 1.25, 0.64, 1),
+    width 0.38s cubic-bezier(0.34, 1.25, 0.64, 1),
+    opacity 0.18s ease;
+}
+
+.filter-glass-pill.is-ready {
+  opacity: 1;
+}
+
+.filter-glass-pill-inner {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(240, 253, 250, 0.84) 55%,
+    rgba(204, 251, 241, 0.58) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px) saturate(190%);
+  -webkit-backdrop-filter: blur(12px) saturate(190%);
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
+    inset 0 -1px 2px rgba(15, 118, 110, 0.12),
+    0 5px 14px -4px rgba(15, 118, 110, 0.22),
+    0 1px 3px rgba(15, 23, 42, 0.08);
+  transition: transform 0.24s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.filter-glass-pill-inner::after {
+  content: '';
+  position: absolute;
+  inset: 1px 6px auto 6px;
+  height: 45%;
+  border-radius: 9999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+}
+
+/* Subtle liquid stretch when sliding or pressing */
+.filter-glass-pill.is-stretching .filter-glass-pill-inner {
+  transform: scaleX(1.06) scaleY(0.93);
 }
 
 .filter {
-  padding: 9px 17px;
-  background: var(--soft);
-  border-radius: 22px;
-  font-size: 14px;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  position: relative;
+  z-index: 2;
+  padding: 7px 16px;
+  background: transparent;
+  border: 0;
+  border-radius: 9999px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: #64748b;
+  white-space: nowrap;
+  user-select: none;
+  transition:
+    color 0.22s ease,
+    transform 0.16s ease;
+}
+
+.filter:hover:not(.active),
+.filter:focus-visible:not(.active) {
+  color: #0f766e;
+}
+
+.filter:active {
+  transform: scale(0.97);
 }
 
 .filter.active {
-  color: var(--teal);
-  background: var(--selected);
-  font-weight: 700;
+  color: #0f766e;
+  font-weight: 650;
+}
+
+/* Dark Mode for Liquid Glass Segmented Control */
+body.dark .filters {
+  background: rgba(15, 23, 42, 0.48);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.35),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+body.dark .filters::before {
+  background: radial-gradient(
+    110px circle at var(--track-x, 50%) var(--track-y, 50%),
+    rgba(94, 234, 212, 0.24),
+    rgba(13, 148, 136, 0.1) 50%,
+    transparent 78%
+  );
+}
+
+body.dark .filter-glass-pill-inner {
+  background: linear-gradient(
+    145deg,
+    rgba(45, 212, 191, 0.24) 0%,
+    rgba(15, 118, 110, 0.36) 100%
+  );
+  border-color: rgba(153, 246, 228, 0.28);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.24),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.3),
+    0 6px 16px -6px rgba(0, 0, 0, 0.65);
+}
+
+body.dark .filter-glass-pill-inner::after {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+body.dark .filter {
+  color: #94a3b8;
+}
+
+body.dark .filter:hover:not(.active),
+body.dark .filter:focus-visible:not(.active) {
+  color: #99f6e4;
+}
+
+body.dark .filter.active {
+  color: #5eead4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-glass-pill,
+  .filter-glass-pill-inner,
+  .filters::before,
+  .filter {
+    transition: none;
+  }
+
+  .filter-glass-pill.is-stretching .filter-glass-pill-inner,
+  .filter:active {
+    transform: none;
+  }
 }
 
 .conversation {
@@ -639,11 +1035,12 @@ body.dark .conversation.selected {
 }
 
 .convtext strong {
-  font-size: 16px;
+  font-size: 17px;
+  font-weight: 600;
 }
 
 .convtext small {
-  font-size: 13.5px;
+  font-size: 14.5px;
 }
 
 .convmeta {
@@ -697,7 +1094,8 @@ body.dark .conversation.selected {
 }
 
 .chathead strong {
-  font-size: 19px;
+  font-size: 20px;
+  font-weight: 600;
   display: block;
   white-space: nowrap;
   overflow: hidden;
@@ -766,11 +1164,12 @@ body.dark .date {
 
 .sender b {
   color: var(--teal);
-  font-size: 15px;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .sender small {
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 
 .bubble {
@@ -778,8 +1177,9 @@ body.dark .date {
   border: 1px solid var(--line);
   border-radius: 15px;
   padding: 13px 16px;
-  font-size: 17px;
+  font-size: 18px;
   line-height: 1.55;
+  letter-spacing: -0.005em;
   box-shadow: 0 2px 4px #00000008;
   overflow-wrap: anywhere;
   white-space: pre-line;
@@ -816,7 +1216,7 @@ body.dark .date {
 .attachment strong,
 .shared strong {
   display: block;
-  font-size: 13px;
+  font-size: 14.5px;
   overflow-wrap: anywhere;
 }
 
@@ -933,7 +1333,7 @@ body.dark .mine-meta .seen-icon {
   border: 0;
   outline: none;
   background: none;
-  font-size: 16.5px;
+  font-size: 17px;
   color: var(--text);
 }
 
@@ -1009,7 +1409,7 @@ body.dark .mine-meta .seen-icon {
 }
 
 .detailhead h2 {
-  font-size: 19px;
+  font-size: 20px;
   margin: 0;
 }
 
@@ -1023,14 +1423,14 @@ body.dark .mine-meta .seen-icon {
 }
 
 .profile strong {
-  font-size: 18px;
+  font-size: 19.5px;
   display: block;
   margin: 0 0 5px;
 }
 
 .description {
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.55;
   display: flex;
   align-items: flex-start;
   gap: 4px;
@@ -1046,30 +1446,204 @@ body.dark .mine-meta .seen-icon {
   padding: 13px 0;
 }
 
+@keyframes detailrow-trash-wiggle {
+  0% {
+    transform: translateX(6px) scale(1.12) rotate(0deg);
+  }
+  25% {
+    transform: translateX(6px) scale(1.12) rotate(-10deg);
+  }
+  55% {
+    transform: translateX(6px) scale(1.12) rotate(8deg);
+  }
+  80% {
+    transform: translateX(6px) scale(1.12) rotate(-4deg);
+  }
+  100% {
+    transform: translateX(6px) scale(1.12) rotate(0deg);
+  }
+}
+
 .detailrow {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
   text-align: left;
   gap: 12px;
-  padding: 8px 0;
-  font-size: 14px;
-  border-radius: 8px;
+  padding: 11px 12px;
+  font-size: 15.5px;
+  font-weight: 500;
+  border-radius: 10px;
+  overflow: hidden;
+  transition:
+    background-color 0.26s cubic-bezier(0.25, 0.8, 0.25, 1),
+    transform 0.2s cubic-bezier(0.25, 0.8, 0.25, 1),
+    color 0.26s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
-.detailrow:hover {
-  background: var(--soft);
-  padding-inline: 6px;
+.detailrow::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 55%;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: #0d9488;
+  transform: translateY(-50%) scaleY(0);
+  transform-origin: center;
+  opacity: 0;
+  transition:
+    transform 0.26s cubic-bezier(0.25, 0.8, 0.25, 1),
+    opacity 0.26s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
-.detailrow svg:last-child {
+.detailrow > span {
+  transition:
+    transform 0.26s cubic-bezier(0.25, 0.8, 0.25, 1),
+    color 0.26s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.detailrow > svg:first-child {
+  flex-shrink: 0;
+  transition:
+    transform 0.28s cubic-bezier(0.25, 0.8, 0.25, 1),
+    color 0.26s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.detailrow > svg:last-child:not(:first-child) {
   margin-left: auto;
   width: 16px;
   color: var(--muted);
+  transition:
+    transform 0.26s cubic-bezier(0.25, 0.8, 0.25, 1),
+    color 0.26s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.detailrow:hover,
+.detailrow:focus-visible {
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+body.dark .detailrow:hover,
+body.dark .detailrow:focus-visible {
+  background: rgba(13, 148, 136, 0.16);
+  color: #5eead4;
+}
+
+.detailrow:hover::before,
+.detailrow:focus-visible::before {
+  transform: translateY(-50%) scaleY(1);
+  opacity: 1;
+}
+
+.detailrow:hover > span,
+.detailrow:focus-visible > span {
+  transform: translateX(6px);
+  color: #0f766e;
+}
+
+body.dark .detailrow:hover > span,
+body.dark .detailrow:focus-visible > span {
+  color: #5eead4;
+}
+
+.detailrow:hover > svg:first-child,
+.detailrow:focus-visible > svg:first-child {
+  transform: translateX(6px) scale(1.12);
+  color: #0d9488;
+}
+
+.detailrow:hover > svg:last-child:not(:first-child),
+.detailrow:focus-visible > svg:last-child:not(:first-child) {
+  transform: translateX(4px);
+  color: #0d9488;
+}
+
+.detailrow:active {
+  transform: scale(0.985);
+}
+
+/* Hiệu ứng riêng cho mục Cài đặt giao diện: xoay bánh răng 90deg */
+.detailrow-settings:hover > svg:first-child,
+.detailrow-settings:focus-visible > svg:first-child {
+  transform: translateX(6px) scale(1.12) rotate(90deg);
+}
+
+.detailrow-warn::before {
+  background: #d97706;
+}
+
+.detailrow-warn:hover,
+.detailrow-warn:focus-visible {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+body.dark .detailrow-warn:hover,
+body.dark .detailrow-warn:focus-visible {
+  background: rgba(217, 119, 6, 0.14);
+}
+
+.detailrow-warn:hover > span,
+.detailrow-warn:focus-visible > span {
+  color: #b45309;
+}
+
+.detailrow-warn:hover > svg:first-child,
+.detailrow-warn:focus-visible > svg:first-child {
+  color: #d97706;
+}
+
+/* Hiệu ứng riêng cho mục Xóa đoạn chat: tông đỏ + lắc nhẹ cảnh báo */
+.detailrow-danger::before {
+  background: #dc2626;
+}
+
+.detailrow-danger:hover,
+.detailrow-danger:focus-visible {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+body.dark .detailrow-danger:hover,
+body.dark .detailrow-danger:focus-visible {
+  background: rgba(220, 38, 38, 0.14);
+}
+
+.detailrow-danger:hover > span,
+.detailrow-danger:focus-visible > span {
+  color: #b91c1c;
+}
+
+.detailrow-danger:hover > svg:first-child,
+.detailrow-danger:focus-visible > svg:first-child {
+  color: #dc2626;
+  animation: detailrow-trash-wiggle 0.45s cubic-bezier(0.25, 0.8, 0.25, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detailrow,
+  .detailrow::before,
+  .detailrow > span,
+  .detailrow > svg {
+    transition: none;
+  }
+
+  .detailrow:hover > span,
+  .detailrow:hover > svg:first-child,
+  .detailrow:hover > svg:last-child:not(:first-child),
+  .detailrow-settings:hover > svg:first-child,
+  .detailrow:active {
+    transform: none;
+    animation: none;
+  }
 }
 
 .section h3 {
-  font-size: 15px;
+  font-size: 16px;
   margin: 0 0 12px;
 }
 
@@ -1084,11 +1658,11 @@ body.dark .mine-meta .seen-icon {
 .member strong,
 .member small {
   display: block;
-  font-size: 13px;
+  font-size: 14.5px;
 }
 
 .member small {
-  font-size: 12px;
+  font-size: 13px;
   margin-top: 3px;
 }
 
@@ -1433,25 +2007,7 @@ body.dark .switch {
   overflow: hidden;
 }
 
-/* Phong cách phẳng, sắc nét cho menu trái khi ở trang Họp nhóm */
-.app[data-active-tab='calls'] .rail {
-  background: var(--meet-rail-bg);
-}
-
-.app[data-active-tab='calls'] .rail .nav.active {
-  background: var(--meet-rail-active);
-  border: 1px solid var(--meet-rail-active);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-}
-
-.app[data-active-tab='calls'] .rail .nav:hover:not(.active) {
-  background: var(--meet-rail-active);
-  border-color: var(--meet-rail-active);
-  backdrop-filter: none;
-}
-
+/* Phong cách focus-visible sắc nét cho trang Họp nhóm */
 .app[data-active-tab='calls'] .rail button:focus-visible,
 .meetings-sharp button:focus-visible,
 .meetings-sharp input:focus-visible,
@@ -1576,19 +2132,9 @@ body.dark .switch {
   }
 
   .app .brand {
-    margin-bottom: 9px;
-  }
-
-  .app .brand-uth {
-    font-size: 22px;
-  }
-
-  .app .brand-swoosh {
-    display: none;
-  }
-
-  .app .brand-sub span {
-    font-size: 11px;
+    width: 40px;
+    padding: 0;
+    margin-bottom: 8px;
   }
 
   .app .rail .nav,

@@ -164,11 +164,11 @@ export function MeetingLobbyDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] w-[calc(100vw-24px)] max-w-3xl overflow-y-auto rounded-[20px] border border-[#d7efe3] bg-white p-0 shadow-2xl sm:rounded-2xl">
-        <div className="border-b border-[#e5f1eb] bg-[#f3faf6] px-6 py-4">
+      <DialogContent className="max-h-[92dvh] w-[calc(100vw-24px)] max-w-3xl overflow-y-auto rounded-[20px] border border-[#d7efe3] bg-white p-0 shadow-2xl dark:border-[#232730] dark:bg-[#121418] dark:text-[#f1f3f7] sm:rounded-2xl">
+        <div className="border-b border-[#e5f1eb] bg-[#f3faf6] px-6 py-4 dark:border-[#232730] dark:bg-[#161920]">
           <DialogHeader className="text-left">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge className="bg-[#0b5a43] text-white hover:bg-[#08493a]">
+              <Badge className="bg-[#0b5a43] text-white hover:bg-[#08493a] dark:bg-[#232833] dark:text-[#f1f3f7]">
                 Phòng chờ họp nhóm
               </Badge>
               <Badge
@@ -176,8 +176,8 @@ export function MeetingLobbyDialog({
                 className={cn(
                   'gap-1 text-xs',
                   meeting.joinPolicy === 'approval'
-                    ? 'border-amber-300 bg-amber-50 text-amber-800'
-                    : 'border-emerald-300 bg-emerald-50 text-emerald-800',
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-300'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300',
                 )}
               >
                 {meeting.joinPolicy === 'approval' ? (
@@ -191,21 +191,21 @@ export function MeetingLobbyDialog({
                 )}
               </Badge>
               {isHost && (
-                <Badge variant="secondary" className="bg-[#d7efe3] text-[#08493a]">
+                <Badge variant="secondary" className="bg-[#d7efe3] text-[#08493a] dark:bg-[#1b1f27] dark:text-[#5eead4]">
                   Chủ phòng
                 </Badge>
               )}
             </div>
-            <DialogTitle className="mt-1 text-lg font-bold text-[#08493a]">
+            <DialogTitle className="mt-1 text-lg font-bold text-[#08493a] dark:text-[#f1f3f7]">
               {meeting.title}
             </DialogTitle>
-            <DialogDescription className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+            <DialogDescription className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-[#9aa3b2]">
               <span className="inline-flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5 text-[#0b5a43]" />
+                <Clock className="h-3.5 w-3.5 text-[#0b5a43] dark:text-[#5eead4]" />
                 {meeting.date} · {meeting.startTime} – {meeting.endTime}
               </span>
               <span>Chủ phòng: {meeting.hostName}</span>
-              <span className="font-mono font-semibold text-[#0b5a43]">Mã: {meeting.code}</span>
+              <span className="font-mono font-semibold text-[#0b5a43] dark:text-[#5eead4]">Mã: {meeting.code}</span>
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -272,14 +272,14 @@ export function MeetingLobbyDialog({
               </p>
             )}
 
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#d7efe3] bg-[#f3faf6] px-3 py-2 text-xs">
-              <span className="truncate font-mono text-[#08493a]">{link}</span>
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#d7efe3] bg-[#f3faf6] px-3 py-2 text-xs dark:border-[#232730] dark:bg-[#1b1f27]">
+              <span className="truncate font-mono text-[#08493a] dark:text-[#cbd5e1]">{link}</span>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={handleCopy}
-                className="h-7 shrink-0 gap-1.5 border-[#8fd8b5] bg-white text-xs text-[#0b5a43] hover:bg-[#e8f6ee]"
+                className="h-7 shrink-0 gap-1.5 border-[#8fd8b5] bg-white text-xs text-[#0b5a43] hover:bg-[#e8f6ee] dark:border-[#2e3544] dark:bg-[#232833] dark:text-[#f1f3f7] dark:hover:bg-[#2e3544]"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {copied ? 'Đã sao chép' : 'Sao chép link'}
@@ -293,9 +293,9 @@ export function MeetingLobbyDialog({
               <div>
                 <label
                   htmlFor="lobby-school-email"
-                  className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#08493a]"
+                  className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-[#08493a] dark:text-[#f1f3f7]"
                 >
-                  <ShieldCheck className="h-4 w-4 text-[#0b5a43]" />
+                  <ShieldCheck className="h-4 w-4 text-[#0b5a43] dark:text-[#5eead4]" />
                   Email tài khoản trường UTH
                 </label>
                 <Input
@@ -309,7 +309,7 @@ export function MeetingLobbyDialog({
                   }}
                   placeholder={`ten@${SCHOOL_EMAIL_CONFIG.allowedDomains[0]}`}
                   className={cn(
-                    'border-[#cde6da] focus-visible:ring-[#0b5a43]',
+                    'border-[#cde6da] focus-visible:ring-[#0b5a43] dark:border-[#232730] dark:bg-[#1b1f27] dark:text-[#f1f3f7]',
                     emailError && 'border-red-400 focus-visible:ring-red-400',
                   )}
                 />

@@ -1,3 +1,13 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { cn } from '@/lib/utils';
+import uthChatBrandLogo from '@/assets/uth-chat-brand-logo.png';
 import { AvatarBadge } from './AvatarBadge';
 import { Icon, type IconName } from './Icons';
 
@@ -31,41 +41,160 @@ export function Rail({
   onOpenSettings,
   onToggleAccountMenu,
 }: RailProps) {
+  const navGroupRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLSpanElement | null>(null);
+  const navBtnRefs = useRef<Record<NavTab, HTMLButtonElement | null>>({
+    chat: null,
+    contacts: null,
+    groups: null,
+    calls: null,
+    calendar: null,
+    files: null,
+  });
+  const stretchTimerRef = useRef<number | null>(null);
+
+  const [pillMetrics, setPillMetrics] = useState<{ y: number; height: number; ready: boolean }>({
+    y: 0,
+    height: 68,
+    ready: false,
+  });
+  const [pillStretching, setPillStretching] = useState(false);
+  const [activeHovered, setActiveHovered] = useState(false);
+
+  const measureActivePill = useCallback(() => {
+    const activeEl = navBtnRefs.current[activeTab];
+    if (!activeEl) return;
+    setPillMetrics({
+      y: activeEl.offsetTop,
+      height: activeEl.offsetHeight,
+      ready: true,
+    });
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    measureActivePill();
+  }, [measureActivePill]);
+
+  useEffect(() => {
+    const group = navGroupRef.current;
+    if (!group) return;
+
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => measureActivePill())
+        : null;
+    ro?.observe(group);
+    window.addEventListener('resize', measureActivePill);
+    document.fonts?.ready.then(measureActivePill).catch(() => {});
+
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureActivePill);
+    };
+  }, [measureActivePill]);
+
+  useEffect(() => {
+    return () => {
+      if (stretchTimerRef.current !== null) {
+        window.clearTimeout(stretchTimerRef.current);
+      }
+    };
+  }, []);
+
+  function triggerLiquidStretch() {
+    setPillStretching(true);
+    if (stretchTimerRef.current !== null) {
+      window.clearTimeout(stretchTimerRef.current);
+    }
+    stretchTimerRef.current = window.setTimeout(() => {
+      setPillStretching(false);
+      stretchTimerRef.current = null;
+    }, 280);
+  }
+
   return (
     <nav className="rail" aria-label="Điều hướng chính">
-      <div className="brand" aria-label="UTH CHAT">
-        <div className="brand-uth">UTH</div>
-        <div className="brand-sub">
-          <svg
-            className="brand-swoosh"
-            width="24"
-            height="10"
-            viewBox="0 0 26 10"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M2 5.5C8.5 9.2 16.5 8 24 2.5"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span>CHAT</span>
-        </div>
+      <div className="brand" aria-label="UTH CHAT" title="UTH CHAT">
+        <img
+          src={uthChatBrandLogo}
+          alt="UTH CHAT"
+          className="brand-logo-img"
+          draggable={false}
+        />
       </div>
 
-      {navItems.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          className={`nav${activeTab === item.id ? ' active' : ''}`}
-          onClick={() => onSelectTab(item.id)}
+      {/* Main Nav Group with Shared Floating Liquid Glass Pill */}
+      <div
+        ref={navGroupRef}
+        className="rail-nav-group"
+        onPointerDown={() => setPillStretching(true)}
+        onPointerUp={() => setPillStretching(false)}
+        onPointerLeave={() => {
+          setPillStretching(false);
+          setActiveHovered(false);
+        }}
+      >
+        <span
+          ref={pillRef}
+          aria-hidden="true"
+          className={cn(
+            'rail-glass-pill',
+            pillMetrics.ready && 'is-ready',
+            pillStretching && 'is-stretching',
+            activeHovered && 'is-hovered',
+          )}
+          style={
+            {
+              '--pill-y': `${pillMetrics.y}px`,
+              '--pill-h': `${pillMetrics.height}px`,
+            } as CSSProperties
+          }
         >
-          <Icon name={item.icon} />
-          <span>{item.label}</span>
-        </button>
-      ))}
+          <span className="rail-glass-pill-inner" />
+        </span>
+
+        {navItems.map((item) => {
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              ref={(node) => {
+                navBtnRefs.current[item.id] = node;
+              }}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              className={`nav${isActive ? ' active' : ''}`}
+              onClick={() => {
+                if (!isActive) {
+                  triggerLiquidStretch();
+                }
+                onSelectTab(item.id);
+              }}
+              onPointerEnter={() => {
+                if (isActive) setActiveHovered(true);
+              }}
+              onPointerLeave={() => {
+                if (isActive) setActiveHovered(false);
+              }}
+              onPointerMove={(event) => {
+                if (!isActive || !pillRef.current) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                pillRef.current.style.setProperty(
+                  '--pill-mouse-x',
+                  `${event.clientX - rect.left}px`,
+                );
+                pillRef.current.style.setProperty(
+                  '--pill-mouse-y',
+                  `${event.clientY - rect.top}px`,
+                );
+              }}
+            >
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
       <div className="spacer" />
 
@@ -77,7 +206,7 @@ export function Rail({
       <button
         type="button"
         data-settings-trigger="true"
-        className={`bottomnav${settingsOpen ? ' active' : ''}`}
+        className={`bottomnav bottomnav-settings${settingsOpen ? ' active' : ''}`}
         onClick={onOpenSettings}
       >
         <Icon name="settings" />

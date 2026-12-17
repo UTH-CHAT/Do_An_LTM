@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowLeft, Clock, MessageSquarePlus, Pin, PinOff, Search, Users, X } from 'lucide-react';
 import { matchesMemberSearch } from '@/data/groupMembership';
 import {
@@ -88,6 +88,70 @@ export function ConversationList({
       // Ignore storage quota errors
     }
   }, [recentSearches]);
+
+  const filterTrackRef = useRef<HTMLDivElement | null>(null);
+  const filterBtnRefs = useRef<Record<FilterMode, HTMLButtonElement | null>>({
+    all: null,
+    group: null,
+    direct: null,
+  });
+  const stretchTimerRef = useRef<number | null>(null);
+  const [pillMetrics, setPillMetrics] = useState<{ x: number; width: number; ready: boolean }>({
+    x: 4,
+    width: 0,
+    ready: false,
+  });
+  const [pillStretching, setPillStretching] = useState(false);
+
+  const measureActivePill = useCallback(() => {
+    const activeEl = filterBtnRefs.current[filter];
+    if (!activeEl) return;
+    setPillMetrics({
+      x: activeEl.offsetLeft,
+      width: activeEl.offsetWidth,
+      ready: true,
+    });
+  }, [filter]);
+
+  useLayoutEffect(() => {
+    if (searchActive) return;
+    measureActivePill();
+  }, [measureActivePill, searchActive]);
+
+  useEffect(() => {
+    if (searchActive) return;
+    const track = filterTrackRef.current;
+    if (!track) return;
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measureActivePill()) : null;
+    ro?.observe(track);
+    window.addEventListener('resize', measureActivePill);
+    document.fonts?.ready.then(measureActivePill).catch(() => {});
+
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureActivePill);
+    };
+  }, [measureActivePill, searchActive]);
+
+  useEffect(() => {
+    return () => {
+      if (stretchTimerRef.current !== null) {
+        window.clearTimeout(stretchTimerRef.current);
+      }
+    };
+  }, []);
+
+  function triggerLiquidStretch() {
+    setPillStretching(true);
+    if (stretchTimerRef.current !== null) {
+      window.clearTimeout(stretchTimerRef.current);
+    }
+    stretchTimerRef.current = window.setTimeout(() => {
+      setPillStretching(false);
+      stretchTimerRef.current = null;
+    }, 260);
+  }
 
   function pushRecent(entry: RecentSearchEntry) {
     setRecentSearches((prev) => [
@@ -262,15 +326,55 @@ export function ConversationList({
         </div>
 
         {!searchActive && (
-          <div className="filters mt-3">
+          <div
+            ref={filterTrackRef}
+            className="filters mt-3"
+            role="tablist"
+            aria-label="Lọc hội thoại"
+            onPointerMove={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              event.currentTarget.style.setProperty('--track-x', `${event.clientX - rect.left}px`);
+              event.currentTarget.style.setProperty('--track-y', `${event.clientY - rect.top}px`);
+            }}
+            onPointerDown={() => setPillStretching(true)}
+            onPointerUp={() => setPillStretching(false)}
+            onPointerLeave={() => setPillStretching(false)}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'filter-glass-pill',
+                pillMetrics.ready && 'is-ready',
+                pillStretching && 'is-stretching',
+              )}
+              style={
+                {
+                  '--pill-x': `${pillMetrics.x}px`,
+                  '--pill-w': `${pillMetrics.width}px`,
+                } as CSSProperties
+              }
+            >
+              <span className="filter-glass-pill-inner" />
+            </span>
+
             {filters.map((item) => (
               <button
                 key={item.id}
+                ref={(node) => {
+                  filterBtnRefs.current[item.id] = node;
+                }}
                 type="button"
+                role="tab"
+                aria-selected={filter === item.id}
                 className={`filter${filter === item.id ? ' active' : ''}`}
-                onClick={() => onFilterChange(item.id)}
+                onClick={() => {
+                  if (filter !== item.id) {
+                    triggerLiquidStretch();
+                    onFilterChange(item.id);
+                  }
+                }}
               >
-                {item.label}
+                <span>{item.label}</span>
               </button>
             ))}
           </div>

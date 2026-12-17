@@ -8,6 +8,7 @@ import {
   type UIEvent,
 } from 'react';
 import {
+  Ban,
   ChevronDown,
   ChevronUp,
   Download,
@@ -21,6 +22,7 @@ import {
   Plus,
   Reply,
   Search,
+  ShieldOff,
   UserMinus,
   UserPlus,
   Video,
@@ -331,6 +333,8 @@ interface ChatPanelProps {
   onRecallMessage: (messageId: string) => void;
   onDeleteMessageForMe: (messageId: string) => void;
   onStartCall: (mode: 'audio' | 'video') => void;
+  isBlocked: boolean;
+  onUnblock: () => void;
   scrollPositions: Map<string, ChatScrollPosition>;
   visible: boolean;
   onShowConversations?: () => void;
@@ -351,6 +355,8 @@ export function ChatPanel({
   onRecallMessage,
   onDeleteMessageForMe,
   onStartCall,
+  isBlocked,
+  onUnblock,
   scrollPositions,
   visible,
   onShowConversations,
@@ -742,18 +748,20 @@ export function ChatPanel({
         <div className="tools">
           <button
             type="button"
-            className="icon cursor-pointer"
-            title="Gọi video"
+            className="icon cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+            title={isBlocked ? 'Không thể gọi khi đã chặn' : 'Gọi video'}
             aria-label="Gọi video"
+            disabled={isBlocked}
             onClick={() => onStartCall('video')}
           >
             <Icon name="video" />
           </button>
           <button
             type="button"
-            className="icon cursor-pointer"
-            title="Gọi thoại"
+            className="icon cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+            title={isBlocked ? 'Không thể gọi khi đã chặn' : 'Gọi thoại'}
             aria-label="Gọi thoại"
+            disabled={isBlocked}
             onClick={() => onStartCall('audio')}
           >
             <Icon name="phone" />
@@ -1241,52 +1249,73 @@ export function ChatPanel({
         </div>
       )}
 
-      <form className="composer" onSubmit={handleSubmit}>
-        <AttachmentMenu
-          currentImageCount={currentImageCount}
-          onSelectAttachments={appendAttachments}
-          onValidationError={setUploadError}
-        />
-        <div className="field">
-          <input
-            ref={composerInputRef}
-            value={draft}
-            onChange={(event) => onDraftChange(event.target.value)}
-            onPaste={handlePaste}
-            placeholder={`Nhập tin nhắn tới ${conversation.name}...`}
-            aria-label="Nhập tin nhắn"
-          />
-          <button type="button" className="icon" title="Emoji" aria-label="Emoji">
-            <Icon name="smile" />
-          </button>
-        </div>
-        {draft.trim() || activeAttachments.length > 0 ? (
-          <button
-            key="send-btn"
-            type="submit"
-            className="send send-active"
-            aria-label="Gửi tin nhắn"
-            title="Gửi tin nhắn"
-          >
-            <Icon name="send" />
-          </button>
-        ) : (
-          <button
-            key="like-btn"
+      {isBlocked ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-4 py-3 text-sm">
+          <div className="flex min-w-0 items-center gap-2.5 text-muted-foreground">
+            <Ban className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
+            <span className="truncate">
+              Bạn đã chặn <strong className="text-foreground">{conversation.name}</strong>. Không
+              thể gửi tin nhắn trong cuộc trò chuyện này.
+            </span>
+          </div>
+          <Button
             type="button"
-            className="send send-like"
-            aria-label="Gửi nhanh biểu cảm thích"
-            title="Gửi 👍"
-            onClick={() => {
-              scrollToLatest();
-              onSendMessage('👍', undefined, activeReply ?? undefined);
-              setReplyState(null);
-            }}
+            size="sm"
+            onClick={onUnblock}
+            className="h-8 shrink-0 gap-1.5 bg-uth-deep text-xs font-semibold text-white hover:bg-uth-deeper"
           >
-            <span aria-hidden="true">👍</span>
-          </button>
-        )}
-      </form>
+            <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
+            Bỏ chặn
+          </Button>
+        </div>
+      ) : (
+        <form className="composer" onSubmit={handleSubmit}>
+          <AttachmentMenu
+            currentImageCount={currentImageCount}
+            onSelectAttachments={appendAttachments}
+            onValidationError={setUploadError}
+          />
+          <div className="field">
+            <input
+              ref={composerInputRef}
+              value={draft}
+              onChange={(event) => onDraftChange(event.target.value)}
+              onPaste={handlePaste}
+              placeholder={`Nhập tin nhắn tới ${conversation.name}...`}
+              aria-label="Nhập tin nhắn"
+            />
+            <button type="button" className="icon" title="Emoji" aria-label="Emoji">
+              <Icon name="smile" />
+            </button>
+          </div>
+          {draft.trim() || activeAttachments.length > 0 ? (
+            <button
+              key="send-btn"
+              type="submit"
+              className="send send-active"
+              aria-label="Gửi tin nhắn"
+              title="Gửi tin nhắn"
+            >
+              <Icon name="send" />
+            </button>
+          ) : (
+            <button
+              key="like-btn"
+              type="button"
+              className="send send-like"
+              aria-label="Gửi nhanh biểu cảm thích"
+              title="Gửi 👍"
+              onClick={() => {
+                scrollToLatest();
+                onSendMessage('👍', undefined, activeReply ?? undefined);
+                setReplyState(null);
+              }}
+            >
+              <span aria-hidden="true">👍</span>
+            </button>
+          )}
+        </form>
+      )}
 
       {/* Khay ảnh & tệp chờ gửi kiểu Zalo nằm ngay bên dưới thanh nhập */}
       {activeAttachments.length > 0 && (
