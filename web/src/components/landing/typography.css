@@ -1,0 +1,127 @@
+/* UTH CHAT • WOFF2 và giấy phép OFL nằm trong public/landing/fonts. */
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/landing/fonts/BarlowCondensed_700Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/landing/fonts/Inter_400Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/landing/fonts/Inter_700Bold.woff2") format("woff2");
+}
+.uth-landing {
+  --uth-unit: min(1px, calc(100vw / 1536));
+  --uth-ink: #032f25;
+  --uth-green: #008451;
+  --uth-lime: #d0ff47;
+  --uth-paper: #f7f8f1;
+  --uth-body: #4a6059;
+  --uth-rule: #c8d7cf;
+  --uth-footer: #022f24;
+  --uth-subtle: #d0e6db;
+  --uth-ui: "Inter", sans-serif;
+  --uth-display: "Barlow Condensed", sans-serif;
+  font: 400 18.5px/1.5 var(--uth-ui);
+  font-synthesis: none;
+  letter-spacing: -.016em;
+  color: var(--uth-ink);
+  background: var(--uth-paper);
+}
+.uth-landing :where(button, input, textarea, select) { font: inherit; letter-spacing: inherit; color: inherit; }
+.uth-landing :where(h1,h2,h3,p) { margin: 0; }
+/* Mỗi dòng tiêu đề là một span. Dùng ví dụ class="uth-line uth-hero-a".
+   Transform nằm trên span, xoay bóng thoại/card trên phần tử cha. */
+.uth-landing .uth-line {
+  display: block;
+  width: max-content;
+  white-space: nowrap;
+  font-family: var(--uth-display);
+  font-size: calc(var(--uth-fs, 92) * var(--uth-unit));
+  font-weight: 700;
+  font-style: normal;
+  font-kerning: normal;
+  line-height: 1;
+  letter-spacing: var(--uth-ls, -.023em);
+  -webkit-text-stroke: var(--uth-stroke, .026em) currentColor;
+  paint-order: stroke fill;
+  transform: matrix(var(--uth-x, 1), 0, var(--uth-slant, -.043), 1, 0, 0);
+  transform-origin: left bottom;
+  overflow: visible;
+}
+.uth-landing :is(.uth-hero-a, .uth-hero-b) {
+  --uth-slant: -.069; --uth-ls: -.005em; --uth-stroke: .024em;
+}
+.uth-landing .uth-hero-a { --uth-fs: 135; --uth-x: .908; color: white; }
+.uth-landing .uth-hero-b { --uth-fs: 149; --uth-x: .933; color: var(--uth-lime); }
+.uth-landing .uth-features-a { --uth-fs: 92; --uth-x: 1.008; }
+.uth-landing .uth-features-b { --uth-fs: 92; --uth-x: 1.010; color: var(--uth-green); }
+.uth-landing .uth-community-title { --uth-fs: 96; --uth-x: 1.061; }
+.uth-landing .uth-search-title { --uth-fs: 91; --uth-x: .993; }
+.uth-landing .uth-faq-a { --uth-fs: 101; --uth-x: 1.020; }
+.uth-landing .uth-faq-b { --uth-fs: 101; --uth-x: 1.024; color: var(--uth-green); }
+.uth-landing .uth-end-title {
+  --uth-fs: 119; --uth-x: .97; --uth-slant: -.065;
+  --uth-ls: -.015em; --uth-stroke: .022em; color: var(--uth-lime);
+}
+.uth-landing .uth-note-title {
+  --uth-fs: 57; --uth-x: .93; --uth-slant: -.064;
+  --uth-ls: -.009em; --uth-stroke: .020em;
+}
+.uth-landing .uth-brand {
+  --uth-fs: 44; --uth-x: 1; --uth-slant: -.097;
+  --uth-ls: -.016em; --uth-stroke: .019em; color: white;
+}
+.uth-landing .uth-ribbon { --uth-fs: 40; --uth-stroke: .018em; --uth-slant: -.045; --uth-ls: -.012em; }
+.uth-landing .uth-club-title { --uth-fs: 45; --uth-stroke: .02em; --uth-ls: -.018em; color: white; }
+.uth-landing .uth-nav { font: 700 18px/1.3 var(--uth-ui); letter-spacing: -.03em; }
+.uth-landing .uth-label { font: 700 15px/1.3 var(--uth-ui); letter-spacing: .074em; }
+.uth-landing .uth-lead { font: 400 22px/34px var(--uth-ui); letter-spacing: -.016em; color: #edf8f2; }
+.uth-landing .uth-cta { font: 700 19px/1.2 var(--uth-ui); letter-spacing: -.03em; }
+.uth-landing .uth-feature-label { font: 700 25px/1.25 var(--uth-ui); letter-spacing: -.035em; }
+.uth-landing .uth-desc { font: 400 18.5px/29px var(--uth-ui); letter-spacing: -.016em; color: var(--uth-body); }
+.uth-landing .uth-find-copy { font: 400 21px/33px var(--uth-ui); letter-spacing: -.016em; }
+.uth-landing .uth-question { font: 700 22.5px/1.32 var(--uth-ui); letter-spacing: -.028em; }
+.uth-landing .uth-footer-label { font: 700 21.5px/1.25 var(--uth-ui); letter-spacing: -.024em; color: var(--uth-lime); }
+.uth-landing .uth-footer-copy { font: 400 18.5px/1.45 var(--uth-ui); letter-spacing: -.018em; color: var(--uth-subtle); }
+.uth-landing .uth-legal { font: 400 16.5px/1.45 var(--uth-ui); letter-spacing: -.016em; color: #b9d4c9; }
+/* Ruột thư nếu bố trí trực tiếp ở đúng tỷ lệ. Nếu scale cả thẻ bằng transform, dùng thông số 57 gốc một lần. */
+@media (max-width: 999px) {
+  .uth-landing { --uth-unit: min(1px, calc(100vw / 430)); font-size: 16px; }
+  .uth-landing .uth-hero-a { --uth-fs: 71; --uth-x: .939; }
+  .uth-landing .uth-hero-b { --uth-fs: 75; --uth-x: .967; }
+  .uth-landing :is(.uth-features-a, .uth-features-b) { --uth-fs: 61; --uth-x: 1.03; }
+  .uth-landing .uth-community-title { --uth-fs: 61; --uth-x: 1.025; }
+  .uth-landing .uth-search-title { --uth-fs: 59; --uth-x: .989; }
+  .uth-landing :is(.uth-faq-a, .uth-faq-b) { --uth-fs: 61; }
+  .uth-landing .uth-end-title { --uth-fs: 58; --uth-x: .935; }
+  .uth-landing .uth-note-title { --uth-fs: 39.615; }
+  .uth-landing .uth-brand { --uth-fs: 30; }
+  .uth-landing .uth-ribbon { --uth-fs: 21; }
+  .uth-landing .uth-club-title { --uth-fs: 38; }
+  .uth-landing .uth-club-small { --uth-fs: 25; }
+  .uth-landing .uth-nav { font-size: 16px; }
+  .uth-landing .uth-label { font-size: 12px; }
+  .uth-landing .uth-lead { font-size: 16.7px; line-height: 25px; }
+  .uth-landing .uth-cta { font-size: 15.5px; }
+  .uth-landing .uth-cta-web { font-size: 16.7px; }
+  .uth-landing .uth-feature-label { font-size: 19.5px; }
+  .uth-landing .uth-desc { font-size: 16px; line-height: 24px; }
+  .uth-landing .uth-find-copy { font-size: 17px; line-height: 25px; }
+  .uth-landing .uth-question { font-size: 17.3px; }
+  .uth-landing .uth-question-ios { font-size: 16.4px; letter-spacing: -.036em; }
+  .uth-landing .uth-footer-label { font-size: 18.5px; }
+  .uth-landing .uth-footer-copy { font-size: 16px; }
+  .uth-landing .uth-legal { font-size: 14.2px; }
+  .uth-landing .uth-copyright { font-size: 14.5px; }
+}

@@ -10,6 +10,8 @@ export function LoginPortalPage() {
   const location = useLocation();
   const [account, setAccount] = useState<AuthenticatedAccount | null>(null);
 
+  const [friendEmail, setFriendEmail] = useState<string>();
+
   useEffect(() => {
     document.documentElement.classList.remove('dark');
     document.body.classList.remove('dark');
@@ -24,6 +26,9 @@ export function LoginPortalPage() {
   }, [account]);
 
   function handleSuccess(authenticated: AuthenticatedAccount) {
+    if (authenticated.role === 'student' && typeof location.state?.friendEmail === 'string') {
+      setFriendEmail(location.state.friendEmail);
+    }
     setAccount(authenticated);
     const inviteSearch = location.pathname === '/chat' && new URLSearchParams(location.search).has('invite')
       ? location.search
@@ -32,6 +37,7 @@ export function LoginPortalPage() {
   }
 
   function handleLogout() {
+    setFriendEmail(undefined);
     setAccount(null);
     navigate('/login', { replace: true });
   }
@@ -56,5 +62,5 @@ export function LoginPortalPage() {
     );
   }
 
-  return <ChatWorkspace onLogout={handleLogout} />;
+  return <ChatWorkspace initialFriendEmail={friendEmail} onLogout={handleLogout} />;
 }

@@ -1,0 +1,443 @@
+.uth-landing {
+  --u: var(--uth-unit);
+  --nav-height: calc(110 * var(--u));
+  --lime: var(--uth-lime);
+  --ink: var(--uth-ink);
+  --rule: 1px solid var(--uth-rule);
+  overflow: clip;
+
+  & :focus-visible { outline: 3px solid currentColor; outline-offset: 4px }
+  & :is(a, button) { transition: background-color .18s, color .18s, filter .18s }
+  & img, & i { pointer-events: none }
+  & i {
+    display: inline-block;
+    width: 1.15em;
+    aspect-ratio: 1;
+    mask: center / contain no-repeat;
+    background: currentColor;
+    flex: none;
+  }
+  & .narrow, & .notice:empty { display: none }
+  & .notice {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 12px 20px;
+    border-radius: 16px;
+    background: white;
+    box-shadow: 0 3px 24px #032f2540;
+    width: max-content;
+    max-width: 90%;
+    z-index: 10;
+  }
+  & .frame { width: min(88.8%, 1364px); margin: auto; position: relative }
+  & .uth-label { display: flex; align-items: center; gap: 11px; color: var(--uth-green) }
+  & .uth-label img { width: 36px; height: 30px }
+  & .brand-link, & .under, & .login-link, & .uth-cta, & .round, & .menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    white-space: nowrap;
+  }
+  & .round { border-radius: 50%; width: 54px; aspect-ratio: 1; flex: none }
+  & .brand-link img { width: calc(80 * var(--u)) }
+  & .under { padding-bottom: 6px; font-weight: 700; letter-spacing: -.03em }
+  & .under:hover { color: var(--uth-green) }
+  & .actions {
+    display: grid;
+    grid-template-columns: 216fr 222fr 177fr;
+    width: calc(643 * var(--u));
+    gap: calc(14 * var(--u));
+  }
+  & .uth-cta, & .login-link {
+    border: 1.5px solid #ffffffca;
+    border-radius: 60px;
+    height: calc(68 * var(--u));
+    color: white;
+  }
+  & .uth-cta img { width: 1.3em }
+  & .uth-cta:last-child img { width: 1.15em }
+  & .uth-cta-web { color: var(--ink); background: var(--lime); border: none }
+
+  & .uth-cta-web:focus-visible { outline-color: white }
+
+  /* Hero */
+  & .hero > .frame { padding-top: var(--nav-height) }
+  & .hero {
+    position: relative;
+    min-height: calc(960 * var(--u));
+    background: url(/landing/hero-bg-desktop.svg) center top / 100% auto no-repeat;
+  }
+  & header {
+    display: flex;
+    position: relative;
+    z-index: 3;
+    align-items: center;
+    justify-content: space-between;
+    color: white;
+    height: var(--nav-height);
+  }
+  & .login-link { width: calc(182 * var(--u)); height: calc(54 * var(--u)); order: 2 }
+
+  & .menu-toggle { display: none }
+  & nav { display: flex; gap: calc(55 * var(--u)); margin-right: 8% }
+  & nav a { position: relative; padding: 9px 0 }
+  & .intro { padding-top: calc(80 * var(--u)); position: relative; z-index: 1; width: 51% }
+  & .intro .uth-label { color: var(--lime) }
+  & h1 { margin: calc(14 * var(--u)) 0 0 -.35% }
+  & .uth-hero-b { margin-top: calc(13 * var(--u)) }
+  & .uth-lead { margin: calc(32 * var(--u)) 0 calc(45 * var(--u)) 1% }
+  & .intro .actions { margin-left: .85% }
+  & .students {
+    position: absolute;
+    width: 58.43%;
+    height: calc(600 * var(--u));
+    left: 50.3%;
+    top: calc(251 * var(--u));
+    font-weight: 700;
+    font-size: calc(22 * var(--u));
+    letter-spacing: -.03em;
+  }
+  & .students > *, & .mark-spark, & .rays { position: absolute }
+  & .people { width: 100%; height: 100% }
+  & .plane { top: -16%; left: 47%; width: 40%; transform: rotate(-6deg) }
+  & .smile { left: 50%; top: 3%; width: 12%; transform: rotate(12deg) }
+  & .rays { width: 12%; left: 79%; top: 2%; transform: rotate(38deg) }
+  & .ask, & .reply {
+    display: flex;
+    align-items: center;
+    gap: .55em;
+    border-radius: 5em;
+    height: 10.8%;
+    padding: .32em 1em;
+  }
+  & .ask { top: -13.4%; left: 6%; width: 33.6%; background: white; transform: rotate(-8deg); padding-left: .5em }
+  & .ask img { height: 100%; border-radius: 50% }
+  & .ask::after, & .reply::after {
+    content: "";
+    position: absolute;
+    top: 91%;
+    width: 8%;
+    height: 27%;
+    background: inherit;
+    clip-path: polygon(0 0,100% 0,100% 100%);
+    right: 18%;
+  }
+  & .ask .mark-spark { color: white; right: -10%; top: -30%; width: 15%; aspect-ratio: .75 }
+  & .ask .mark-spark:last-child { color: var(--lime); right: -15%; top: 22%; width: 6% }
+  & .reply { left: 61%; top: 65.8%; width: 28%; background: var(--lime); transform: rotate(6deg); justify-content: space-around }
+  & .reply::after { left: 12%; transform: scaleX(-1) }
+  & .reply i { width: 1.6em }
+
+  & .strip {
+    position: absolute;
+    z-index: 2;
+    top: calc(832 * var(--u));
+    left: -2%;
+    width: 104%;
+    height: calc(92 * var(--u));
+    transform: rotate(-2.6deg);
+    background: var(--lime);
+    display: flex;
+    overflow: hidden;
+    align-items: center;
+  }
+  & .strip i { width: calc(44 * var(--u)) }
+  @media (min-width: 1000px) {
+
+    & .strip .uth-ribbon { letter-spacing: .027em; padding-right: calc(9 * var(--u)) }
+    & .lookup { top: calc(7 * var(--u)) }
+    & .uth-profile { bottom: 10.5%; padding: 1.7% }
+    & .mark-search { width: 1.4em }
+    & .mark-mail { width: 1.3em }
+  }
+
+  /* Feature list and FAQ */
+  & .features, & .faq { display: grid; grid-template-rows: auto 1fr; align-items: start }
+  & .features { grid-template-columns: 53.52% 40.55%; justify-content: space-between; padding: calc(101 * var(--u)) 0 calc(122 * var(--u)) }
+  & .features > div:first-child { padding-top: calc(6 * var(--u)) }
+  & .features > div { margin-right: calc(4 * var(--u)); margin-left: calc(-4 * var(--u)) }
+  & .devices { grid-area: 1 / 1 / 3; width: 100%; aspect-ratio: 730/617; border-radius: 5.35% / 6.32% }
+  & .features h2 { margin: calc(24 * var(--u)) 0 calc(36 * var(--u)) }
+  & .uth-features-b { margin-top: calc(6 * var(--u)) }
+  & .uth-details { border-top: var(--rule) }
+  & .detail[data-state] { border-bottom: var(--rule); border-radius: 0 }
+  & .detail button { display: flex; align-items: center; text-align: left; width: 100%; gap: 20px; min-height: calc(90 * var(--u)) }
+  & .detail .round { width: calc(46 * var(--u)); background: #e1e9df }
+  & .detail i { width: 22px }
+  & .sign { margin-left: auto; display: grid; place-items: center; flex: none; width: 34px }
+
+  & .detail [aria-expanded=true] .round { background: var(--lime) }
+  & .uth-feature-label[aria-expanded=true] { min-height: calc(78 * var(--u)); padding-top: calc(18 * var(--u)) }
+  & .features .uth-desc { padding: 0 9% calc(15 * var(--u)) calc(46 * var(--u) + 20px) }
+
+  /* Community */
+  & .clubs { padding: calc(72 * var(--u)) 0 calc(116 * var(--u)); border-top: var(--rule) }
+  & .clubs h2, & .faq h2, & .closing h2 { position: relative }
+  & .clubs h2 { margin: calc(20 * var(--u)) 0 calc(55 * var(--u)) }
+  & .clubs h2 i { position: absolute; left: 42%; top: 6%; width: 6%; color: var(--uth-green) }
+  & .clubs h2 .mark-spark { left: 46%; top: -13%; width: 2.6%; aspect-ratio: .75; color: var(--ink) }
+  & .clubs .under { position: absolute; right: 0; top: calc(166 * var(--u)) }
+  & .cards { display: grid; grid-template-columns: repeat(3,1fr); gap: calc(22 * var(--u)) }
+  & .club {
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: calc(30 * var(--u));
+    aspect-ratio: 438/484;
+    padding: calc(27 * var(--u));
+    background: var(--ink);
+    text-align: left;
+    min-width: 0;
+  }
+  & .club > img:first-child, & .club::before { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; transition: transform .35s }
+  & .club::before { content: ""; background: linear-gradient(transparent 53%, #001811da); z-index: -1 }
+
+  & .club .uth-label { color: var(--lime); margin-bottom: calc(9 * var(--u)) }
+
+  & .club .rays { width: 21%; left: 69%; top: 9%; transform: rotate(56deg) }
+  & .mark-music, & .mark-focus { position: absolute; width: 12%; left: 17%; top: 7%; color: var(--lime); transform: rotate(-18deg) }
+  & .mark-focus { left: 78%; top: 8%; color: white; transform: rotate(12deg) }
+
+  /* Friend search */
+  & .find { background: var(--lime) }
+  & .find .frame { display: flex; align-items: center; min-height: calc(540 * var(--u)) }
+  & .lookup { width: 44%; padding-left: .3%; position: relative }
+  & .lookup .uth-label, & .note .uth-label { color: var(--ink) }
+  & .lookup h2 { margin: calc(21 * var(--u)) 0 calc(31 * var(--u)) -.5% }
+  & .lookup form { background: var(--uth-paper); height: calc(76 * var(--u)); border-radius: 60px; display: flex; align-items: center; gap: 16px; padding: 8px 9px 8px 28px; margin-top: calc(32 * var(--u)) }
+  & .lookup input { flex: 1; width: 0; background: none; font-size: 18px; border: none; padding: 0 }
+  & .lookup input::placeholder { color: var(--uth-body) }
+  & .lookup button { display: grid; place-items: center; background: var(--ink); color: white; height: 100%; aspect-ratio: 1; border-radius: 50% }
+  & .lookup button:hover { background: var(--uth-green) }
+  & #lookup-status { position: absolute; margin-top: 6px; font-size: 15px }
+  & .snapshot { position: absolute; width: 50.6%; left: 50.15%; top: calc(46 * var(--u)); aspect-ratio: 690/466 }
+  & .photo { width: 100%; height: 100%; transform: rotate(3.9deg); border: calc(12 * var(--u)) solid white; border-radius: calc(12 * var(--u)); background: white }
+  & .photo img:first-child { width: 100%; height: 100%; object-fit: cover; border-radius: 4px }
+  & .tape { position: absolute; width: 21%; left: 24%; top: -6%; transform: rotate(-14deg) }
+  & .uth-profile { position: absolute; left: 3.6%; bottom: 12%; display: flex; align-items: center; justify-content: space-between; width: 36%; background: white; padding: 2%; border-radius: .8em; transform: rotate(-6deg); font-size: calc(14 * var(--u)); line-height: 1.35 }
+  & .uth-profile img { width: 24%; border-radius: 50% }
+  & .uth-profile strong { font-size: 1.14em }
+  & .uth-profile i { width: 18%; mask-size: 57%; background: white; position: relative }
+  & .uth-profile::before { content: ""; position: absolute; right: 5.5%; width: 16%; aspect-ratio: 1; border-radius: 50%; background: var(--uth-green) }
+  & .sketch { position: absolute; left: -13%; bottom: 6%; width: 21% }
+  & .snapshot::before, & .snapshot::after { content: ""; position: absolute; width: 2.8%; aspect-ratio: .75; mask: url(/landing/spark.svg) center/contain no-repeat; background: white; left: -7%; top: 4% }
+  & .snapshot::after { background: var(--ink); left: 105%; top: 60% }
+  & .snapshot .mark-spark { width: 6%; left: -13%; top: 8%; aspect-ratio: .75 }
+  & .snapshot .mark-spark:nth-child(2) { left: 100%; top: 68%; color: white; width: 7% }
+
+  /* Questions and campus */
+  & .faq { grid-template-columns: 42.4% 57.6%; padding: calc(116 * var(--u)) 0 calc(128 * var(--u)) }
+  & .faq .uth-label { margin-top: calc(12 * var(--u)) }
+  & .faq h2 { margin: calc(20 * var(--u)) 0 calc(27 * var(--u)) }
+  & .uth-faq-b { margin-top: calc(24 * var(--u)) }
+  & .faq h2 img { position: absolute; top: 2%; width: 13%; left: 61%; transform: rotate(10deg) }
+  & .faq .uth-details { grid-area: 1 / 2 / 3 }
+  & .faq button.uth-question { min-height: calc(92 * var(--u)) }
+  & .faq .sign { width: calc(45 * var(--u)); aspect-ratio: 1; border-radius: 50%; border: 1px solid #93b4a0 }
+  & .faq .uth-question[aria-expanded=true] { color: var(--uth-green); padding-top: calc(27 * var(--u)); min-height: calc(80 * var(--u)) }
+  & .faq [aria-expanded=true] .sign { background: var(--ink); color: var(--lime); border: none }
+  & .faq .uth-desc { padding: 0 22% calc(31 * var(--u)) 0 }
+  & .help .uth-desc { padding-bottom: 12px }
+  & .campus { aspect-ratio: 1536/922; position: relative; overflow: hidden }
+  & .campus img { width: 100%; min-height: 101%; transform: translateY(-4px) }
+  & .campus::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 75%, var(--ink)) }
+
+  /* Footer */
+  & footer { background: var(--uth-footer) }
+  & .closing { position: relative; isolation: isolate; background: linear-gradient(var(--ink), transparent) }
+  & .closing::before { content: ""; position: absolute; inset: 0 0 0 58%; z-index: -1; background: repeating-linear-gradient(128deg, #004536 0 148px, transparent 148px 150px); clip-path: polygon(46% 0,100% 0,100% 100%,0 100%); mask-image: linear-gradient(transparent,black 35%) }
+  & .closing .frame { padding: calc(76 * var(--u)) 0 calc(77 * var(--u)) .4%; border-bottom: 1px solid #ffffff45 }
+  & .closing h2 { margin-bottom: calc(22 * var(--u)) }
+  & .uth-end-title { position: relative; top: calc(-5 * var(--u)); left: -.65% }
+  & .closing h2 img { position: absolute; top: -9%; left: 46.4%; width: 9%; transform: rotate(12deg) }
+  & .mailbox { position: absolute; left: 61%; width: 38.27%; top: calc(64 * var(--u)) }
+  & .mailbox .mark-spark { left: -11%; top: 13%; width: 6%; aspect-ratio: .75; color: white }
+  & .mailbox .mark-spark:nth-child(2) { color: var(--lime); left: -14%; top: 4%; width: 3% }
+  & .note {
+    aspect-ratio: 522/253;
+    background: url(/landing/feedback-bubble.svg) center/contain no-repeat;
+    transform: rotate(-3deg);
+    transform-origin: 50% 42%;
+    padding: 4.7% 5.7%;
+  }
+  & .note img { position: absolute; width: 41.38%; top: -4%; left: 65%; transform: rotate(13deg) }
+  & .note .uth-note-title { margin: 4.6% 0 5% }
+  & .note .under { font-size: calc(19 * var(--u)) }
+  & .columns { display: grid; grid-template-columns: 29.8% 19.8% 22.2% 28.2%; padding: calc(58 * var(--u)) 0 calc(48 * var(--u)) .35% }
+  & .columns > div { position: relative; display: flex; flex-direction: column; align-items: start; gap: calc(12 * var(--u)) }
+  & .columns .brand-link { margin-top: -6px }
+  & .columns .uth-footer-label { margin-bottom: 7px }
+  & .footer-plane { margin-top: 4px; width: 58% }
+  & .contacts :is(a, p, div) { display: flex; gap: 14px; align-items: center }
+  & .contacts p { align-items: start }
+  & .contacts div { gap: calc(40 * var(--u)) }
+  & .contacts i { color: var(--lime); width: 1em }
+  & .contacts p i { margin-top: 4px }
+
+  & .uth-legal { display: flex; align-items: center; padding-left: .35%; border-top: 1px solid #ffffff45; min-height: calc(88 * var(--u)) }
+  & .uth-legal div { display: flex; gap: 28px; margin-left: auto; margin-right: 10% }
+  & .uth-legal .round { border: 1px solid #ffffff94 }
+  & .uth-legal .round i { width: 26px }
+
+  @media (min-width: 1537px) {
+    & .hero { background-size: cover; min-height: 925px; margin-bottom: 35px }
+    & .hero::before { content: ""; position: absolute; inset: 879px 0 0; background: var(--uth-paper) }
+    & .students { height: 624px }
+  }
+  @media (min-width: 1000px) and (max-width: 1535px) {
+    & .uth-lead { font-size: calc(22 * var(--u)); line-height: calc(34 * var(--u)) }
+    & .uth-cta, & .uth-nav, & .under, & .uth-footer-copy, & .uth-find-copy { font-size: calc(19 * var(--u)); gap: calc(12 * var(--u)) }
+    & .uth-legal { font-size: max(13px, calc(16.5 * var(--u))) }
+    & .uth-footer-label { font-size: calc(21.5 * var(--u)) }
+    & .uth-question { font-size: calc(22.5 * var(--u)) }
+    & .uth-feature-label { font-size: calc(25 * var(--u)) }
+    & .uth-desc { font-size: max(14px,calc(18.5 * var(--u))); line-height: 1.5 }
+    & .uth-label { font-size: calc(15 * var(--u)) }
+    & .uth-label img { width: calc(36 * var(--u)); height: calc(30 * var(--u)) }
+    & .uth-find-copy { line-height: 1.5 }
+    & .detail button { gap: 12px }
+    & .features .uth-desc { padding-left: calc(46 * var(--u) + 12px) }
+    & .contacts div { gap: 14px }
+    & .lookup input { font-size: 15px }
+  }
+  @media (max-width: 999px) {
+    & .wide, & .sketch, & .clubs h2 .mark-spark,
+    & .mark-music, & .mark-focus { display: none }
+    & .narrow { display: inline }
+    & .frame { width: min(89.77%,386px) }
+    & .uth-label { gap: 8px }
+    & .uth-label img { width: 25px; height: 21px }
+    & .brand-link { gap: 5px; margin-left: -2px }
+    & .columns .brand-link { gap: 9px; margin-left: 0 }
+    & .brand-link img { width: calc(50 * var(--u)) }
+    & .under { font-size: 17px }
+    & .actions { width: 100%; grid-template-columns: 1fr 1fr; gap: 10px }
+    & .uth-cta { gap: 9px; height: 51px }
+    & .uth-cta-web { grid-column: span 2; height: 52px }
+    & .hero { background: none; min-height: 0; padding-bottom: calc(28 * var(--u)) }
+    & .hero::before { content: ""; position: absolute; inset: 0 0 calc(35 * var(--u)); background: #004934 url(/landing/hero-bg-mobile.svg) center bottom / 430px auto no-repeat }
+    --nav-height: 74px;
+    & .login-link { order: 0; margin-left: auto; width: 29%; height: 40px; font-size: 14px }
+
+    & .menu-toggle { display: flex; width: 42px; margin: 0 -7px 0 14px; height: 44px }
+    & .menu-toggle i { width: 27px }
+    & nav { display: none; position: absolute; inset: 100% 0 auto; margin: 0; background: var(--ink); padding: 12px 22px; border-radius: 16px; gap: 4px; flex-direction: column; align-items: start }
+    & nav[data-open=true] { display: flex }
+    & .intro { padding-top: 34px; width: 100% }
+    & h1 { margin: calc(14 * var(--u)) 0 0 -.6% }
+    & .uth-hero-b { margin-top: calc(8 * var(--u)) }
+    & .uth-lead { margin: 20px 0 19px }
+    & .intro .actions { margin-left: 0 }
+    & .students { position: relative; width: 114%; height: calc(307 * var(--u)); margin: calc(66 * var(--u)) 0 0 -6.5%; top: 0; left: 0; font-size: calc(13 * var(--u)) }
+    & .plane { width: 36%; top: -13%; left: 54% }
+    & .smile { width: 12.5%; left: 49%; top: 0 }
+    & .rays { left: 81%; top: 1%; width: 10% }
+    & .ask { white-space: nowrap; gap: .4em; padding-right: .3em; font-size: .94em; top: -13%; left: 8.5%; width: 34%; height: 11.5% }
+    & .reply { left: 62%; top: 58%; height: 12%; font-size: .96em }
+
+    & .strip { top: auto; bottom: calc(14 * var(--u)); height: calc(46 * var(--u)); transform: rotate(-3.7deg) }
+    & .strip i { width: calc(19 * var(--u)) }
+    & .features, & .clubs, & .faq { display: flex; flex-direction: column; align-items: stretch }
+    & .features { padding: 34px 0 1px }
+    & .features > div { margin: 0 }
+    & .features > div:first-child { padding-top: 0 }
+    & .features h2 { margin: 8px 0 31px }
+    & .uth-features-b { margin-top: 7px }
+    & .devices { margin-bottom: 24px }
+    & .features .uth-details { border-top: none }
+    & .detail button { min-height: 75px; gap: 15px }
+    & .detail .round { width: 38px }
+    & .detail i { width: 19px }
+    & .sign { width: 26px }
+    & .uth-feature-label[aria-expanded=true] { min-height: 60px; padding-top: 12px }
+    & .features .uth-desc { padding: 0 0 15px 53px; max-width: 374px; text-wrap: balance }
+    & .clubs { padding: 68px 0 67px; border: 0 }
+    & .clubs h2 { margin: 10px 0 41px }
+    & .clubs h2 i { left: 88%; top: 10%; width: 11.5% }
+    & .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px }
+    & .club { padding: calc(14 * var(--u)); border-radius: 18px; aspect-ratio: 186/241 }
+    & .club:first-child { grid-column: span 2; aspect-ratio: 386/306; padding: calc(19 * var(--u)); border-radius: 23px }
+    & .club .uth-label { margin-bottom: 7px; font-size: 11px }
+    & .club:first-child .uth-label { font-size: 12px }
+
+    & .club .rays { width: 17%; left: 75%; transform: rotate(52deg) }
+    & .club:first-child img:first-child { object-position: center 25% }
+    & .club:first-child::before { background: linear-gradient(#00181133, #00181144 45%, #001811da) }
+    & .clubs .under { position: static; order: 1; align-self: start; margin-top: 31px }
+    & .find .frame { display: block; padding: 50px 0 45px }
+    & .lookup { width: 100%; padding: 0 }
+    & .lookup h2 { margin: 15px 0 24px -.6% }
+    & .lookup form { height: 58px; margin-top: 27px; padding: 7px 8px 7px 19px; gap: 13px }
+    & .lookup input { font-size: 16px }
+    & .mark-mail { width: 21px }
+    & .mark-search { width: 22px }
+    & #lookup-status { font-size: 13px }
+    & .snapshot { position: relative; top: 0; left: 0; width: 93.8%; margin: 48px 0 0 3.9%; aspect-ratio: 362/246 }
+    & .photo { transform: rotate(4.75deg); border-width: 6px; border-radius: 6px }
+    & .snapshot::before { display: none }
+    & .snapshot::after { left: 101%; top: 66%; width: 4% }
+    & .snapshot .mark-spark { left: -5%; top: 9% }
+    & .snapshot .mark-spark:nth-child(2) { top: 72%; left: 96% }
+    & .uth-profile { left: -3%; bottom: 4%; width: 42%; font-size: calc(10 * var(--u)); transform: rotate(-7deg) }
+    & .faq { padding: 60px 0 63px }
+    & .faq h2 { margin: 9px 0 47px }
+    & .faq .uth-label { margin: 0 }
+    & .uth-faq-b { margin-top: 12px }
+    & .faq h2 img { left: 70%; top: 23%; width: 17%; transform: rotate(4deg) }
+    & .faq button.uth-question { min-height: 74px; gap: 7px }
+    & .faq .sign { width: 35px }
+    & .faq .uth-question[aria-expanded=true] { min-height: 63px; padding-top: 11px }
+    & .faq .uth-desc { padding: 0 11.5% 22px 0 }
+    & .help { margin-top: 40px }
+    & .campus { aspect-ratio: 430/279 }
+    & .campus img { transform: translateY(-3px); min-height: calc(100% + 3px); object-fit: cover }
+    & .closing::before { inset: 20% 0 0 10%; clip-path: polygon(85% 0,100% 0,100% 100%,0 100%) }
+    & .closing .frame { padding: 36px 0 0 }
+    & .closing h2 { margin-bottom: 35px }
+    & .uth-end-title { top: 2px; left: -.3% }
+    & .closing h2 img { left: 83%; width: 16%; top: 3% }
+    & .mailbox { position: relative; left: -1%; top: 0; width: 94%; margin: 66px auto 43px }
+    & .mailbox .mark-spark { left: 0; top: -20% }
+    & .mailbox .mark-spark:nth-child(2) { left: 6%; top: -23% }
+    & .note .uth-note-title { margin: 4% 0 4.5% }
+    & .note .uth-label { font-size: calc(10.4 * var(--u)) }
+    & .note .under { font-size: calc(13.5 * var(--u)); padding-bottom: 3px }
+    & .columns { grid-template-columns: 51.5% 48.5%; row-gap: 36px; padding: 42px 0 40px }
+    & .columns > div { gap: 13px }
+    & .columns > div:first-child, & .contacts { grid-column: span 2 }
+    & .columns .brand-link { margin-top: 0 }
+    & .columns .uth-brand { --uth-fs: 36 }
+    & .columns .brand-link img { width: 63px }
+    & .columns .uth-footer-label { margin-bottom: 4px }
+    & .footer-plane { position: absolute; width: 36%; right: 3%; top: 10% }
+    & .contacts div { gap: 32px }
+    & .uth-legal { display: grid; grid-template-columns: 1fr auto; padding: 27px 0 24px; gap: 9px }
+    & .uth-legal div { margin: 0; grid-column: span 2; grid-row: 1; gap: 11px }
+    & .uth-legal .round { width: 48px }
+  }
+  @media (min-width: 431px) and (max-width: 999px) {
+    & .hero::before { background-size: cover; background-position: 60% bottom }
+    & .strip { transform: rotate(-2deg) }
+    & .students { height: 316px }
+  }
+  @media (max-width: 429px) {
+    & .hero::before { background-size: 100% auto }
+    & .uth-lead br, & .lookup br { display: none }
+    & .uth-cta { font-size: calc(15.5 * var(--u)); gap: 6px }
+    & .uth-cta-web { font-size: 16.7px }
+    & .menu-toggle { margin-left: 6px }
+    & .login-link { font-size: 13px }
+    & .contacts div { gap: 15px }
+    & .uth-legal div { gap: 6px; font-size: 13px }
+    & .uth-feature-label { font-size: 18px }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & *, & *::after { transition: none !important }
+  }
+}
