@@ -9,21 +9,12 @@
 # Nhóm 1: FE Web & Backend Core
 /web/ @VietVyIT
 /backend/ @UTH-CHAT/team-1-web-backend
+/infra/ @VietVyIT @UTH-CHAT/team-1-web-backend
 
-# Nhóm 2 & Nhóm 3: Cấu hình gốc mobile cần cả 2 team duyệt
-/mobile/ @UTH-CHAT/team-2-mobile-core @UTH-CHAT/team-3-mobile-feat-infra
+# Nhóm 2: Mobile Android (Leader Team 2 duyệt)
+/mobile/ @manltd0186-ux
+/mobile/android/ @manltd0186-ux
 
-# Nhóm 2: Mobile Core & Realtime
-/mobile/src/app/ @UTH-CHAT/team-2-mobile-core
-/mobile/src/modules/auth/ @UTH-CHAT/team-2-mobile-core
-/mobile/src/modules/chat/ @UTH-CHAT/team-2-mobile-core
-/mobile/src/modules/call/ @UTH-CHAT/team-2-mobile-core
-/mobile/src/services/sync/ @UTH-CHAT/team-2-mobile-core
-
-# Nhóm 3: Mobile Tính năng, Hạ tầng & QA
-/mobile/src/modules/files/ @UTH-CHAT/team-3-mobile-feat-infra
-/mobile/src/modules/workspace/ @UTH-CHAT/team-3-mobile-feat-infra
-/mobile/src/modules/calendar/ @UTH-CHAT/team-3-mobile-feat-infra
-/mobile/src/services/notifications/ @UTH-CHAT/team-3-mobile-feat-infra
-/mobile/e2e/ @UTH-CHAT/team-3-mobile-feat-infra
-/infra/ @UTH-CHAT/team-3-mobile-feat-infra
+# Nhóm 3: Mobile iOS (tạm để team, thay bằng @username Leader Team 3 khi có)
+/mobile/ios/ @UTH-CHAT/team-3-mobile-ios
+/ios/ @UTH-CHAT/team-3-mobile-ios
