@@ -98,15 +98,15 @@ function ContactEmptyIllustration() {
   );
 }
 
-export function ContactsPanel() {
+export function ContactsPanel({ initialEmail }: { initialEmail?: string }) {
   const [contacts, setContacts] = useState<ContactPerson[]>(initialContacts);
   const [activeTab, setActiveTab] = useState<ContactTab>('friends');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
 
   // Single top email search bar
-  const [emailInput, setEmailInput] = useState('');
+  const [emailInput, setEmailInput] = useState(initialEmail ?? '');
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [submittedQuery, setSubmittedQuery] = useState<string | null>(null);
+  const [submittedQuery, setSubmittedQuery] = useState<string | null>(initialEmail ?? null);
 
   // Menu & modal states
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);

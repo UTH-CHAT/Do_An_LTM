@@ -5,13 +5,10 @@ import { LoginPortalPage } from '@/pages/LoginPortalPage';
 import { NotFound } from '@/pages/NotFound';
 
 export const router = createBrowserRouter([
+  { path: '/', element: <Home /> },
   {
-    path: '/',
     element: <MainLayout />,
-    children: [
-      { index: true, element: <Home /> },
-      { path: '*', element: <NotFound /> },
-    ],
+    children: [{ path: '*', element: <NotFound /> }],
   },
   { path: '/login', element: <LoginPortalPage /> },
   { path: '/chat', element: <LoginPortalPage /> },

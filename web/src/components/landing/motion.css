@@ -1,0 +1,227 @@
+.uth-landing {
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --line-color: var(--lime);
+
+  & :is(section, .campus, .closing) { scroll-margin-top: var(--nav-height) }
+  & .landing-bar {
+    position: fixed;
+    inset: 0 0 auto;
+    width: 100%;
+    z-index: 40;
+    transition: background-color .3s, backdrop-filter .3s, box-shadow .3s;
+  }
+  & .landing-bar.scrolled {
+    background: rgb(0 63 44 / 95%);
+    backdrop-filter: blur(16px);
+    box-shadow: 0 4px 20px #00291926;
+  }
+  & .scroll-track {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 41;
+    width: 100%;
+    height: 4px;
+    background: rgb(208 255 71 / 12%);
+    pointer-events: none;
+  }
+  & .scroll-track span {
+    display: block;
+    height: 100%;
+    background: var(--lime);
+    transform-origin: left center;
+    transform: scaleX(var(--progress, 0));
+    transition: transform .45s var(--ease);
+  }
+  & .notice { z-index: 42 }
+
+  /* The desktop marker slides between links. The hover line is independent. */
+  @media (min-width: 1000px) {
+    & nav { position: relative }
+  }
+  & nav a:is(:hover, :focus-visible, [aria-current]) { color: var(--lime) }
+  & :is(.under, .feature-name, .uth-club-title, .columns a, .columns button, .uth-legal button) {
+    position: relative;
+  }
+  & .clubs .under { position: absolute }
+  & .under, & .feature-name { --line-color: var(--uth-green) }
+  & .note .under { --line-color: var(--ink) }
+  & .note .under:hover { color: var(--ink) }
+  & :where(nav a, .under, .feature-name, .uth-club-title, .columns a:not(.brand-link), .columns button, .uth-legal button)::after,
+  & nav::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: -3px;
+    width: 100%;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--line-color);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform .3s var(--ease);
+    pointer-events: none;
+  }
+  & nav a::after, & nav::before { bottom: 0; height: 3px }
+  & nav::before {
+    transform: translateX(var(--line-x, 0px));
+    width: var(--line-width, 0px);
+    transition: transform .3s var(--ease), width .3s var(--ease);
+  }
+  & .under::after { bottom: 0 }
+  & :is(nav a, .under, .columns a:not(.brand-link), .columns button, .uth-legal button):is(:hover, :focus-visible)::after,
+  & .club:is(:hover, :focus-visible) .uth-club-title::after,
+  & .detail button:is(:hover, :focus-visible) .feature-name::after { transform: scaleX(1) }
+
+  /* CTA fills stay behind text and inside the original pill. */
+  & :is(.uth-cta, .login-link) {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    transition: transform .32s var(--ease), background-color .32s, color .32s, border-color .32s, box-shadow .32s;
+  }
+  & :is(.uth-cta, .login-link)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--lime);
+    transform: translateX(-101%);
+    transition: transform .33s var(--ease);
+  }
+  & :is(.uth-cta, .login-link):is(:hover, :focus-visible) { color: var(--ink); border-color: var(--lime) }
+  & :is(.uth-cta, .login-link):is(:hover, :focus-visible)::before { transform: translateX(0) }
+  & .uth-cta img { transition: filter .32s }
+  & .uth-cta:is(:hover, :focus-visible) img { filter: brightness(0) saturate(100%) invert(14%) sepia(32%) saturate(1195%) hue-rotate(115deg) }
+  & .uth-cta-web::before { background: linear-gradient(105deg, transparent 30%, #ffffff80, transparent 70%); transition-duration: .55s }
+  & .uth-cta-web:is(:hover, :focus-visible)::before { transform: translateX(101%) }
+  & .uth-cta-web:is(:hover, :focus-visible) {
+    transform: translateY(-3px) scale(1.025);
+    box-shadow: 0 10px 22px #001e1740;
+    background: #deff81;
+  }
+  & .actions .uth-cta-web:active { transform: scale(.97); transition-duration: .1s }
+
+  /* Two identical runs. The final gap is part of each run's width. */
+  & .ticker, & .ticker > div { display: flex; align-items: center; flex: none }
+  & .ticker {
+    min-width: 100%;
+    justify-content: space-around;
+    animation: uth-marquee 35s linear infinite;
+  }
+  & .ticker > div { gap: calc(33 * var(--u)); padding-inline: calc(16.5 * var(--u)) }
+  & .ticker i { animation: uth-turn 15s linear infinite }
+  & .strip:is(:hover, :focus-within) :is(.ticker, i) { animation-play-state: paused }
+
+  /* Radix measures the padded paragraph and keeps the panel mounted while closing. */
+  & .detail button { transition: min-height .35s var(--ease), padding-top .35s var(--ease), color .3s }
+  & .detail-panel { overflow: hidden }
+  & .detail-panel[data-state=open] { animation: uth-open .35s var(--ease) }
+  & .detail-panel[data-state=closed] { animation: uth-close .35s var(--ease) }
+  & .detail .round, & .sign { transition: scale .3s var(--ease), background-color .3s, color .3s }
+  & .detail button:is(:hover, :focus-visible) { color: var(--uth-green) }
+  & .detail button:is(:hover, :focus-visible) .round { background: var(--lime); scale: 1.1; color: var(--ink) }
+  & .sign i { grid-area: 1 / 1; transition: rotate .35s var(--ease), opacity .3s }
+  & [aria-expanded=true] .mark-plus, & [aria-expanded=false] .mark-minus { rotate: 90deg; opacity: 0 }
+
+  & .club { transition: transform .5s var(--ease), box-shadow .5s var(--ease) }
+  & .club > img:first-child { transition: transform .5s var(--ease) }
+  & .club::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(transparent 48%, #00181161);
+    opacity: 0;
+    transition: opacity .5s;
+    z-index: -1;
+  }
+  & .club :is(.rays, .mark-music, .mark-focus) { transition: rotate .5s var(--ease) }
+  & .club:is(:hover, :focus-visible) { transform: translateY(-6px); box-shadow: 0 14px 26px #032f2529 }
+  & .club:is(:hover, :focus-visible) img:first-child { transform: scale(1.08) }
+  & .club:is(:hover, :focus-visible)::after { opacity: 1 }
+  & .club:is(:hover, :focus-visible) :is(.rays, .mark-music, .mark-focus) { rotate: 12deg }
+
+  & .lookup form { transition: box-shadow .3s }
+  & .lookup form:focus-within { box-shadow: 0 0 0 2px var(--ink), 0 8px 20px #032f252b }
+  & .lookup input:focus-visible { outline: none }
+  & .mark-search { transition: scale .3s var(--ease) }
+  & .lookup button:is(:hover, :focus-visible) i { scale: 1.15 }
+  & .note img { transition: rotate .4s var(--ease), scale .4s var(--ease) }
+  & .note:is(:hover, :focus-within) img { rotate: -8deg; scale: 1.08 }
+  & .uth-legal .round { transition: transform .3s var(--ease), color .3s, background-color .3s }
+  & .uth-legal .round:is(:hover, :focus-visible) { background: var(--lime); color: var(--ink); transform: translateY(-4px) }
+
+  @media (max-width: 999px) {
+    & .scroll-track { height: 3px }
+    & nav::before { display: none }
+    & nav [aria-current]::after { transform: scaleX(1) }
+    & .clubs .under { position: relative; inset: auto }
+    & .ticker > div { gap: 12px; padding-inline: 6px }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    & header { animation: uth-drop .55s var(--ease) backwards }
+    & .intro .uth-label { animation: uth-lift .6s var(--ease) .08s backwards }
+    & .intro .uth-line { animation: uth-headline .8s var(--ease) .16s backwards }
+    & .intro .uth-hero-b { animation-delay: .24s }
+    & .uth-lead { animation: uth-lift .65s var(--ease) .32s backwards }
+    & .intro .actions { animation: uth-lift .65s var(--ease) .4s backwards }
+    & .people { animation: uth-lift .8s var(--ease) .48s backwards; transition: translate .22s ease-out }
+    & .ask, & .reply { animation: uth-appear .5s var(--ease) .56s backwards, uth-float 4.3s ease-in-out 1.06s infinite }
+    & .reply { animation-delay: .63s, 1.13s; animation-duration: .5s, 5.2s }
+    & .smile { animation: uth-appear .6s var(--ease) .71s backwards, uth-rock 5.8s ease-in-out infinite }
+    & .plane { animation: uth-appear .6s var(--ease) .71s backwards, uth-flight 7.4s ease-in-out infinite }
+    & .students .rays { animation: uth-appear .6s var(--ease) .79s backwards }
+    & .mark-spark { animation: uth-glint 3.2s ease-in-out infinite }
+    & .mark-spark:nth-of-type(even) { animation-duration: 4.6s }
+    & .features .devices.entered { --from: -32px; animation: uth-side .75s var(--ease) backwards }
+    & .features > div:first-child.entered, & .features .uth-details.entered .detail {
+      --from: 30px;
+      animation: uth-side .65s var(--ease) backwards;
+    }
+    & .features .uth-details.entered .detail:nth-child(1) { animation-delay: .12s }
+    & .features .uth-details.entered .detail:nth-child(2) { animation-delay: .21s }
+    & .features .uth-details.entered .detail:nth-child(3) { animation-delay: .3s }
+    & .snapshot.entered .photo { animation: uth-photo .75s var(--ease) backwards }
+    & .snapshot.entered .uth-profile { animation: uth-rise .6s var(--ease) .45s backwards }
+    & .snapshot .tape { animation: uth-rock 6.7s ease-in-out infinite; transform-origin: center }
+    & .note img { animation: uth-float 4.9s ease-in-out infinite }
+    & .footer-plane { animation: uth-flight 8.6s ease-in-out infinite }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & *, & *::before, & *::after { animation: none !important; transition: none !important }
+    & .ticker { min-width: 100%; justify-content: space-evenly }
+    & .ticker > div { gap: 4px; padding-inline: 2px }
+    & .ticker[aria-hidden] { display: none }
+    & .strip { overflow-x: auto; scrollbar-width: none; padding-inline: 3% }
+  }
+}
+
+@keyframes uth-drop { from { translate: 0 -100%; opacity: 0 } }
+@keyframes uth-lift { from { transform: translateY(18px); opacity: 0 } }
+@keyframes uth-rise { from { translate: 0 18px; opacity: 0 } }
+@keyframes uth-appear { from { opacity: 0; scale: .92 } }
+@keyframes uth-headline {
+  from { clip-path: inset(0 -12% 100%); translate: 0 78%; opacity: 0 }
+  to { clip-path: inset(-35% -12% -25%); translate: 0 0; opacity: 1 }
+}
+@keyframes uth-float { 50% { translate: 0 -7px } }
+@keyframes uth-rock { 25% { rotate: 5deg } 75% { rotate: -5deg } }
+@keyframes uth-flight {
+  30% { translate: 5px -5px; rotate: 1deg }
+  65% { translate: 10px -2px; rotate: 2deg }
+}
+@keyframes uth-glint { 50% { opacity: .58; scale: .87 } }
+@keyframes uth-marquee { to { transform: translateX(-100%) } }
+@keyframes uth-turn { to { rotate: 360deg } }
+@keyframes uth-side { from { translate: var(--from) 0; opacity: 0 } }
+@keyframes uth-photo { from { translate: 0 22px; rotate: -6deg; opacity: 0 } }
+@keyframes uth-open {
+  from { height: 0; opacity: 0 }
+  to { height: var(--radix-accordion-content-height); opacity: 1 }
+}
+@keyframes uth-close {
+  from { height: var(--radix-accordion-content-height); opacity: 1 }
+  to { height: 0; opacity: 0 }
+}

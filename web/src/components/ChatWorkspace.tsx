@@ -132,10 +132,11 @@ function getInitials(name: string): string {
 }
 
 interface AppProps {
+  initialFriendEmail?: string;
   onLogout: () => void;
 }
 
-export function App({ onLogout }: AppProps) {
+export function App({ onLogout, initialFriendEmail }: AppProps) {
   const [workspace, setWorkspace] = useState(loadWorkspace);
   const latestWorkspace = useRef(workspace);
   const { conversations, messagesByConv, membersByConv, filesByConv, selectedId } = workspace;
@@ -148,7 +149,7 @@ export function App({ onLogout }: AppProps) {
       return false;
     }
   });
-  const [activeTab, setActiveTab] = useState<NavTab>('chat');
+  const [activeTab, setActiveTab] = useState<NavTab>(initialFriendEmail ? 'contacts' : 'chat');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
   const [draftsByConv, setDraftsByConv] = useState<Record<string, string>>(loadDrafts);
@@ -1300,7 +1301,7 @@ export function App({ onLogout }: AppProps) {
           )}
         </>
       ) : activeTab === 'contacts' ? (
-        <ContactsPanel />
+        <ContactsPanel initialEmail={initialFriendEmail} />
       ) : activeTab === 'calls' ? (
         <MeetingsPanel
           meetings={meetings}
