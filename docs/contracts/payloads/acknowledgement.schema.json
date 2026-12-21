@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uth-chat.local/contracts/payloads/acknowledgement.schema.json",
+  "title": "UTH CHAT - Payload ACK (DRAFT)",
+  "$defs": {
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "storedAt"
+      ],
+      "properties": {
+        "storedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z(?![\\s\\S])"
+        }
+      }
+    },
+    "persisted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "persistedAt"
+      ],
+      "properties": {
+        "persistedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z(?![\\s\\S])"
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/server"
+    },
+    {
+      "$ref": "#/$defs/persisted"
+    }
+  ]
+}

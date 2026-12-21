@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uth-chat.local/contracts/payloads/error.schema.json",
+  "title": "UTH CHAT - Payload ERROR (DRAFT)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "message",
+    "retryable"
+  ],
+  "properties": {
+    "code": {
+      "enum": [
+        "INVALID_ENVELOPE",
+        "UNSUPPORTED_VERSION",
+        "UNSUPPORTED_TYPE",
+        "MESSAGE_TOO_LARGE",
+        "ACCESS_DENIED",
+        "MESSAGE_ID_CONFLICT",
+        "RATE_LIMITED",
+        "MAINTENANCE",
+        "TEMPORARY_FAILURE"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "retryAfterSeconds": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "RATE_LIMITED"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "retryAfterSeconds"
+        ],
+        "properties": {
+          "retryable": {
+            "const": true
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "retryAfterSeconds"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "enum": [
+              "TEMPORARY_FAILURE",
+              "MAINTENANCE"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "retryable": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "enum": [
+              "INVALID_ENVELOPE",
+              "UNSUPPORTED_VERSION",
+              "UNSUPPORTED_TYPE",
+              "MESSAGE_TOO_LARGE",
+              "ACCESS_DENIED",
+              "MESSAGE_ID_CONFLICT"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "retryable": {
+            "const": false
+          }
+        }
+      }
+    }
+  ]
+}
