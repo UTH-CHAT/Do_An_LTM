@@ -1,6 +1,6 @@
 # Realtime Protocol — UTH CHAT
 
-**DRAFT / PROPOSED · Tuần 2 · NOT IMPLEMENTED · NOT TESTED**
+**Contract v0.4 · protocolVersion 1.0 · Tuần 2 và profile sau tuần 2 · NOT IMPLEMENTED · NOT TESTED**
 
 Nguồn yêu cầu là SRS §2, §3.2, §3.6, §6–§8 và kế hoạch tuần 2. Hồ sơ này dùng chung cho Backend, Web, Android và iOS. Tuần 2 chốt kết nối, thông điệp văn bản mẫu và xác nhận lưu trên server. `ACK_PERSISTED` được mô tả cho kênh P2P ở mốc sau. Các tên endpoint, destination, payload và tham số vận hành là đề xuất chờ duyệt.
 
@@ -39,19 +39,19 @@ heart-beat:10000,10000
 <NUL>
 ```
 
-CONNECT sai hoặc hết hạn trước xác thực trả STOMP ERROR rồi đóng socket nếu transport còn khả dụng. Từ chối truy cập destination hoặc vi phạm transport nghiêm trọng cũng có thể đóng bằng STOMP ERROR. Frame lỗi chỉ chứa mã hoặc thông báo chung. Khi auth hết hạn, client chỉ refresh qua REST rồi mở kết nối mới. Sai quyền cố định cần dừng retry. Lỗi nghiệp vụ của một SEND hợp lệ về transport trả JSON `ERROR` trên queue riêng và có thể giữ kết nối.
+CONNECT sai hoặc hết hạn trước xác thực trả STOMP ERROR rồi đóng socket nếu transport còn khả dụng. Từ chối truy cập destination hoặc vi phạm transport nghiêm trọng cũng có thể đóng bằng STOMP ERROR. Khi còn transport, STOMP ERROR dùng header x-uth-error-code với mã ổn định ACCESS_TOKEN_EXPIRED, SESSION_REVOKED, SESSION_UNAVAILABLE, ACCESS_DENIED, MAINTENANCE hoặc TEMPORARY_FAILURE. Không đưa credential vào frame. Socket có thể mất mà không nhận ERROR. Khi auth hết hạn, client chỉ refresh qua REST rồi mở kết nối mới. Sai quyền cố định cần dừng retry. Lỗi nghiệp vụ của một SEND hợp lệ về transport trả JSON `ERROR` trên queue riêng và có thể giữ kết nối.
 
 ## Vòng đời phiên và timestamp
 
-- Backend liên kết mỗi socket với sid, userId và hạn của Access JWT. Khi hết hạn, chặn SEND/fanout và đóng socket; client refresh qua REST, CONNECT lại với Access JWT mới và đợi PONG trước khi tiếp tục.
+- Backend liên kết mỗi socket với sid, userId và hạn của Access JWT. Phiên maintenance không được CONNECT. Khi hết hạn, chặn SEND/fanout và đóng socket; client refresh qua REST, CONNECT lại với Access JWT mới và đợi PONG trước khi tiếp tục.
 - Logout thu hồi sid đang dùng. Đặt lại mật khẩu, đổi mật khẩu theo chính sách dự thảo hoặc khóa tài khoản thu hồi mọi phiên cũ, dừng giao dịch/fanout và chủ động đóng socket tương ứng sau commit. Kiểm tra trạng thái phiên khi nhận và trước khi phát; phát tín hiệu thu hồi liên instance nếu môi trường chạy nhiều instance.
 - Khi bị thu hồi do logout/reset/khóa, client dừng vòng reconnect với phiên cũ, xóa credential và cache theo tài khoản, rồi trở lại màn đăng nhập. Không dùng refresh, OTP hay Reset Token trong STOMP CONNECT.
 - Timestamp trên wire dùng ISO 8601 UTC, hậu tố Z. Mốc sentAt/storedAt/persistedAt giữ ngữ nghĩa hiện tại.
 
 ## Heartbeat và reconnect
 
-- Hai phía đàm phán STOMP heartbeat theo giá trị lớn hơn giữa mức gửi và mức nhận tương ứng, nếu cả hai khác 0. Gửi LF khi không có frame khác đến hạn. Với 10 giây hai chiều, đề xuất phát hiện mất kết nối sau 20 giây không nhận dữ liệu. Heartbeat STOMP độc lập với JSON `PING`/`PONG`. Dùng PING để kiểm tra queue đã sẵn sàng, tối đa một probe mỗi giây và tối đa 10 giây mỗi kết nối. Nếu chưa có PONG, đóng socket và áp dụng reconnect. Backend xử lý SUBSCRIBE trước PING trong cùng session; bật giữ thứ tự inbound theo phiên bản Spring đang dùng.
-- Reconnect dùng backoff có jitter. Mốc SRS là 1–30 giây, tối đa 5 lần mỗi đợt. Lấy JWT còn hiệu lực, CONNECT lại và SUBSCRIBE lại và đợi PONG trước khi gửi tin. Nếu hết access JWT, refresh một lần theo cơ chế tuần tự của REST. Khi refresh hết hiệu lực, quay lại đăng nhập.
+- Hai phía đàm phán STOMP heartbeat theo giá trị lớn hơn giữa mức gửi và mức nhận tương ứng, nếu cả hai khác 0. Gửi LF khi không có frame khác đến hạn. Với 10 giây hai chiều, ngưỡng phát hiện silent drop đề xuất là 20 giây. Ngưỡng này được đo riêng, không dùng để chứng minh đạt mục tiêu readiness 10 giây. Heartbeat STOMP độc lập với JSON `PING`/`PONG`. Dùng PING để kiểm tra queue đã sẵn sàng, tối đa một probe mỗi giây và tối đa 10 giây mỗi kết nối. Nếu chưa có PONG, đóng socket và áp dụng reconnect. Backend xử lý SUBSCRIBE trước PING trong cùng session; bật giữ thứ tự inbound theo phiên bản Spring đang dùng.
+- Reconnect dùng backoff có jitter. Mốc SRS là 1–30 giây, tối đa 5 lần mỗi đợt. Lấy JWT còn hiệu lực, CONNECT lại và SUBSCRIBE lại và đợi PONG trước khi gửi tin. Nếu hết access JWT, dùng coordinator single-flight của REST. Khi refresh bị xác nhận không còn hợp lệ và không có credential mới, yêu cầu đăng nhập lại. Timeout, mất mạng, 429, 503 hoặc 5xx giữ phiên.
 - Tin chưa có `ACK_SERVER` giữ `LOCAL_PENDING`. Khi được phép thử lại, sinh `requestId` mới theo lần gửi và giữ nguyên `messageId`, hội thoại, nội dung. Sau khi hết 5 lần, giữ Pending để người dùng tiếp tục. Không tự retry lỗi quyền, lỗi dữ liệu hoặc xung đột ID. Timeout chờ ACK đề xuất 10 giây, chờ PM duyệt.
 - Tuần 2 chỉ gửi lại tin outbound chưa được xác nhận. Khôi phục lịch sử hoặc bù sự kiện inbox bị bỏ lỡ cần API đọc theo cursor, nằm trong backlog. Socket mới phải dùng phiên hiện hành và không kế thừa quyền từ socket cũ.
 
@@ -61,7 +61,7 @@ Dùng [schema Envelope](asyncapi-envelope.schema.json). `protocolVersion` là ch
 
 | Event ứng dụng | Chiều và điều kiện | Ưu tiên |
 | --- | --- | --- |
-| `MESSAGE` | Client → Backend tại `/app/realtime/messages`; Backend → các thành viên nhận hợp lệ qua queue riêng sau khi lưu. Thiết bị người gửi nhận ACK trên session yêu cầu. Fanout sang thiết bị khác của cùng sender chờ đặc tả. | M / tuần 2 |
+| `MESSAGE` | Client → Backend tại `/app/realtime/messages`; Backend → các thành viên nhận hợp lệ qua queue riêng sau khi lưu. Thiết bị người gửi nhận ACK trên session yêu cầu. Fanout sang thiết bị khác của cùng sender dùng cursor profile sau tuần 2. | M / tuần 2 |
 | `ACK_SERVER` | Backend → session gửi, chỉ sau commit MySQL. Replay hợp lệ trả cùng kết quả đã lưu với requestId của lần thử mới. | M / tuần 2 |
 | `ACK_PERSISTED` | Peer nhận → peer gửi qua RTCDataChannel, sau khi lưu bền vững tại peer. Backend từ chối loại này qua STOMP. | M / mốc P2P sau tuần 2 |
 | `ERROR` | Backend → session gửi qua queue riêng. Trả `code`, thông báo an toàn và `retryable`. `retryAfterSeconds` có khi rate limit. | M / tuần 2 |
@@ -79,7 +79,7 @@ Backend xác thực quyền trước kiểm tra trùng và kiểm tra membership
 | `DELIVERED` | Chỉ khi có receipt người nhận hợp lệ theo `RECEIPT_UPDATE` sau này. Server phát sự kiện hoặc STOMP giao frame không tự sinh receipt người dùng. |
 | `READ` | Chỉ khi có receipt đọc của người nhận. Với nhóm, receipt từng thành viên; quy tắc tổng hợp UI chờ duyệt. Không suy ra từ ACK hoặc timestamp. |
 
-`RECEIPT_UPDATE` giữ trong Envelope gốc. Tuần 2 chưa mở destination receipt hoặc ghi DB receipt. Các ví dụ receipt phía dưới chỉ minh họa sự khác biệt giữa đã nhận và đã đọc. Đặc tả cursor, timezone/resume chính thức, call signaling, P2P signaling, attachment, tìm kiếm, reaction và quản lý hội thoại ở backlog.
+`RECEIPT_UPDATE` giữ trong Envelope gốc. Tuần 2 chưa mở destination receipt hoặc ghi DB receipt. Các ví dụ receipt phía dưới chỉ minh họa sự khác biệt giữa đã nhận và đã đọc. Cursor và resume dùng profile sau tuần 2. Signaling, attachment và quản lý hội thoại triển khai theo mốc trong MODULE_PROFILES.
 
 ### Ví dụ JSON
 
@@ -207,6 +207,29 @@ Ví dụ receipt `READ` (backlog, chỉ theo Envelope gốc):
 | `MESSAGE_ID_CONFLICT` | UUID đã gắn với bản ghi có sender, hội thoại hoặc nội dung khác. | Dừng tự retry và đối chiếu tin cục bộ. |
 | `RATE_LIMITED` | Quá tốc độ cho phép. | Đợi ít nhất `retryAfterSeconds` rồi áp dụng backoff. |
 | `TEMPORARY_FAILURE` | Không xác nhận được kết quả lưu hoặc backend tạm lỗi. | Giữ Pending và thử lại với cùng UUID trong giới hạn. |
-| `MAINTENANCE` | Giao dịch mới bị chặn trong bảo trì. | Giữ Pending, chỉ gửi lại khi xác nhận dịch vụ đã mở. |
+| `MAINTENANCE` | Giao dịch mới bị chặn trong bảo trì. | Giữ Pending và đọc trạng thái công khai có backoff. Chỉ tiếp tục khi enabled=false. Có thể nhận retryAfterSeconds nếu Backend có ước lượng. |
 
 Nguồn kỹ thuật [STOMP 1.2](https://stomp.github.io/stomp-specification-1.2.html), [Spring STOMP token authentication](https://docs.spring.io/spring-framework/reference/web/websocket/stomp/authentication-token-based.html), [Spring simple broker và giới hạn STOMP receipt](https://docs.spring.io/spring/reference/7.0/web/websocket/stomp/handle-broker-relay.html), [thứ tự nhận frame trong Spring](https://docs.spring.io/spring-framework/reference/web/websocket/stomp/ordered-messages.html).
+
+## Đo reconnect và thử lại
+
+- Ghi T0 lúc làm đứt đường truyền, Td lúc client phát hiện hoặc nhận tín hiệu transport/network, Tr lúc đường mạng trở lại có thể truy cập Backend hoặc endpoint dự phòng đã sẵn sàng được xác nhận tại môi trường thử, Ta lúc client có access phù hợp, Tp lúc nhận PONG tương quan sau CONNECT/SUBSCRIBE. Báo riêng Td−T0, khoảng offline, Ta−max(Td,Tr) và Tp−max(Td,Tr). Mục tiêu readiness vẫn ≤10 giây kể từ max(Td,Tr) đến Tp trên client foreground với endpoint khỏe. Silent drop phải báo cả T0→Tp để thấy độ trễ người dùng. Cách diễn giải điểm đo cần PM xác nhận trước AT; không tuyên bố ≤10 giây từ T0 với ngưỡng silent drop 20 giây.
+- Thử foreground với lần reconnect đầu sau khoảng 1 giây, connect/subscription và PONG trong phần ngân sách còn lại. Mốc thử PONG 3 giây sau CONNECTED, giới hạn tổng nỗ lực đầu 9 giây sau khi bắt đầu. Những nỗ lực sau theo backoff có jitter từ 1–30 giây và tối đa 5 lần một đợt. Thời gian refresh nằm trong phép đo; điều chỉnh ngân sách bằng kết quả đo, không bỏ Retry-After để đạt số. Browser sleep hoặc mobile background không được dùng làm phép đo foreground.
+- Đợt mới khi mạng chuyển sang thật sự khả dụng, quay lại foreground sau gián đoạn đủ điều kiện, trạng thái maintenance chuyển sang mở sau khi polling hoặc Retry thủ công. Gom tín hiệu để tránh nhiều vòng chạy cùng lúc. Dừng retry khi bị thu hồi hoặc lỗi quyền cố định. Heartbeat STOMP transport và PING/PONG readiness là hai mục đích riêng.
+- Khi mất ACK sau commit, retry cùng messageId và payload nhưng requestId mới. Backend xử lý trên cùng khóa bền vững giữa primary/secondary. Client sau reload hoặc process death phục hồi hàng đợi theo tài khoản và hội thoại nếu còn được phép lưu. Giữ nháp khi lỗi tạm thời. Khi logout/thu hồi, xóa dữ liệu theo chính sách SRS. Khi mất quyền từng tài nguyên, dừng gửi và tránh hiển thị cache cho tài khoản khác.
+
+## Tương thích và bù tin sau tuần 2
+
+- Tuần 2 dùng week2Inbound và week2Outbound. Inbound chặt, root giữ shape 1.0, payload server cho phép field additive. Client v0.4 bỏ qua field payload lạ nhưng vẫn kiểm các field bắt buộc, type, enum và scope. Client cũ strict chỉ nhận format cũ. Không phát field/profile mới cho client legacy.
+- Profile cursor dùng định danh khả năng `cursor-v1` khai báo ở STOMP CONNECT bằng header `x-uth-profile`, server xác nhận profile đã chọn trong CONNECTED. Không có header hoặc giá trị không hỗ trợ thì dùng week2 baseline. Chỉ khi profile đã được cả hai phía xác nhận mới gửi MESSAGE và ACK_SERVER có seq bắt buộc. Thêm field tương thích không đổi protocolVersion. Breaking change cần profile/version được duyệt riêng.
+- requestId là mã tương quan của lần SEND và ACK/PONG/ERROR ở session yêu cầu. Fanout legacy giữ ví dụ hiện tại. Fanout cursor dùng requestId do Backend tạo cho event, client dedup bằng messageId. Timestamp luôn UTC Z, dùng seq để sắp thứ tự trong hội thoại. seq string, không chuyển sang number. Kiểm text theo Unicode code point và toàn bộ JSON đã serialize theo byte UTF-8 trước parse, gồm cả ký tự escape và envelope.
+- Cấp sequence tăng trong giao dịch lưu theo hội thoại. Hỗ trợ GET lịch sử và GET sync trong OpenAPI. Trang dùng keyset/snapshot, nhất quán với quyền hiện hành. Client tải snapshot nếu cursor không còn dùng được, nhận live event vào buffer trong lúc bù, merge/dedup rồi mới lưu checkpoint, ưu tiên seq khi hiển thị. Khoảng trống số học có thể đến từ phạm vi quyền hoặc dữ liệu đã được xử lý ở server. Không đánh dấu thiếu chỉ vì seq không liên tiếp.
+- Receipt/quy tắc unread nằm trong module profile. ACK_SERVER chỉ xác nhận commit, ACK_PERSISTED chỉ xác nhận lưu bền tại peer. Không suy ra DELIVERED/READ từ việc nhận frame hoặc đã gửi qua P2P.
+
+Xem [profile module](MODULE_PROFILES.md) và [bảng xử lý lỗi](README.md) để đồng bộ giữa REST, STOMP và ba nền tảng.
+
+### Điều kiện nghiệm thu mục tiêu reconnect — chờ duyệt trong PR
+
+- Ghi mốc bằng đồng hồ đơn điệu trên harness nếu có thể: **T0** lỗi được đưa vào, **Td** client phát hiện, **Tr** mạng hoặc endpoint dự phòng sẵn sàng theo probe độc lập với client, **Ta** xác thực có thể dùng, **Tp** CONNECTED + SUBSCRIBE + PONG tương quan. Mỗi ca công bố cả **Tp−T0** mà người dùng trải qua, **Td−T0**, **Tp−max(Td,Tr)** và thời gian refresh/ready, không lấy riêng CONNECTED thay PONG.
+- Đề xuất giữ tiêu chí readiness **≤10 giây từ max(Td,Tr) đến Tp** cho foreground khi đường mạng phục hồi và endpoint thực sự sẵn sàng. Cách đo cuối cùng chờ PM và các Lead xác nhận; nếu SRS được diễn giải ≤10 giây từ T0 thì cấu hình heartbeat phát hiện silent drop 20 giây chưa đáp ứng. Ghi rõ thất bại và thử cấu hình mới để đạt cam kết, không tự đổi mốc nghiệm thu.
+- Cold background rồi foreground, silent drop foreground, đổi Wi-Fi/4G, hết access khi socket đứt và tắt primary có kịch bản đo riêng. Không gộp thời gian offline do mạng hoặc thời gian bị rate limit vào số liệu ready mà không giải thích. Nếu chưa chạy, ghi NOT TESTED. Xem V04-09, V04-24.

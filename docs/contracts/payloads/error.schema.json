@@ -3,7 +3,7 @@
   "$id": "https://uth-chat.local/contracts/payloads/error.schema.json",
   "title": "UTH CHAT - Payload ERROR (DRAFT)",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": [
     "code",
     "message",
@@ -56,10 +56,19 @@
         }
       },
       "else": {
-        "not": {
-          "required": [
-            "retryAfterSeconds"
-          ]
+        "if": {
+          "properties": {
+            "code": {
+              "const": "MAINTENANCE"
+            }
+          }
+        },
+        "else": {
+          "not": {
+            "required": [
+              "retryAfterSeconds"
+            ]
+          }
         }
       }
     },

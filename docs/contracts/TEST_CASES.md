@@ -1,4 +1,4 @@
-# Kịch bản kiểm thử API Contract tuần 2
+# Kịch bản kiểm thử API Contract v0.4
 
 **DRAFT / PROPOSED · Tất cả ca runtime dưới đây là NOT TESTED.**
 
@@ -27,8 +27,8 @@
 | AUTH-10 | A có hai phiên độc lập | Refresh và access phiên 1, access phiên 2 | Logout phiên 1, lặp lại logout, gọi me và refresh ở hai phiên | Logout trả 204 không body cả hai lần, Web xóa cookie. Phiên 1 mất hiệu lực, phiên 2 còn truy cập được. | M | NOT TESTED |
 | AUTH-11 | Chạy qua browser khác origin/cấu hình sai | Origin ngoài allowlist; hoặc kênh mobile kèm Origin; hoặc trộn cookie Web với credential Mobile | Thử login, refresh và logout | Từ chối kênh trộn bằng 400 INVALID_REQUEST, hoặc Origin bằng 403 ORIGIN_NOT_ALLOWED. Không đổi trạng thái phiên. Kiểm trong từng trường hợp riêng. | M | NOT TESTED |
 | AUTH-12 | Cấu hình rate limit test đã thống nhất | Login sai vượt ngưỡng | Gọi lặp đến khi đạt ngưỡng | 429 RATE_LIMITED với Retry-After dương, không lộ mật khẩu/tài khoản trong log. | M | NOT TESTED |
-| AUTH-13 | Fixture cần đổi mật khẩu | Password đúng, must_change_password=true | Gọi login | 403 PASSWORD_CHANGE_REQUIRED, không cấp phiên, message không tiết lộ thông tin nội bộ. | M | NOT TESTED |
-| AUTH-14 | Backend bật bảo trì | Cookie/refresh còn hiệu lực | Gọi login, me, refresh, logout | Login, me và refresh trả 503 MAINTENANCE theo draft. Logout vẫn trả 204 và thu hồi phiên. | M | NOT TESTED |
+| AUTH-13 | Fixture cần đổi mật khẩu | Password đúng, must_change_password=true | Gọi login | 403 PASSWORD_CHANGE_REQUIRED, cấp Password Change Token giới hạn sau xác thực thành công, không cấp phiên access/refresh. | M | NOT TESTED |
+| AUTH-14 | Backend bật bảo trì | Cookie/refresh còn hiệu lực | Gọi login, me, refresh, logout | Kênh standard nhận 503 MAINTENANCE khi credential hợp lệ và maintenance bật. Logout đủ credential vẫn thu hồi. Quyền SYSTEM_ADMIN Web maintenance kiểm riêng ở V04-01. | M | NOT TESTED |
 | AUTH-15 | Login gửi sai nội dung | Content-Type text/plain, không gửi JSON | Gọi login | 415 UNSUPPORTED_MEDIA_TYPE, không tạo phiên. | M | NOT TESTED |
 
 ## STOMP và dữ liệu realtime
@@ -72,7 +72,7 @@
 | REC-03 | Admin có tài khoản | Username Admin, password đúng | Login bằng username | Đăng nhập và nhận role từ Backend. | M | NOT TESTED |
 | REC-04 | Email của A được phép gửi | a-fixture@ut.edu.vn | Gửi forgot-password và kiểm mail sink | 202 chung; email đã liên kết nhận OTP, response không trả mã. | M (sau tuần 2) | NOT TESTED |
 | REC-05 | Có mailbox test | Email sai cú pháp hoặc sai domain | Gọi forgot-password từng biến thể | 400 INVALID_REQUEST, không gửi OTP. | M (sau tuần 2) | NOT TESTED |
-| REC-06 | Có A, email không tồn tại, Admin, tài khoản khóa | Bốn email đúng domain | So status, response, headers công khai và phân bố thời gian phản hồi | Cùng 202 và nội dung; chỉ A đủ điều kiện nhận thư. Không tạo tài khoản, ID tương quan mỗi request là độc lập. | M (sau tuần 2) | NOT TESTED |
+| REC-06 | Có A, email không tồn tại, Admin, tài khoản khóa | Bốn email đúng domain | So status, response, headers công khai và phân bố thời gian phản hồi | Cùng 202 và nội dung; chỉ tài khoản người dùng thường đủ điều kiện với email đã xác minh nhận thư. Không tạo tài khoản, ID tương quan mỗi request là độc lập. | M (sau tuần 2) | NOT TESTED |
 | REC-07 | Đã cấp OTP | Chuỗi sáu chữ số có 0 đầu | Verify OTP hợp lệ | 200 Reset Token và expiresIn=300, OTP bị tiêu thụ. | M (sau tuần 2) | NOT TESTED |
 | REC-08 | OTP chưa hết hạn | Sáu chữ số sai hoặc email không đủ điều kiện | Gọi verify OTP | 400 RECOVERY_OTP_INVALID chung, không cấp token. | M (sau tuần 2) | NOT TESTED |
 | REC-09 | OTP đã phát hành | OTP sau 300 giây | Verify đúng mã cũ | 400 RECOVERY_OTP_INVALID. | M (sau tuần 2) | NOT TESTED |
@@ -87,10 +87,10 @@
 | REC-18 | A có hai phiên đang hoạt động | Reset Token hợp lệ và mật khẩu mới | Reset, thử me/refresh trên cả hai phiên và xác minh OTP/token còn lại | 204, mọi phiên và credential recovery cũ mất hiệu lực, thông báo được gửi qua mailbox test. | M (sau tuần 2) | NOT TESTED |
 | REC-19 | A còn hai socket STOMP | Đặt lại mật khẩu trong phiên khác | Quan sát socket, thử SEND và fanout sau commit | Socket cũ bị đóng, không giao dịch hoặc nhận dữ liệu mới. | M (sau tuần 2) | NOT TESTED |
 | REC-20 | Reset thành công | Cùng MSSV, lần lượt dùng mật khẩu cũ và mới | Login cả hai lần | Cũ bị từ chối. Mới đăng nhập được với phiên mới. Reset không tự đăng nhập. | M (sau tuần 2) | NOT TESTED |
-| REC-21 | A đang đăng nhập | Mật khẩu hiện tại sai rồi đúng, mật khẩu mới hợp lệ | Gọi change-password hai lần | 403 với mật khẩu hiện tại sai. 204 khi đúng và các phiên cũ bị thu hồi theo draft. | M (sau tuần 2) | NOT TESTED |
+| REC-21 | A đang đăng nhập | Mật khẩu hiện tại sai rồi đúng, mật khẩu mới hợp lệ | Gọi change-password hai lần | 403 với mật khẩu hiện tại sai. 204 khi đúng và toàn bộ phiên, kể cả phiên gọi, bị thu hồi. | M (sau tuần 2) | NOT TESTED |
 | REC-22 | Chưa bật dịch vụ mail | Email tồn tại và email chưa cấp | Gọi forgot-password | 503 RECOVERY_UNAVAILABLE đồng nhất, không báo gửi thành công. | M (sau tuần 2) | NOT TESTED |
 
-## Định danh v0.3
+## Định danh và quy tắc giữ nguyên từ v0.3
 
 | ID | Điều kiện | Dữ liệu | Bước thực hiện | Kết quả mong đợi | Ưu tiên | Trạng thái |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -98,3 +98,37 @@
 | ID-02 | Có tài khoản mẫu và không tồn tại MSSV thử nghiệm | MSSV chưa cấp; MSSV hợp lệ với mật khẩu sai | Gọi login riêng từng request | Cùng 401 INVALID_CREDENTIALS, không cấp token, không tạo user. | M | NOT TESTED |
 | ID-03 | Đã có sinh viên và Admin cấp sẵn | Cặp identifier hợp lệ; sau đó cùng body có thêm role ADMIN | Login cho từng loại tài khoản, gửi lại với trường role tự khai | Success trả role chính xác từ DB; request thêm role bị 400, không cấp quyền. | M | NOT TESTED |
 | ID-04 | Email trường được liên kết với tài khoản khác chuỗi suy ra từ MSSV | Email đã lưu, email cùng domain tự ghép từ MSSV, email ngoài domain | Login thử bằng email, sau đó gửi forgot-password từng email | Login bằng email bị từ chối. Email sai domain nhận 400 recovery. Hai email đúng domain nhận cùng 202, chỉ địa chỉ đã liên kết đủ điều kiện có thư. | M (recovery sau tuần 2) | NOT TESTED |
+
+## Ca bổ sung v0.4
+
+| ID | Tình huống | Tiêu chí đạt | Mốc | Kết quả |
+|---|---|---|---|---|
+| V04-01 | Bảo trì bật, SYSTEM_ADMIN đã hết phiên | Web maintenance login/refresh/me và tắt bảo trì được; actor/scope/kết quả được audit; user thường và maintenance token vào chat bị chặn | Tuần 2 | NOT TESTED |
+| V04-02 | Hai quản trị gửi PUT cùng expectedVersion và client đang Pending | Một update thắng, update còn lại 409; trạng thái công khai tối thiểu, không chứa lý do; client chỉ thử gửi sau enabled=false | Tuần 2 | NOT TESTED |
+| V04-03 | REST và STOMP đồng thời hết access, hai tab Web | Một refresh mỗi phiên, phân biệt 401 terminates và 403 task denied; auth lỗi tạm thời giữ phiên | Tuần 2 | NOT TESTED |
+| V04-04 | Mất mạng, timeout, 429, 503, 5xx và proxy không JSON | Không logout, không mất nháp, tôn trọng Retry-After và hiển thị thử lại có giới hạn | Tuần 2 | NOT TESTED |
+| V04-05 | Rotation mất response trước/sau commit hoặc mobile bị kill trước SecureStore | Không tạo nhánh refresh thứ hai; khôi phục nếu credential hiện hành vẫn khả dụng, nếu không thì xin login lại sau kết luận terminal | Tuần 2 | NOT TESTED |
+| V04-06 | Logout đua refresh với response/Set-Cookie đến muộn | UI không tạo lại phiên, dọn cookie theo chính sách và không báo đã thu hồi nếu offline; phiên khác giữ nguyên | Tuần 2 | NOT TESTED |
+| V04-07 | Mobile+Origin, mobile+cookie phiên, cookie phụ, Web+Bearer refresh, lỗi kép | 403 cho Origin ưu tiên, 400 trộn kênh, cookie phụ không ảnh hưởng; không mutate phiên | Tuần 2 | NOT TESTED |
+| V04-08 | Nhiều vòng refresh, app mở lại với/không Remember Me | sessionExpiresAt và sessionScope giữ nguyên. Không dùng refresh quá hạn và không lưu ngoài chính sách nền tảng | Tuần 2 | NOT TESTED |
+| V04-09 | Silent drop, Wi-Fi ↔ 4G, app foreground, hết 5 retry | Ghi T0/Td/Tr/Ta/Tp; readiness mục tiêu ≤10 giây theo mốc duyệt; không ép reconnect khi vẫn offline/forbidden | Tuần 2 và AT | NOT TESTED |
+| V04-10 | UTC và ID lớn, Unicode/emoji, JSON escape | String giữ nguyên mọi ID/seq, timestamp UTC Z, đúng giới hạn 4.000 code point và 32 KiB body | Tuần 2 | NOT TESTED |
+| V04-11 | Refresh sai scope, downgrade, lock/unlock, thay tài khoản | Không nâng quyền bằng header. Phiên cũ không hồi phục khi unlock. Queue/cache không xuất hiện ở tài khoản khác | Tuần 2 và RBAC | NOT TESTED |
+| V04-12 | Email đã verify của ba role thường, role kép quản trị, bị khóa/đổi email trong flow | Chỉ role thường đủ điều kiện nhận OTP; public response đồng nhất; check lại khi reset; không tự mở khóa | Sau tuần 2 | NOT TESTED |
+| V04-13 | OTP resend, cạn budget, reset thành công, gửi thông báo lỗi | OTP cũ bị thay, budget không reset, tiêu thụ đúng một lần, thu hồi mọi phiên và credential, thông báo sau commit | Sau tuần 2 | NOT TESTED |
+| V04-14 | Đổi thường, đổi bắt buộc và quên mật khẩu | Credential tách biệt, 422 không tiêu thụ, không truy cập chat bằng credential giới hạn, đổi thành công login lại | Sau tuần 2 | NOT TESTED |
+| V04-15 | Client cũ và mới hoạt động song song | Client legacy không nhận seq; cursor profile xác nhận hai phía, client mới bỏ qua field additive outbound, inbound từ chối field lạ | Sau tuần 2 | NOT TESTED |
+| V04-16 | ACK mất, primary gãy sau commit, secondary xử lý lại | Một bản ghi theo messageId, quyền tái kiểm, ACK trả kết quả commit gốc, bù tin đến và không báo Delivered/Read sai | Sau tuần 2 | NOT TESTED |
+| V04-17 | Live xen history, cursor hết hạn, receipt đảo thứ tự, đọc nhiều thiết bị | Dedup theo messageId, sắp seq, cursor hết hạn 409 và reload snapshot, unread/read marker ổn định | Sau tuần 2 | NOT TESTED |
+| V04-18 | Reload, process death, mất quyền giữa queue, P2P rồi sync | Pending khôi phục theo account; mất quyền ngừng gửi; ACK_PERSISTED không thành SENT_SERVER; reauthorize khi sync | Sau tuần 2 | NOT TESTED |
+| V04-19 | Tệp gián đoạn, hủy, bảo trì, sai quyền/loại/cỡ | Retry idempotent, tài nguyên tạm được dọn, tải mới bị chặn theo quyền/bảo trì | File | NOT TESTED |
+| V04-20 | Gọi bận/rớt mạng, cùng hangup hoặc từ chối mic/cam | Trạng thái terminal không trùng, BUSY giải phóng, không phát media trái quyền | Gọi 1-1 | NOT TESTED |
+| V04-21 | Chuyển Owner đồng thời, task bị đổi/xóa, deadline khác múi giờ | Ownership nguyên tử, quyền assignee, version conflict, cache bị giới hạn lại sau mất membership | Workspace/Task | NOT TESTED |
+| V04-22 | Role thay đổi liên instance, cấp account và backup/restore xung đột | Backend kiểm RBAC từng thao tác, audit an toàn, restore cô lập có đối chiếu dữ liệu; Admin không đọc chat mặc định | Admin/Failover | NOT TESTED |
+| V04-23 | HTTPS/WSS trên Web, Android/iOS emulator và máy thật | Cùng endpoint/phản hồi hợp đồng, cấu hình debug không vào release, mobile thuần Admin hướng sang Web | Tuần 2 | NOT TESTED |
+
+| ID | Tình huống | Tiêu chí đạt | Mốc | Kết quả |
+|---|---|---|---|---|
+| V04-24 | Harness ngắt mạng, silent drop, failover và access hết hạn trước readiness | Ghi T0/Td/Tr/Ta/Tp bằng probe độc lập, báo Tp−T0 cùng readiness; ghi rõ test dùng mốc PM đã duyệt; giữ mức 10 giây | Tuần 2 hoặc AT theo kịch bản | NOT TESTED |
+| V04-25 | SMTP lỗi trước/sau 202, gửi lại lúc 59/60 giây, cạn quota account/IP | 503 đồng nhất khi kênh không khả dụng trước tiếp nhận; sau 202 không nói đã gửi; OTP cũ invalid khi thay; 429 IP; ngân sách sai không reset khi resend | Recovery | NOT TESTED |
+| V04-26 | Quản lý account, tạo group và Workspace sau khi Lead duyệt wire | Lệnh quản trị có RBAC/audit; create idempotent không trùng, chỉ người đủ quyền trở thành Owner; Web/mobile không giả định endpoint chưa duyệt | Tuần 2 nếu được chốt theo kế hoạch SRS | NOT TESTED |

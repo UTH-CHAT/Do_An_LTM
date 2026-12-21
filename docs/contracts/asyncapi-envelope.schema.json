@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://uth-chat.local/contracts/asyncapi-envelope.schema.json",
   "title": "UTH CHAT Realtime & P2P Envelope",
-  "description": "Hợp đồng bản tin chuẩn dùng chung cho Web, Android, iOS và Backend (SRS v1.9 - Mục 6).",
+  "description": "Hợp đồng UTH CHAT dùng chung Web, Android, iOS, Backend và P2P. Contract v0.4, protocolVersion 1.0.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -54,7 +54,7 @@
   },
   "$defs": {
     "week2Envelope": {
-      "$comment": "DRAFT. Opt-in validation profile. Root v1.0 remains compatible. Session lifecycle is enforced by REST/STOMP, timestamps in Week 2 payloads are ISO 8601 UTC (Z).",
+      "$comment": "Profile tuần 2. Không tự phát seq đến client legacy. Các trường mở rộng tương thích nằm trong payload server.",
       "allOf": [
         {
           "$ref": "#"
@@ -83,7 +83,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64,
-                "pattern": "^[1-9][0-9]*$"
+                "pattern": "^[1-9][0-9]*(?![\\s\\S])"
               }
             }
           }
@@ -271,6 +271,34 @@
           "properties": {
             "type": {
               "const": "ERROR"
+            }
+          }
+        }
+      ]
+    },
+    "cursorOutbound": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/week2Outbound"
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "MESSAGE",
+                  "ACK_SERVER"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "required": [
+                  "seq"
+                ]
+              }
             }
           }
         }

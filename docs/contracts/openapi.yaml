@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: UTH CHAT API Contract tuần 2
-  version: 0.3.0-draft
-  description: DRAFT / PROPOSED. Dùng chung cho Web, Android, iOS. Recovery OTP được đặc tả cho mốc sau khi
-    đăng nhập ổn định. Các operation chưa triển khai.
+  version: 0.4.0-draft
+  description: >-
+    Hợp đồng tích hợp UTH CHAT. REST dùng /api/v1, Realtime dùng protocolVersion 1.0. Các hành vi trong
+    contract chưa được xác nhận runtime. Xem README và profiles theo mốc.
 x-status: DRAFT
 servers:
   - url: /
@@ -20,15 +21,18 @@ paths:
       tags:
         - Authentication
       summary: Đăng nhập bằng tài khoản UTH được cấp
-      description: "Xác minh identifier và password, tạo phiên. Web gửi X-Auth-Client: web, Origin cùng nguồn
-        với site công khai và cookie phiên nếu cần. Android/iOS gửi X-Auth-Client: mobile; các request
-        mobile trên nhóm /auth không chấp nhận Origin hoặc cookie phiên Web. Header chọn cách chuyển
-        credential, không cấp vai trò. Web chưa có cookie hoặc thay thế phiên Web cũ nếu đăng nhập lại
-        thành công. Vai trò lấy từ Backend. Trả Cache-Control: no-store. Sinh viên dùng MSSV và Admin
-        dùng username; giữ nguyên số 0 đầu. Tài khoản MySQL cấp sẵn, kiểm mật khẩu Argon2id. Tab UI không
-        quyết định vai trò. Tra cứu duy nhất qua user.username (VARCHAR UNIQUE): chứa MSSV của sinh viên
-        hoặc tên đăng nhập của Admin. Giữ nguyên số 0 đầu, không tra bằng email, không nhận role từ
-        client."
+      description: >-
+        Xác minh identifier và password, tạo phiên. Web gửi X-Auth-Client: web, Origin cùng nguồn với site
+        công khai và cookie phiên nếu cần. Android/iOS gửi X-Auth-Client: mobile; các request mobile trên
+        nhóm /auth không chấp nhận Origin hoặc cookie phiên Web. Header chọn cách chuyển credential, không
+        cấp vai trò. Web chưa có cookie hoặc thay thế phiên Web cũ nếu đăng nhập lại thành công. Vai trò lấy
+        từ Backend. Trả Cache-Control: no-store. Sinh viên dùng MSSV và Admin dùng username; giữ nguyên số 0
+        đầu. Tài khoản MySQL cấp sẵn, kiểm mật khẩu Argon2id. Tab UI không quyết định vai trò. Tra cứu duy
+        nhất qua user.username (VARCHAR UNIQUE): chứa MSSV của sinh viên hoặc tên đăng nhập của Admin. Giữ
+        nguyên số 0 đầu, không tra bằng email, không nhận role từ client. Đối với maintenance, xác thực tài
+        khoản Web SYSTEM_ADMIN ở server kể cả phiên trước đã hết hạn, áp dụng rate limit và audit. Phiên
+        maintenance chỉ được gọi /users/me, refresh/logout cùng scope và thao tác bảo trì. Nếu cờ đổi bắt
+        buộc, cấp credential đổi mật khẩu giới hạn sau xác thực, không cấp phiên.
       x-priority: M
       x-requirements:
         - FR-AUTH-01
@@ -39,6 +43,7 @@ paths:
       security: []
       parameters:
         - $ref: "#/components/parameters/AuthClient"
+        - $ref: "#/components/parameters/AuthScope"
       requestBody:
         required: true
         content:
@@ -80,10 +85,12 @@ paths:
       tags:
         - Users
       summary: Lấy hồ sơ tối thiểu của người dùng trong phiên
-      description: Backend lấy user từ access JWT và kiểm tra phiên hiện hành, trạng thái tài khoản. Request
-        không có body hoặc userId. Không dùng refresh credential để truy cập. Nếu JWT đúng cú pháp và chữ
-        ký nhưng tài khoản đã khóa, ưu tiên SESSION_UNAVAILABLE khi còn xác định được tài khoản từ claims
-        một cách đáng tin cậy.
+      description: >-
+        Backend lấy user từ access JWT và kiểm tra phiên hiện hành, trạng thái tài khoản. Request không có
+        body hoặc userId. Không dùng refresh credential để truy cập. Nếu JWT đúng cú pháp và chữ ký nhưng
+        tài khoản đã khóa, ưu tiên SESSION_UNAVAILABLE khi còn xác định được tài khoản từ claims một cách
+        đáng tin cậy. Trong bảo trì, chỉ chấp nhận phiên maintenance hợp lệ của SYSTEM_ADMIN; trả 503 cho
+        phiên standard hợp lệ.
       x-priority: M
       x-requirements:
         - FR-AUTH-04
@@ -124,12 +131,14 @@ paths:
       tags:
         - Authentication
       summary: Cấp access JWT mới và xoay refresh credential
-      description: "Request không có body. Client chỉ sử dụng một kênh xác thực phù hợp với loại ứng dụng. Web
-        gửi X-Auth-Client: web, Origin cùng nguồn với site công khai và cookie phiên nếu cần. Android/iOS
-        gửi X-Auth-Client: mobile; các request mobile trên nhóm /auth không chấp nhận Origin hoặc cookie
-        phiên Web. Header chọn cách chuyển credential, không cấp vai trò. Mobile gửi refresh credential
-        qua Authorization: Bearer. Phiên giữ nguyên hạn tuyệt đối đã cấp lúc login. Refresh cũ bị vô hiệu
-        ngay khi xoay thành công."
+      description: >-
+        Request không có body. Client chỉ sử dụng một kênh xác thực phù hợp với loại ứng dụng. Web gửi
+        X-Auth-Client: web, Origin cùng nguồn với site công khai và cookie phiên nếu cần. Android/iOS gửi
+        X-Auth-Client: mobile; các request mobile trên nhóm /auth không chấp nhận Origin hoặc cookie phiên
+        Web. Header chọn cách chuyển credential, không cấp vai trò. Mobile gửi refresh credential qua
+        Authorization: Bearer. Phiên giữ nguyên hạn tuyệt đối đã cấp lúc login. Refresh cũ bị vô hiệu ngay
+        khi xoay thành công. Giữ scope và sessionExpiresAt. Phiên maintenance còn quyền SYSTEM_ADMIN được
+        refresh trong bảo trì. Trả lỗi tạm thời mà không xoay khi giao dịch chưa thật sự commit.
       x-priority: M
       x-requirements:
         - FR-AUTH-02
@@ -139,6 +148,7 @@ paths:
         - MobileRefreshBearer: []
       parameters:
         - $ref: "#/components/parameters/AuthClient"
+        - $ref: "#/components/parameters/AuthScope"
       responses:
         "200":
           $ref: "#/components/responses/RefreshSuccess"
@@ -161,13 +171,15 @@ paths:
       tags:
         - Authentication
       summary: Thu hồi phiên hiện tại
-      description: "Request không có body. Client chỉ sử dụng một kênh xác thực phù hợp với loại ứng dụng. Web
-        gửi X-Auth-Client: web, Origin cùng nguồn với site công khai và cookie phiên nếu cần. Android/iOS
-        gửi X-Auth-Client: mobile; các request mobile trên nhóm /auth không chấp nhận Origin hoặc cookie
-        phiên Web. Header chọn cách chuyển credential, không cấp vai trò. Cho phép gọi trong bảo trì.
-        Refresh đã hết hiệu lực hoặc thiếu được xử lý idempotent thành 204, không xác nhận phiên có tồn
-        tại. Cookie Web được xóa. Client luôn xóa dữ liệu phiên cục bộ; mất mạng không chứng minh Backend
-        đã thu hồi."
+      description: >-
+        Request không có body. Client chỉ sử dụng một kênh xác thực phù hợp với loại ứng dụng. Web gửi
+        X-Auth-Client: web, Origin cùng nguồn với site công khai và cookie phiên nếu cần. Android/iOS gửi
+        X-Auth-Client: mobile; các request mobile trên nhóm /auth không chấp nhận Origin hoặc cookie phiên
+        Web. Header chọn cách chuyển credential, không cấp vai trò. Cho phép gọi trong bảo trì. Refresh đã
+        hết hiệu lực hoặc thiếu được xử lý idempotent thành 204, không xác nhận phiên có tồn tại. Cookie Web
+        được xóa. Client luôn xóa dữ liệu phiên cục bộ; mất mạng không chứng minh Backend đã thu hồi.
+        Backend tuần tự hóa logout với rotation trên cùng sid khi nhận được credential hợp lệ. 204 không
+        chứng minh sid đã bị thu hồi nếu credential không xác định được.
       x-priority: M
       x-requirements:
         - FR-AUTH-02
@@ -180,6 +192,7 @@ paths:
         - {}
       parameters:
         - $ref: "#/components/parameters/AuthClient"
+        - $ref: "#/components/parameters/AuthScope"
       responses:
         "204":
           description: Kết thúc yêu cầu logout, không có JSON body. Web nhận Set-Cookie xóa cookie.
@@ -202,12 +215,14 @@ paths:
       operationId: forgotPassword
       tags:
         - Authentication
-      summary: Yêu cầu khôi phục mật khẩu sinh viên
-      description: Yêu cầu JSON qua HTTPS. Dùng X-Auth-Client theo nền tảng. Web kiểm tra Origin cùng nguồn;
-        Mobile theo chính sách Origin của README. Cookie phiên đi kèm từ browser không được dùng để xác
-        thực recovery. Chỉ email đã liên kết với sinh viên đủ điều kiện mới nhận OTP. Phản hồi 202 đồng
-        nhất kể cả cooldown và giới hạn theo tài khoản. 429 chỉ áp dụng giới hạn công khai theo IP không
-        phụ thuộc tài khoản. Thực hiện gửi bất đồng bộ, không xác nhận gửi thành công.
+      summary: Yêu cầu khôi phục mật khẩu qua email EDU
+      description: >-
+        Yêu cầu JSON qua HTTPS. Dùng X-Auth-Client theo nền tảng. Web kiểm tra Origin cùng nguồn; Mobile
+        theo chính sách Origin của README. Cookie phiên đi kèm từ browser không được dùng để xác thực
+        recovery. Chỉ email đã liên kết với tài khoản đang hoạt động, email EDU đã xác minh, có STUDENT,
+        LECTURER hoặc STAFF và không có quyền ADMIN/SYSTEM_ADMIN mới nhận OTP. Phản hồi 202 đồng nhất kể cả
+        cooldown và giới hạn theo tài khoản. 429 chỉ áp dụng giới hạn công khai theo IP không phụ thuộc tài
+        khoản. Thực hiện gửi bất đồng bộ, không xác nhận gửi thành công.
       x-priority: M (đề xuất bổ sung sau tuần 2)
       x-requirements:
         - FR-AUTH-05
@@ -244,11 +259,12 @@ paths:
       tags:
         - Authentication
       summary: Xác thực OTP khôi phục
-      description: Yêu cầu JSON qua HTTPS. Dùng X-Auth-Client theo nền tảng. Web kiểm tra Origin cùng nguồn;
-        Mobile theo chính sách Origin của README. Cookie phiên đi kèm từ browser không được dùng để xác
-        thực recovery. Kiểm tra OTP mới nhất, TTL 300 giây và ngân sách thử theo tài khoản xuyên các lần
-        gửi lại. Tiêu thụ OTP và tạo Reset Token trong cùng giao dịch. 400 với lỗi OTP chung, kể cả tài
-        khoản không đủ điều kiện. 429 chỉ áp dụng giới hạn công khai theo IP.
+      description: >-
+        Yêu cầu JSON qua HTTPS. Dùng X-Auth-Client theo nền tảng. Web kiểm tra Origin cùng nguồn; Mobile
+        theo chính sách Origin của README. Cookie phiên đi kèm từ browser không được dùng để xác thực
+        recovery. Kiểm tra OTP mới nhất, TTL 300 giây và ngân sách thử theo tài khoản xuyên các lần gửi lại.
+        Tiêu thụ OTP và tạo Reset Token trong cùng giao dịch. 400 với lỗi OTP chung, kể cả tài khoản không
+        đủ điều kiện. 429 chỉ áp dụng giới hạn công khai theo IP.
       x-priority: M (đề xuất bổ sung sau tuần 2)
       x-requirements:
         - FR-AUTH-05
@@ -286,12 +302,14 @@ paths:
       tags:
         - Authentication
       summary: Đặt lại mật khẩu bằng Reset Token
-      description: Yêu cầu JSON qua HTTPS. Dùng X-Auth-Client theo nền tảng. Web kiểm tra Origin cùng nguồn;
-        Mobile theo chính sách Origin của README. Cookie phiên đi kèm từ browser không được dùng để xác
-        thực recovery. Authorization Bearer phải là Reset Token dành cho tài khoản của challenge. Tiêu
-        thụ Reset Token và cập nhật mật khẩu, thu hồi toàn bộ phiên cũ cùng mọi OTP/Reset Token của tài
-        khoản trong cùng giao dịch. 422 cho mật khẩu mới không khớp/chính sách, không tiêu thụ token khi
-        validation thất bại.
+      description: >-
+        Yêu cầu JSON qua HTTPS. Dùng X-Auth-Client theo nền tảng. Web kiểm tra Origin cùng nguồn; Mobile
+        theo chính sách Origin của README. Cookie phiên đi kèm từ browser không được dùng để xác thực
+        recovery. Authorization Bearer phải là Reset Token dành cho tài khoản của challenge. Tiêu thụ Reset
+        Token và cập nhật mật khẩu, thu hồi toàn bộ phiên cũ cùng mọi OTP/Reset Token của tài khoản trong
+        cùng giao dịch. 422 cho mật khẩu mới không khớp/chính sách, không tiêu thụ token khi validation thất
+        bại. Trong cùng giao dịch, tái kiểm trạng thái tài khoản, vai trò và liên kết email đã xác minh khớp
+        challenge. Không tự thay đổi trạng thái khóa hoặc vô hiệu hóa.
       x-priority: M (đề xuất bổ sung sau tuần 2)
       x-requirements:
         - FR-AUTH-05
@@ -334,11 +352,10 @@ paths:
       tags:
         - Authentication
       summary: Đổi mật khẩu trong phiên đăng nhập
-      description: Yêu cầu JSON qua HTTPS. Dùng X-Auth-Client theo nền tảng. Web kiểm tra Origin cùng nguồn;
-        Mobile theo chính sách Origin của README. Cookie phiên đi kèm từ browser không được dùng để xác
-        thực recovery. Dùng Access JWT hợp lệ và xác minh mật khẩu hiện tại. Đề xuất thu hồi mọi phiên,
-        gồm phiên gọi, và tất cả credential recovery khi đổi thành công. Người dùng đăng nhập lại. Với
-        người bị cờ must_change_password chưa có access JWT, theo quy trình Admin đã duyệt.
+      description: >-
+        Yêu cầu JSON qua HTTPS với X-Auth-Client. Web kiểm tra Origin cùng nguồn, mobile áp dụng chính sách
+        Origin. Dùng Access JWT standard và mật khẩu hiện tại. Thành công thu hồi toàn bộ phiên kể cả phiên
+        gọi và credential recovery/đổi bắt buộc còn hiệu lực. Người dùng đăng nhập lại.
       x-priority: M (FR-AUTH-05, sau đăng nhập cơ bản)
       x-requirements:
         - FR-AUTH-05
@@ -376,6 +393,253 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/Maintenance"
+  /api/v1/auth/required-password-change:
+    post:
+      operationId: completeRequiredPasswordChange
+      tags:
+        - Authentication
+      summary: Hoàn tất đổi mật khẩu bắt buộc
+      description: >-
+        Dùng changeToken do login trả sau xác thực đúng mật khẩu với cờ must_change_password. Chỉ người dùng
+        đã xác thực bước login và còn đủ điều kiện mới đổi được. Validation 422 giữ credential nếu còn hạn.
+        Ghi giao dịch xác thực, consume credential, đổi mật khẩu và thu hồi các phiên/credential cũ. Nếu
+        đang bảo trì, chỉ cho phép flow bootstrap vừa được cấp qua Web maintenance login của SYSTEM_ADMIN.
+        Login lại bằng mật khẩu mới.
+      x-implementation-status: NOT IMPLEMENTED
+      x-milestone: sau tuần 2, trước bật must_change_password
+      security:
+        - PasswordChangeBearer: []
+      parameters:
+        - $ref: "#/components/parameters/AuthClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+      responses:
+        "204":
+          $ref: "#/components/responses/PasswordUpdated"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/PasswordChangeUnauthorized"
+        "403":
+          $ref: "#/components/responses/OriginForbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "422":
+          $ref: "#/components/responses/NewPasswordInvalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/system/maintenance-status:
+    get:
+      operationId: getMaintenanceStatus
+      tags:
+        - System
+      summary: Đọc trạng thái bảo trì công khai
+      description: >-
+        Luôn khả dụng nếu Backend phục vụ được, kể cả khi maintenance bật. Trả thông báo công khai đã duyệt
+        và version. Không trả lý do nội bộ, actor, thông tin phiên hoặc hạ tầng. Khi mạng hoặc proxy lỗi,
+        client giữ phiên và thử lại có backoff.
+      x-implementation-status: NOT IMPLEMENTED
+      security: []
+      responses:
+        "200":
+          description: Trạng thái công khai hiện tại.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicMaintenanceStatus"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/admin/maintenance:
+    put:
+      operationId: updateMaintenance
+      tags:
+        - Administration
+      summary: Bật hoặc tắt bảo trì
+      description: >-
+        Chỉ Web maintenance session của SYSTEM_ADMIN còn quyền tại thời điểm ghi. Kiểm Origin triển khai.
+        Cập nhật với expectedVersion, audit cùng giao dịch hoặc dùng cơ chế bảo đảm ghi audit bền vững. Chỉ
+        một thay đổi thắng khi nhiều request cạnh tranh. Tin mới của phiên standard bị chặn trong bảo trì.
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      parameters:
+        - $ref: "#/components/parameters/AuthClient"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaintenanceUpdate"
+      responses:
+        "200":
+          description: Trạng thái sau commit.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicMaintenanceStatus"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/MaintenanceAccessDenied"
+        "409":
+          $ref: "#/components/responses/MaintenanceVersionConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/conversations/{conversationId}/messages:
+    get:
+      operationId: listConversationMessages
+      tags:
+        - Messaging
+      summary: Đọc lịch sử hội thoại
+      description: >-
+        Trang gần nhất trước, items sắp theo seq tăng. beforeCursor lấy trang cũ hơn trong snapshot. Cursor
+        opaque, ràng buộc user, hội thoại, hướng và snapshot. Backend kiểm quyền mỗi lần đọc.
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID hội thoại do Backend cấp.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Số mục tối đa.
+        - name: beforeCursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+          description: Cursor phân trang lịch sử.
+      x-implementation-status: NOT IMPLEMENTED
+      x-milestone: sau tuần 2, trước nghiệm thu lịch sử
+      responses:
+        "200":
+          description: Trang lịch sử, nextCursor null khi hết trang. Trang đầu trả resumeCursor của snapshot.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMessagePage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConversationAccessDenied"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/conversations/{conversationId}/messages/sync:
+    get:
+      operationId: syncConversationMessages
+      tags:
+        - Messaging
+      summary: Bù tin hội thoại sau reconnect
+      description: >-
+        Đọc sau afterCursor theo seq tăng trong snapshot. Khi còn trang dùng nextCursor. Chỉ thay checkpoint
+        bền vững bằng resumeCursor sau khi xử lý trang cuối. Hết hạn hoặc snapshot không còn khả dụng trả
+        409 CURSOR_RESET_REQUIRED và client tải snapshot mới sau kiểm quyền.
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID hội thoại do Backend cấp.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Số mục tối đa.
+        - name: afterCursor
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+          description: Cursor resume hoặc nextCursor của sync.
+      x-implementation-status: NOT IMPLEMENTED
+      x-milestone: sau tuần 2, trước nghiệm thu reconnect
+      responses:
+        "200":
+          description: Trang bù tin, cuối snapshot trả resumeCursor.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMessagePage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConversationAccessDenied"
+        "409":
+          $ref: "#/components/responses/CursorResetRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
 components:
   securitySchemes:
     AccessBearer:
@@ -397,8 +661,14 @@ components:
       type: http
       scheme: bearer
       bearerFormat: opaque-reset
-      description: Reset Token dùng một lần, chỉ dành cho reset-password, hết hạn sau 300 giây. Không phải
-        access JWT hay refresh credential.
+      description: >-
+        Reset Token dùng một lần, chỉ dành cho reset-password, hết hạn sau 300 giây. Không phải access JWT
+        hay refresh credential.
+    PasswordChangeBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-password-change
+      description: Credential một lần chỉ dùng cho đổi mật khẩu bắt buộc, tách biệt Access/Refresh/Reset.
   parameters:
     AuthClient:
       name: X-Auth-Client
@@ -411,6 +681,19 @@ components:
           - mobile
       description: Kênh vận chuyển phiên. Origin là header do browser gửi tự động và được kiểm tra theo README.
       example: web
+    AuthScope:
+      name: X-Auth-Scope
+      in: header
+      required: false
+      schema:
+        type: string
+        enum:
+          - standard
+          - maintenance
+        default: standard
+      description: >-
+        Chỉ dùng trên login, refresh, logout. maintenance chỉ dành cho Web SYSTEM_ADMIN. Backend ràng buộc
+        scope từ login vào phiên. Header không cấp quyền và không thay đổi scope của phiên.
   headers:
     RequestId:
       description: UUID do server cấp để tra soát, trùng requestId trong thân lỗi.
@@ -425,9 +708,9 @@ components:
         const: no-store
       example: no-store
     RefreshCookie:
-      description: Chỉ Web. Dùng session cookie khi rememberMe=false. Với true, giới hạn Max-Age theo thời hạn
-        còn lại. Logout xóa với Max-Age=0. Reset và đổi mật khẩu thành công cũng xóa cookie Web với
-        Max-Age=0.
+      description: >-
+        Chỉ Web. Dùng session cookie khi rememberMe=false. Với true, giới hạn Max-Age theo thời hạn còn lại.
+        Logout xóa với Max-Age=0. Reset và đổi mật khẩu thành công cũng xóa cookie Web với Max-Age=0.
       schema:
         type: string
       example: __Host-uth_refresh=<refresh-token>; Path=/; Secure; HttpOnly; SameSite=Lax
@@ -488,7 +771,9 @@ components:
                 message: Thông tin đăng nhập không hợp lệ.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
     AccessUnauthorized:
-      description: JWT thiếu, sai, hết hạn hoặc phiên đã thu hồi.
+      description: >-
+        JWT thiếu hoặc sai, access hết hạn, hoặc phiên xác định được đã bị thu hồi. Dùng code cụ thể khi
+        Backend xác minh đủ căn cứ.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -505,6 +790,8 @@ components:
                   code:
                     enum:
                       - AUTH_TOKEN_INVALID
+                      - ACCESS_TOKEN_EXPIRED
+                      - SESSION_REVOKED
           examples:
             AUTH_TOKEN_INVALID:
               value:
@@ -567,13 +854,15 @@ components:
       content:
         application/json:
           schema:
-            allOf:
-              - $ref: "#/components/schemas/ApiError"
-              - properties:
-                  code:
-                    enum:
-                      - ORIGIN_NOT_ALLOWED
-                      - PASSWORD_CHANGE_REQUIRED
+            oneOf:
+              - allOf:
+                  - $ref: "#/components/schemas/ApiError"
+                  - properties:
+                      code:
+                        enum:
+                          - ORIGIN_NOT_ALLOWED
+                          - ACCESS_DENIED
+              - $ref: "#/components/schemas/PasswordChangeRequired"
           examples:
             ORIGIN_NOT_ALLOWED:
               value:
@@ -585,6 +874,8 @@ components:
                 code: PASSWORD_CHANGE_REQUIRED
                 message: Cần đổi mật khẩu theo quy trình do quản trị viên hướng dẫn.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
+                changeToken: <change-token-fixture>
+                expiresIn: 300
     ProfileForbidden:
       description: JWT hợp lệ nhưng tài khoản hiện không hoạt động. Client kết thúc phiên cục bộ.
       headers:
@@ -632,7 +923,7 @@ components:
                 message: Đã vượt giới hạn yêu cầu. Vui lòng thử lại sau.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
     UnsupportedMedia:
-      description: Content-Type của login khác application/json.
+      description: Content-Type của yêu cầu JSON không phải application/json.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -651,15 +942,17 @@ components:
             UNSUPPORTED_MEDIA_TYPE:
               value:
                 code: UNSUPPORTED_MEDIA_TYPE
-                message: Yêu cầu đăng nhập phải là application/json.
+                message: Yêu cầu này phải dùng application/json.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
     Maintenance:
-      description: Tạm dừng tác vụ trong chế độ bảo trì.
+      description: Tạm dừng tác vụ trong chế độ bảo trì. Retry-After tính theo giây nếu có ước lượng hữu ích.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
         Cache-Control:
           $ref: "#/components/headers/NoStore"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
       content:
         application/json:
           schema:
@@ -698,8 +991,7 @@ components:
                 message: Không thể xử lý yêu cầu lúc này.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
     LoginSuccess:
-      description: Đăng nhập thành công. Web nhận refresh credential qua Set-Cookie, mobile nhận refreshToken
-        qua JSON.
+      description: Đăng nhập thành công. Web nhận refresh credential qua Set-Cookie, mobile nhận refreshToken qua JSON.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -723,6 +1015,8 @@ components:
                   displayName: Tài khoản mẫu UTH
                   roles:
                     - STUDENT
+                sessionExpiresAt: "2026-12-28T02:00:00Z"
+                sessionScope: standard
             mobile:
               value:
                 accessToken: <access-jwt>
@@ -735,9 +1029,12 @@ components:
                   displayName: Tài khoản mẫu UTH
                   roles:
                     - STUDENT
+                sessionExpiresAt: "2026-12-28T02:00:00Z"
+                sessionScope: standard
     RefreshSuccess:
-      description: Đã cấp access JWT mới và xoay refresh credential. Web nhận Set-Cookie, mobile nhận
-        refreshToken qua JSON.
+      description: >-
+        Đã cấp access JWT mới và xoay refresh credential. Web nhận Set-Cookie, mobile nhận refreshToken qua
+        JSON.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -755,12 +1052,16 @@ components:
                 accessToken: <access-jwt>
                 tokenType: Bearer
                 expiresIn: 900
+                sessionExpiresAt: "2026-12-28T02:00:00Z"
+                sessionScope: standard
             mobile:
               value:
                 accessToken: <access-jwt>
                 tokenType: Bearer
                 expiresIn: 900
                 refreshToken: <refresh-token>
+                sessionExpiresAt: "2026-12-28T02:00:00Z"
+                sessionScope: standard
     ResetTokenInvalid:
       description: Reset credential thiếu, sai, hết hạn, bị thu hồi hoặc đã dùng.
       headers:
@@ -816,8 +1117,9 @@ components:
                 message: Hai mật khẩu mới không khớp.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
     RecoveryUnavailable:
-      description: Recovery hoặc email chưa cấu hình, hoặc hệ thống tạm ngừng. Trả nhất quán, không phụ thuộc
-        tài khoản.
+      description: >-
+        Recovery hoặc email chưa cấu hình, hoặc hệ thống tạm ngừng. Trả nhất quán, không phụ thuộc tài
+        khoản.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -845,8 +1147,9 @@ components:
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
                 message: Hệ thống đang bảo trì.
     RecoveryAccepted:
-      description: Cùng HTTP status, header và JSON công khai cho mọi email đúng định dạng kể cả không tồn tại,
-        không đủ điều kiện hoặc bị giới hạn theo tài khoản. Không xác nhận đã gửi mail.
+      description: >-
+        Cùng HTTP status, header và JSON công khai cho mọi email đúng định dạng kể cả không tồn tại, không
+        đủ điều kiện hoặc bị giới hạn theo tài khoản. Không xác nhận đã gửi mail.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -874,8 +1177,9 @@ components:
             resetToken: <reset-token-fixture>
             expiresIn: 300
     PasswordUpdated:
-      description: 204, không có body. Thu hồi phiên và các credential recovery. Web xóa cookie phiên nếu đang
-        có; không cấp phiên mới.
+      description: >-
+        204, không có body. Thu hồi phiên và các credential recovery. Web xóa cookie phiên nếu đang có;
+        không cấp phiên mới.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -939,6 +1243,83 @@ components:
                 code: CURRENT_PASSWORD_INVALID
                 message: Không xác minh được mật khẩu hiện tại.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
+    PasswordChangeUnauthorized:
+      description: Credential đổi bắt buộc không hợp lệ, hết hạn, đã tiêu thụ hoặc tài khoản không còn đủ điều kiện.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+        WWW-Authenticate:
+          $ref: "#/components/headers/BearerChallenge"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: PASSWORD_CHANGE_TOKEN_INVALID
+    MaintenanceAccessDenied:
+      description: Cần phiên maintenance Web của SYSTEM_ADMIN và quyền còn hiệu lực.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: ACCESS_DENIED
+    MaintenanceVersionConflict:
+      description: Trạng thái đã được cập nhật. Tải lại và xác nhận hành động mới.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: MAINTENANCE_VERSION_CONFLICT
+    ConversationAccessDenied:
+      description: Phiên standard hoặc membership hợp lệ cần thiết. Không tiết lộ nội dung qua lỗi.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: ACCESS_DENIED
+    CursorResetRequired:
+      description: Cursor hết hạn hoặc snapshot không còn khả dụng.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: CURSOR_RESET_REQUIRED
   schemas:
     LoginRequest:
       type: object
@@ -953,19 +1334,22 @@ components:
           minLength: 1
           maxLength: 254
           pattern: ^(?=.*\S)[^@]+$
-          description: Chuỗi định danh cấp sẵn, trim hai đầu rồi tra duy nhất qua username (VARCHAR UNIQUE). Với
-            sinh viên, giữ nguyên MSSV và số 0 đầu. Với Admin, dùng tên đăng nhập. Không tra email, không
-            ép kiểu số và không đặt số chữ số MSSV cố định. maxLength là giới hạn vận chuyển.
+          description: >-
+            Chuỗi định danh cấp sẵn, trim hai đầu rồi tra duy nhất qua username (VARCHAR UNIQUE). Với sinh
+            viên, giữ nguyên MSSV và số 0 đầu. Với Admin, dùng tên đăng nhập. Không tra email, không ép kiểu
+            số và không đặt số chữ số MSSV cố định. maxLength là giới hạn vận chuyển.
         password:
           type: string
           minLength: 1
           maxLength: 256
           writeOnly: true
-          description: Giữ nguyên ký tự, không trim hoặc trả lại trong response. Giới hạn đầu vào dự thảo, áp dụng
-            cùng chính sách xác thực của tài khoản.
+          description: >-
+            Giữ nguyên ký tự, không trim hoặc trả lại trong response. Giới hạn đầu vào dự thảo, áp dụng cùng
+            chính sách xác thực của tài khoản.
         rememberMe:
           type: boolean
-          description: Điều khiển việc giữ refresh credential qua lần mở ứng dụng, không gia hạn hạn tuyệt đối của
+          description: >-
+            Điều khiển việc giữ refresh credential qua lần mở ứng dụng, không gia hạn hạn tuyệt đối của
             phiên.
     CurrentUser:
       type: object
@@ -980,8 +1364,9 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: Định danh bất biến dạng chuỗi. Với ERD hiện có, serialize user_id dạng thập phân, client coi
-            ID là opaque.
+          description: >-
+            Định danh bất biến dạng chuỗi. Với ERD hiện có, serialize user_id dạng thập phân, client coi ID
+            là opaque.
         identifier:
           type: string
           minLength: 1
@@ -1040,6 +1425,12 @@ components:
             - PASSWORD_CONFIRMATION_MISMATCH
             - CURRENT_PASSWORD_INVALID
             - RECOVERY_UNAVAILABLE
+            - ACCESS_TOKEN_EXPIRED
+            - SESSION_REVOKED
+            - ACCESS_DENIED
+            - PASSWORD_CHANGE_TOKEN_INVALID
+            - MAINTENANCE_VERSION_CONFLICT
+            - CURSOR_RESET_REQUIRED
         message:
           type: string
           minLength: 1
@@ -1056,6 +1447,8 @@ components:
         - tokenType
         - expiresIn
         - user
+        - sessionExpiresAt
+        - sessionScope
       properties:
         accessToken:
           type: string
@@ -1069,6 +1462,16 @@ components:
           maximum: 900
         user:
           $ref: "#/components/schemas/CurrentUser"
+        sessionExpiresAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Hạn tuyệt đối không đổi khi refresh.
+        sessionScope:
+          type: string
+          enum:
+            - standard
+            - maintenance
     MobileLoginResponse:
       type: object
       additionalProperties: false
@@ -1078,6 +1481,8 @@ components:
         - expiresIn
         - user
         - refreshToken
+        - sessionExpiresAt
+        - sessionScope
       properties:
         accessToken:
           type: string
@@ -1096,6 +1501,14 @@ components:
           description: Chỉ có ở mobile. Web nhận cookie HttpOnly.
         user:
           $ref: "#/components/schemas/CurrentUser"
+        sessionExpiresAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Hạn tuyệt đối không đổi khi refresh.
+        sessionScope:
+          type: string
+          const: standard
     WebRefreshResponse:
       type: object
       additionalProperties: false
@@ -1103,6 +1516,8 @@ components:
         - accessToken
         - tokenType
         - expiresIn
+        - sessionExpiresAt
+        - sessionScope
       properties:
         accessToken:
           type: string
@@ -1114,6 +1529,16 @@ components:
           type: integer
           minimum: 1
           maximum: 900
+        sessionExpiresAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Hạn tuyệt đối không đổi khi refresh.
+        sessionScope:
+          type: string
+          enum:
+            - standard
+            - maintenance
     MobileRefreshResponse:
       type: object
       additionalProperties: false
@@ -1122,6 +1547,8 @@ components:
         - tokenType
         - expiresIn
         - refreshToken
+        - sessionExpiresAt
+        - sessionScope
       properties:
         accessToken:
           type: string
@@ -1138,6 +1565,14 @@ components:
           minLength: 1
           maxLength: 4096
           description: Chỉ có ở mobile. Web nhận cookie HttpOnly.
+        sessionExpiresAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Hạn tuyệt đối không đổi khi refresh.
+        sessionScope:
+          type: string
+          const: standard
     ForgotPasswordRequest:
       type: object
       additionalProperties: false
@@ -1149,8 +1584,9 @@ components:
           format: email
           maxLength: 254
           pattern: ^[^@\s]+@ut\.edu\.vn(?![\s\S])
-          description: Trim đầu/cuối và chuẩn hóa domain chữ thường trước khi gửi. Local part đối chiếu định danh
-            email đã liên kết theo quy tắc Backend đã duyệt.
+          description: >-
+            Trim đầu/cuối và chuẩn hóa domain chữ thường trước khi gửi. Local part đối chiếu định danh email
+            đã liên kết theo quy tắc Backend đã duyệt.
     VerifyOtpRequest:
       type: object
       additionalProperties: false
@@ -1163,8 +1599,9 @@ components:
           format: email
           maxLength: 254
           pattern: ^[^@\s]+@ut\.edu\.vn(?![\s\S])
-          description: Trim đầu/cuối và chuẩn hóa domain chữ thường trước khi gửi. Local part đối chiếu định danh
-            email đã liên kết theo quy tắc Backend đã duyệt.
+          description: >-
+            Trim đầu/cuối và chuẩn hóa domain chữ thường trước khi gửi. Local part đối chiếu định danh email
+            đã liên kết theo quy tắc Backend đã duyệt.
         otp:
           type: string
           pattern: ^[0-9]{6}(?![\s\S])
@@ -1196,15 +1633,17 @@ components:
           minLength: 1
           maxLength: 256
           writeOnly: true
-          description: Giữ nguyên ký tự. Backend áp dụng chính sách mật khẩu mới đã duyệt, xác nhận trùng khớp và
-            băm Argon2id.
+          description: >-
+            Giữ nguyên ký tự. Backend áp dụng chính sách mật khẩu mới đã duyệt, xác nhận trùng khớp và băm
+            Argon2id.
         confirmPassword:
           type: string
           minLength: 1
           maxLength: 256
           writeOnly: true
-          description: Giữ nguyên ký tự. Backend áp dụng chính sách mật khẩu mới đã duyệt, xác nhận trùng khớp và
-            băm Argon2id.
+          description: >-
+            Giữ nguyên ký tự. Backend áp dụng chính sách mật khẩu mới đã duyệt, xác nhận trùng khớp và băm
+            Argon2id.
     ChangePasswordRequest:
       type: object
       additionalProperties: false
@@ -1224,15 +1663,17 @@ components:
           minLength: 1
           maxLength: 256
           writeOnly: true
-          description: Giữ nguyên ký tự. Backend áp dụng chính sách mật khẩu mới đã duyệt, xác nhận trùng khớp và
-            băm Argon2id.
+          description: >-
+            Giữ nguyên ký tự. Backend áp dụng chính sách mật khẩu mới đã duyệt, xác nhận trùng khớp và băm
+            Argon2id.
         confirmPassword:
           type: string
           minLength: 1
           maxLength: 256
           writeOnly: true
-          description: Giữ nguyên ký tự. Backend áp dụng chính sách mật khẩu mới đã duyệt, xác nhận trùng khớp và
-            băm Argon2id.
+          description: >-
+            Giữ nguyên ký tự. Backend áp dụng chính sách mật khẩu mới đã duyệt, xác nhận trùng khớp và băm
+            Argon2id.
     ForgotPasswordAccepted:
       type: object
       additionalProperties: false
@@ -1244,3 +1685,140 @@ components:
           const: RECOVERY_REQUEST_ACCEPTED
         message:
           const: Nếu tài khoản đủ điều kiện, hướng dẫn khôi phục sẽ được gửi đến email đã liên kết.
+    PasswordChangeRequired:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - requestId
+        - changeToken
+        - expiresIn
+      properties:
+        code:
+          const: PASSWORD_CHANGE_REQUIRED
+        message:
+          type: string
+          minLength: 1
+          maxLength: 300
+        requestId:
+          type: string
+          format: uuid
+        changeToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Không ghi log, chỉ giữ trong bộ nhớ.
+        expiresIn:
+          type: integer
+          const: 300
+    PublicMaintenanceStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - updatedAt
+        - version
+      properties:
+        enabled:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+        version:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})(?![\s\S])
+        message:
+          type: string
+          minLength: 1
+          maxLength: 400
+    MaintenanceUpdate:
+      type: object
+      additionalProperties: false
+      required:
+        - expectedVersion
+        - enabled
+        - reason
+      properties:
+        expectedVersion:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})(?![\s\S])
+        enabled:
+          type: boolean
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 150
+        message:
+          type: string
+          minLength: 1
+          maxLength: 400
+      allOf:
+        - if:
+            properties:
+              enabled:
+                const: true
+          then:
+            required:
+              - message
+            properties:
+              message:
+                type: string
+                minLength: 1
+                maxLength: 400
+    ConversationMessage:
+      type: object
+      additionalProperties: false
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        senderId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        seq:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}(?![\s\S])
+          description: Sequence do Backend cấp theo hội thoại. Dùng chuỗi thập phân, không ép sang số JS.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          pattern: \S
+        sentAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+      required:
+        - messageId
+        - conversationId
+        - senderId
+        - seq
+        - text
+        - sentAt
+    ConversationMessagePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ConversationMessage"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 2048
+        resumeCursor:
+          type: string
+          minLength: 1
+          maxLength: 2048
+      required:
+        - items
+        - nextCursor
