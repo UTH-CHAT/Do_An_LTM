@@ -1,29 +1,41 @@
 # UTH CHAT
 
-UTH CHAT là đồ án môn Lập trình mạng xây dựng nền tảng giao tiếp và cộng tác nội bộ cho Trường Đại học Giao thông Vận tải TP.HCM (UTH). Web, Android và iOS là ba nền tảng chính, cùng áp dụng phạm vi chức năng và các mức ưu tiên trong SRS v1.9.
+Ứng dụng chat và cộng tác nội bộ dành cho Trường Đại học Giao thông Vận tải TP.HCM (UTH), phát triển cho **Web, Android và iOS** trong đồ án môn Lập trình mạng.
 
-## Phạm vi chức năng
+## Chạy bản Web
 
-- **Cốt lõi (M).** Tài khoản và phân quyền, chat cá nhân và nhóm, chia sẻ ảnh và tài liệu qua HTTPS, gọi thoại/video 1-1, Workspace và danh sách công việc, quản trị và sao lưu.
-- **Truyền thông và chịu lỗi (M).** Nhắn tin qua WebSocket, xếp hàng tin khi mất mạng và đồng bộ khi kết nối lại, thử chuyển sang Backend dự phòng dùng chung cơ sở dữ liệu, demo P2P cho tin nhắn văn bản 1-1 qua phiên đã thiết lập.
-- **Mở rộng (S).** Họp nhóm qua SFU, lịch và thông báo nền, MFA cho quản trị viên, quét mã độc tệp và mã hóa dữ liệu lưu trữ.
+Từ thư mục gốc của repo, chạy các lệnh sau với Node.js và npm đã cài đặt.
 
-## Cấu trúc repo và trạng thái
+```sh
+cd web
+npm ci
+npm run dev
+```
 
-| Thư mục | Nội dung hiện có |
+Mở `http://localhost:5173` để xem bản Web với dữ liệu mẫu. Hướng dẫn chi tiết nằm trong [README của Web](web/README.md).
+
+## Cấu trúc repo
+
+| Thư mục | Nội dung |
 | --- | --- |
-| [`web/`](web/) | Giao diện Web và các luồng demo bằng React, TypeScript và Vite. |
-| [`backend/`](backend/) | README thiết kế Backend theo Modular Monolith với Java 21 và Spring Boot. |
-| [`mobile/`](mobile/) | README định hướng ứng dụng Android với React Native, TypeScript và Expo Development Build. |
-| [`mobile-ios/`](mobile-ios/) | README định hướng ứng dụng iOS với cùng stack mobile và hướng thiết lập bản dựng qua Xcode hoặc EAS Build. |
-| [`infra/`](infra/) | Docker Compose cho môi trường phát triển với MySQL, Redis và MinIO. |
-| [`docs/contracts/`](docs/contracts/) | JSON Schema cho bản tin realtime và P2P dùng chung. |
-| [`.github/`](.github/) | Cấu hình CODEOWNERS và mẫu Pull Request. |
+| [`web/`](web/) | Ứng dụng Web với React, TypeScript và Vite |
+| [`mobile/`](mobile/) | Tài liệu thiết lập Android với React Native và Expo |
+| [`mobile-ios/`](mobile-ios/) | Tài liệu thiết lập iOS với React Native và Expo |
+| [`backend/`](backend/) | Thiết kế Backend với Java và Spring Boot |
+| [`infra/`](infra/) | Docker Compose cho MySQL, Redis và MinIO |
+| [`docs/contracts/`](docs/contracts/) | Định dạng bản tin dùng chung |
 
-Backend dự kiến cung cấp REST qua HTTPS, chat realtime và signaling qua WSS/STOMP. Gọi 1-1 dùng WebRTC với STUN/TURN. Họp nhóm qua LiveKit SFU thuộc mức S. Khi `SYSTEM_ADMIN` bật bảo trì, hệ thống sẽ thông báo cho người dùng và chặn đăng nhập, giao dịch mới và lượt tải tệp mới.
+## Quy trình gửi Pull Request và merge
 
-## Đóng góp
+1. **Tạo nhánh riêng.** Cập nhật nhánh chung của nhóm rồi tạo nhánh `feat/<noi-dung>` hoặc `fix/<noi-dung>` từ đó. Commit và push lên nhánh riêng.
+2. **Mở Pull Request vào nhánh của nhóm.** Điền [mẫu PR](.github/pull_request_template.md), mô tả phần đã sửa và cách kiểm tra. Với thay đổi hợp đồng dùng chung, cập nhật tài liệu trong [`docs/contracts/`](docs/contracts/).
+3. **Cập nhật hướng dẫn chạy trong cùng PR.** Nếu thay đổi Dockerfile, Docker Compose, cấu hình hoặc dịch vụ làm đổi cách khởi động dự án, cập nhật README tổng với lệnh chạy từ thư mục gốc, các bước chuẩn bị cấu hình và đường dẫn tới hướng dẫn chi tiết. Ghi cổng dịch vụ, migration hoặc cách xem log trong README của thư mục liên quan khi cần.
+4. **Review rồi merge.** Xử lý hết yêu cầu sửa và xung đột, chạy build/test phù hợp và chờ các kiểm tra GitHub bắt buộc đạt nếu có. Leader hoặc người được phân quyền merge vào nhánh nhóm sau khi PR có ít nhất một approval từ reviewer liên quan.
+5. **Tích hợp vào `main`.** Khi nhánh nhóm sẵn sàng, mở PR từ nhánh đó vào `main` để PM review trước khi merge. Không push trực tiếp lên `main`.
 
-1. Tạo nhánh riêng và mở Pull Request vào nhánh đích của nhóm để được review trước khi merge. Không push trực tiếp lên `main`.
-2. Thống nhất và cập nhật hợp đồng trong [`docs/contracts/`](docs/contracts/) khi chỉnh định dạng bản tin hoặc giao diện API dùng chung.
-3. Giữ mật khẩu, token, khóa và file `.env` ngoài Git. Dùng [`infra/.env.example`](infra/.env.example) để xem tên các biến môi trường.
+| Nhóm | Nhánh chung | Người review |
+| --- | --- | --- |
+| Web | `dev/web` | @VietVyIT |
+| Backend | `dev/backend` | @UTH-CHAT/team-1-web-backend |
+| Android | `dev/mobile-android` | @manltd0186-ux |
+| iOS | `dev/mobile-ios` | @hoangphuc348589-hub |
