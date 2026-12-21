@@ -29,8 +29,9 @@ Mở `http://localhost:5173` để xem bản Web với dữ liệu mẫu. Hướ
 
 1. **Tạo nhánh riêng.** Cập nhật nhánh chung của nhóm rồi tạo nhánh `feat/<noi-dung>` hoặc `fix/<noi-dung>` từ đó. Commit và push lên nhánh riêng.
 2. **Mở Pull Request vào nhánh của nhóm.** Điền [mẫu PR](.github/pull_request_template.md), mô tả phần đã sửa và cách kiểm tra. Với thay đổi hợp đồng dùng chung, cập nhật tài liệu trong [`docs/contracts/`](docs/contracts/).
-3. **Review rồi merge.** Xử lý hết yêu cầu sửa và xung đột, chạy build/test phù hợp và chờ các kiểm tra GitHub bắt buộc đạt nếu có. Leader hoặc người được phân quyền merge vào nhánh nhóm sau khi PR có ít nhất một approval từ reviewer liên quan.
-4. **Tích hợp vào `main`.** Khi nhánh nhóm sẵn sàng, mở PR từ nhánh đó vào `main` để PM review trước khi merge. Không push trực tiếp lên `main`.
+3. **Cập nhật hướng dẫn chạy trong cùng PR.** Nếu thay đổi Dockerfile, Docker Compose, cấu hình hoặc dịch vụ làm đổi cách khởi động dự án, cập nhật README tổng với lệnh chạy từ thư mục gốc, các bước chuẩn bị cấu hình và đường dẫn tới hướng dẫn chi tiết. Ghi cổng dịch vụ, migration hoặc cách xem log trong README của thư mục liên quan khi cần.
+4. **Review rồi merge.** Xử lý hết yêu cầu sửa và xung đột, chạy build/test phù hợp và chờ các kiểm tra GitHub bắt buộc đạt nếu có. Leader hoặc người được phân quyền merge vào nhánh nhóm sau khi PR có ít nhất một approval từ reviewer liên quan.
+5. **Tích hợp vào `main`.** Khi nhánh nhóm sẵn sàng, mở PR từ nhánh đó vào `main` để PM review trước khi merge. Không push trực tiếp lên `main`.
 
 | Nhóm | Nhánh chung | Người review |
 | --- | --- | --- |
