@@ -25,6 +25,16 @@ Mở `http://localhost:5173` để xem bản Web với dữ liệu mẫu. Hướ
 | [`infra/`](infra/) | Docker Compose cho MySQL, Redis và MinIO |
 | [`docs/contracts/`](docs/contracts/) | Định dạng bản tin dùng chung |
 
-## Đóng góp
+## Quy trình gửi Pull Request và merge
 
-Tạo nhánh riêng cho mỗi thay đổi và mở Pull Request vào nhánh của nhóm để review. Với Android, dùng `dev/mobile-android`. Với iOS, dùng `dev/mobile-ios`. Các thay đổi vào `main` đi qua Pull Request.
+1. **Tạo nhánh riêng.** Cập nhật nhánh chung của nhóm rồi tạo nhánh `feat/<noi-dung>` hoặc `fix/<noi-dung>` từ đó. Commit và push lên nhánh riêng.
+2. **Mở Pull Request vào nhánh của nhóm.** Điền [mẫu PR](.github/pull_request_template.md), mô tả phần đã sửa và cách kiểm tra. Với thay đổi hợp đồng dùng chung, cập nhật tài liệu trong [`docs/contracts/`](docs/contracts/).
+3. **Review rồi merge.** Xử lý hết yêu cầu sửa và xung đột, chạy build/test phù hợp và chờ các kiểm tra GitHub bắt buộc đạt nếu có. Leader hoặc người được phân quyền merge vào nhánh nhóm sau khi PR có ít nhất một approval từ reviewer liên quan.
+4. **Tích hợp vào `main`.** Khi nhánh nhóm sẵn sàng, mở PR từ nhánh đó vào `main` để PM review trước khi merge. Không push trực tiếp lên `main`.
+
+| Nhóm | Nhánh chung | Người review |
+| --- | --- | --- |
+| Web | `dev/web` | @VietVyIT |
+| Backend | `dev/backend` | @UTH-CHAT/team-1-web-backend |
+| Android | `dev/mobile-android` | @manltd0186-ux |
+| iOS | `dev/mobile-ios` | @hoangphuc348589-hub |
