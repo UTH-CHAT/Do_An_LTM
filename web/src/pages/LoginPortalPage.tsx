@@ -1,15 +1,27 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { App as ChatWorkspace } from '@/components/ChatWorkspace';
 import { LoginPage } from '@/components/LoginPage';
-import type { AuthenticatedAccount } from '@/services/login';
+import { AdminLayout } from '@/layouts/AdminLayout';
+import { canAccessAdmin, type AuthenticatedAccount } from '@/services/login';
 import '@/styles/app.css';
+
+type PortalContext = { account: AuthenticatedAccount; onLogout: () => void };
+
+function isAdminPath(path: string) {
+  return /^\/admin(?:\/|$)/i.test(path);
+}
+
+export function AdminPortal() {
+  const { account, onLogout } = useOutletContext<PortalContext>();
+  if (!canAccessAdmin(account)) return <Navigate to="/chat" replace />;
+  return <AdminLayout account={account} onLogout={onLogout} />;
+}
 
 export function LoginPortalPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [account, setAccount] = useState<AuthenticatedAccount | null>(null);
-
   const [friendEmail, setFriendEmail] = useState<string>();
 
   useEffect(() => {
@@ -21,8 +33,7 @@ export function LoginPortalPage() {
       return;
     }
 
-    document.title =
-      account.role === 'admin' ? 'Trang quản trị | UTH CHAT' : 'Trò chuyện | UTH CHAT';
+    document.title = canAccessAdmin(account) ? 'Trang quản trị | UTH CHAT' : 'Trò chuyện | UTH CHAT';
   }, [account]);
 
   function handleSuccess(authenticated: AuthenticatedAccount) {
@@ -30,10 +41,23 @@ export function LoginPortalPage() {
       setFriendEmail(location.state.friendEmail);
     }
     setAccount(authenticated);
-    const inviteSearch = location.pathname === '/chat' && new URLSearchParams(location.search).has('invite')
-      ? location.search
-      : '';
-    navigate(authenticated.role === 'admin' ? '/admin' : `/chat${inviteSearch}`, { replace: true });
+
+    if (canAccessAdmin(authenticated)) {
+      if (!isAdminPath(location.pathname)) navigate('/admin', { replace: true });
+      return;
+    }
+
+    const params = new URLSearchParams(location.search);
+    const legacyGroupsRoute =
+      location.pathname === '/groups'
+      || params.get('tab') === 'groups'
+      || params.get('filter') === 'group';
+    const nextParams = new URLSearchParams();
+    const invite = location.pathname === '/chat' ? params.get('invite') : null;
+    if (invite) nextParams.set('invite', invite);
+    if (legacyGroupsRoute) nextParams.set('filter', 'group');
+    const query = nextParams.toString();
+    navigate(`/chat${query ? `?${query}` : ''}`, { replace: true });
   }
 
   function handleLogout() {
@@ -42,25 +66,11 @@ export function LoginPortalPage() {
     navigate('/login', { replace: true });
   }
 
-  if (!account) {
-    return <LoginPage onSuccess={handleSuccess} />;
+  if (!account) return <LoginPage onSuccess={handleSuccess} initialRole={isAdminPath(location.pathname) ? 'admin' : 'student'} />;
+  if (isAdminPath(location.pathname)) {
+    return <Outlet context={{ account, onLogout: handleLogout } satisfies PortalContext} />;
   }
-
-  if (account.role === 'admin') {
-    return (
-      <main className="login-page">
-        <section className="login-admin-demo" aria-labelledby="admin-demo-title">
-          <h1 id="admin-demo-title" className="login-title">
-            Trang quản trị demo
-          </h1>
-          <p>Xin chào, {account.displayName || account.identifier}.</p>
-          <button type="button" className="login-submit" onClick={handleLogout}>
-            Đăng xuất
-          </button>
-        </section>
-      </main>
-    );
-  }
-
+  if (canAccessAdmin(account)) return <Navigate to="/admin" replace />;
+  if (location.pathname === '/groups') return <Navigate to="/chat?filter=group" replace />;
   return <ChatWorkspace initialFriendEmail={friendEmail} onLogout={handleLogout} />;
 }

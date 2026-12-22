@@ -42,6 +42,9 @@ export interface InstantMeetingOptions {
 
 interface MeetingsPanelProps {
   meetings: MeetingItem[];
+  calendarRooms: MeetingItem[];
+  calendarEntries: { id: string; title: string; time: string }[];
+  onOpenCalendarEvent: (id: string) => void;
   reminderMeetings: MeetingItem[];
   dismissedReminderIds: Set<string>;
   now: Date;
@@ -101,6 +104,9 @@ function formatMeetingTimeLabel(meeting: MeetingItem, todayIso: string): string 
 
 export function MeetingsPanel({
   meetings,
+  calendarRooms,
+  calendarEntries,
+  onOpenCalendarEvent,
   reminderMeetings,
   dismissedReminderIds,
   now,
@@ -174,10 +180,12 @@ export function MeetingsPanel({
     };
   }, [menuOpen]);
 
+  const joinableMeetings = useMemo(() => [...meetings, ...calendarRooms], [meetings, calendarRooms]);
+
   // Handle ?meet=<code> deep link or "Vào phòng" from reminder bar
   useEffect(() => {
     if (!autoOpenCode) return;
-    const found = meetings.find(
+    const found = joinableMeetings.find(
       (m) => m.code.toLowerCase() === autoOpenCode.toLowerCase() && !isMeetingEnded(m, now),
     );
     if (found) {
@@ -188,7 +196,7 @@ export function MeetingsPanel({
       setJoinOpen(true);
     }
     onClearAutoOpenCode?.();
-  }, [autoOpenCode, meetings, now, onClearAutoOpenCode]);
+  }, [autoOpenCode, joinableMeetings, now, onClearAutoOpenCode]);
 
   const todayIso = getTodayIso(now);
   const todayDayNumber = now.getDate();
@@ -208,13 +216,13 @@ export function MeetingsPanel({
   );
 
   const lobbyMeeting = useMemo(
-    () => meetings.find((m) => m.id === lobbyMeetingId) ?? null,
-    [meetings, lobbyMeetingId],
+    () => joinableMeetings.find((m) => m.id === lobbyMeetingId && (!m.scheduledEndAt || !isMeetingEnded(m, now))) ?? null,
+    [joinableMeetings, lobbyMeetingId, now],
   );
 
   const roomMeeting = useMemo(
-    () => (activeRoom ? meetings.find((m) => m.id === activeRoom.meetingId) ?? null : null),
-    [meetings, activeRoom],
+    () => (activeRoom ? joinableMeetings.find((m) => m.id === activeRoom.meetingId) ?? null : null),
+    [joinableMeetings, activeRoom],
   );
 
   const copyLink = (link: string) => {
@@ -278,7 +286,7 @@ export function MeetingsPanel({
       setJoinError('Vui lòng nhập mã phòng hoặc dán liên kết.');
       return;
     }
-    const found = meetings.find((m) => m.code.toLowerCase() === code);
+    const found = joinableMeetings.find((m) => m.code.toLowerCase() === code);
     if (!found) {
       setJoinError(`Không tìm thấy phòng họp có mã "${code}".`);
       return;
@@ -308,6 +316,11 @@ export function MeetingsPanel({
     meeting: MeetingItem,
     options: { micOn: boolean; cameraOn: boolean; email: string },
   ) => {
+    if (meeting.scheduledEndAt && isMeetingEnded(meeting, new Date())) {
+      setLobbyMeetingId(null);
+      onNotify('Buổi họp này đã kết thúc.');
+      return;
+    }
     setLobbyMeetingId(null);
     onEnterMeetingLive(meeting.id);
     setActiveRoom({
@@ -414,6 +427,22 @@ export function MeetingsPanel({
       {/* Main Content: centered vertically and horizontally on desktop, clean top-scroll on mobile */}
       <div className="flex flex-1 overflow-y-auto overflow-x-hidden px-3.5 py-4 sm:px-8 sm:py-7">
         <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 sm:gap-6 lg:my-auto">
+          {calendarEntries.length > 0 && (
+            <section aria-label="Cuộc họp từ Lịch" className="rounded-xl border border-border bg-card p-4">
+              <h2 className="mb-2 font-semibold">Cuộc họp từ Lịch</h2>
+              <ul className="grid gap-2">
+                {calendarEntries.map((entry) => (
+                  <li key={entry.id}>
+                    <button type="button" className="w-full rounded-lg border border-border px-3 py-2 text-left hover:bg-muted"
+                      onClick={() => onOpenCalendarEvent(entry.id)}>
+                      <strong className="block break-words">{entry.title}</strong>
+                      <span className="text-sm text-muted-foreground">{entry.time}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {/* Reminder Strip (10 minutes before start OR late after start) directly above the 2 columns */}
           {visibleReminders.length > 0 && (
             <div className="flex flex-col gap-3" role="region" aria-label="Nhắc lịch họp">
@@ -979,6 +1008,8 @@ export function MeetingsPanel({
 
       {/* Pre-join Lobby Dialog */}
       <MeetingLobbyDialog
+        key={lobbyMeeting?.scheduledEndAt ? lobbyMeeting.id : 'default'}
+        initialMicOn={!lobbyMeeting?.scheduledEndAt}
         meeting={lobbyMeeting}
         open={Boolean(lobbyMeeting)}
         defaultEmail={userEmail}

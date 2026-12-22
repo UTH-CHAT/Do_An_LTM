@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { directoryUsers, type DirectoryUser } from '@/data/mockChat';
+import { MAX_GROUP_MEMBERS } from '@/data/groupMembership';
 import { useDebounce } from '@/hooks/useDebounce';
 import { cn } from '@/lib/utils';
 
@@ -78,6 +79,10 @@ export function CreateGroupDialog({
   }
 
   function toggleMember(userId: string) {
+    if (!selectedIds.includes(userId) && selectedIds.length >= MAX_GROUP_MEMBERS - 1) {
+      setError(`Nhóm chỉ hỗ trợ tối đa ${MAX_GROUP_MEMBERS} thành viên (bao gồm bạn).`);
+      return;
+    }
     setError(null);
     setSelectedIds((prev) =>
       prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId],

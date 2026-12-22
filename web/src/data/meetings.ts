@@ -42,6 +42,7 @@ export interface MeetingItem {
   date: string; // YYYY-MM-DD
   startTime: string; // HH:mm
   endTime: string; // HH:mm
+  scheduledEndAt?: string;
   hostUserId: string;
   hostName: string;
   hostEmail: string;
@@ -156,10 +157,20 @@ export function parseMeetingDateTime(date: string, time: string): Date {
   return new Date(y || 1970, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0);
 }
 
+export function parseMeetingEndDateTime(meeting: Pick<MeetingItem, 'date' | 'startTime' | 'endTime' | 'scheduledEndAt'>): Date {
+  if (meeting.scheduledEndAt) return new Date(meeting.scheduledEndAt);
+  const startDateTime = parseMeetingDateTime(meeting.date, meeting.startTime);
+  const endDateTime = parseMeetingDateTime(meeting.date, meeting.endTime);
+  // Handle schedules crossing midnight (e.g. 23:30 -> 00:30)
+  if (endDateTime.getTime() <= startDateTime.getTime()) {
+    endDateTime.setDate(endDateTime.getDate() + 1);
+  }
+  return endDateTime;
+}
+
 export function isMeetingEnded(meeting: MeetingItem, now: Date): boolean {
   if (meeting.status === 'ended' || meeting.status === 'cancelled') return true;
-  if (meeting.status === 'live') return false;
-  const endDateTime = parseMeetingDateTime(meeting.date, meeting.endTime);
+  const endDateTime = parseMeetingEndDateTime(meeting);
   return now.getTime() >= endDateTime.getTime();
 }
 
@@ -178,8 +189,15 @@ export function getMeetingReminderState(
   now: Date,
 ): MeetingReminderState | null {
   if (isMeetingEnded(meeting, now)) return null;
+
   const startDateTime = parseMeetingDateTime(meeting.date, meeting.startTime);
-  const diffMs = startDateTime.getTime() - now.getTime();
+  const endDateTime = parseMeetingEndDateTime(meeting);
+  const nowMs = now.getTime();
+
+  // Quá giờ kết thúc đã hẹn -> tuyệt đối không nhắc nữa
+  if (nowMs >= endDateTime.getTime()) return null;
+
+  const diffMs = startDateTime.getTime() - nowMs;
 
   // Sắp tới giờ (còn <= 10 phút)
   if (diffMs > 0 && diffMs <= 10 * 60 * 1000) {
@@ -189,8 +207,8 @@ export function getMeetingReminderState(
     };
   }
 
-  // Đã qua giờ bắt đầu nhưng chưa kết thúc -> bị trễ
-  if (diffMs <= 0) {
+  // Đã qua giờ bắt đầu nhưng vẫn trong khung giờ đã hẹn (start <= now < end) -> bị trễ
+  if (diffMs <= 0 && nowMs < endDateTime.getTime()) {
     return {
       kind: 'late',
       minutes: Math.max(1, Math.floor(Math.abs(diffMs) / 60000)),

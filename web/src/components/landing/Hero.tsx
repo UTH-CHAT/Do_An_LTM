@@ -6,7 +6,7 @@ export function Hero() {
   return <section className="hero" id="trang-chu">
     <div className="frame">
       <div className="intro">
-        <Label tone="-lime">DÀNH CHO SINH VIÊN UTH</Label>
+        <Label tone="-lime">KẾT NỐI NỘI BỘ UTH</Label>
         <h1><span className="uth-line uth-hero-a">CHUNG TRƯỜNG.</span>
           <span className="uth-line uth-hero-b">CHUNG SÓNG.</span></h1>
         <p className="uth-lead">Nhắn tin với lớp, gọi video cho nhóm đồ án hay rủ <br />hội bạn ra sân sau giờ học. Tất cả trên UTH CHAT.</p>

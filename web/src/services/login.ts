@@ -8,8 +8,13 @@ interface LoginCredentials {
 
 export interface AuthenticatedAccount {
   role: AccountRole;
+  roles?: readonly string[];
   identifier: string;
   displayName?: string;
+}
+
+export function canAccessAdmin(account: AuthenticatedAccount): boolean {
+  return account.roles?.some(role => role === 'ADMIN' || role === 'SYSTEM_ADMIN') ?? false;
 }
 
 type LoginResult =
@@ -27,7 +32,7 @@ const demoStudent: DemoAccount = {
 };
 
 const demoAdmin: DemoAccount = {
-  account: { role: 'admin', identifier: 'admin', displayName: 'Quản trị viên demo' },
+  account: { role: 'admin', roles: ['SYSTEM_ADMIN'], identifier: 'admin', displayName: 'Quản trị viên' },
   password: 'admin123',
 };
 

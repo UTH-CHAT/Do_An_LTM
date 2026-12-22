@@ -2,16 +2,19 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
+  Crown,
   Download,
   ExternalLink,
   FileText,
   Film,
   Image as ImageIcon,
   Link2,
+  LogOut,
   Mic,
   Play,
   ShieldOff,
   Trash2,
+  TriangleAlert,
   Video,
 } from 'lucide-react';
 import {
@@ -23,6 +26,7 @@ import {
 } from '@/data/mockChat';
 import { saveFileWithPicker } from '@/lib/download';
 import { cn } from '@/lib/utils';
+import { GroupDialogContent } from '@/components/chat/GroupDialogContent';
 import { Button } from './ui/button';
 import {
   Dialog,
@@ -62,7 +66,12 @@ interface GroupDetailsProps {
   onOpenSettings: () => void;
   onToggleBlock: () => void;
   onDeleteConversation: () => void;
+  onTransferOwnership: (memberId: string) => boolean;
+  onLeaveGroup: () => boolean;
+  onDissolveGroup: () => boolean;
 }
+
+type ConfirmAction = 'block' | 'delete' | 'leave' | 'dissolve' | 'transfer-required';
 
 export function GroupDetails({
   conversation,
@@ -77,12 +86,21 @@ export function GroupDetails({
   onOpenSettings,
   onToggleBlock,
   onDeleteConversation,
+  onTransferOwnership,
+  onLeaveGroup,
+  onDissolveGroup,
 }: GroupDetailsProps) {
   const memberCount = conversation.isGroup ? members.length : 2;
+  const currentMember = members.find((member) => member.userId === CURRENT_USER_ID);
+  const transferCandidates = members.filter((member) => member.groupRole === 'MEMBER');
   const [view, setView] = useState<'overview' | 'shared'>('overview');
   const [sharedTab, setSharedTab] = useState<SharedTab>('media');
   const [previewItem, setPreviewItem] = useState<SharedFileItem | null>(null);
-  const [confirmDialog, setConfirmDialog] = useState<'block' | 'delete' | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmAction | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [memberToTransfer, setMemberToTransfer] = useState<string | null>(null);
+  const [transferError, setTransferError] = useState('');
   const [copying, setCopying] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
@@ -147,6 +165,57 @@ export function GroupDetails({
       setCopyStatus('Hãy chọn và sao chép link mời bên dưới.');
     }
     setCopying(false);
+  }
+
+  function openConfirm(action: ConfirmAction) {
+    setActionError('');
+    setConfirmDialog(action);
+  }
+
+  function openTransferDialog() {
+    setMemberToTransfer(null);
+    setTransferError('');
+    setTransferOpen(true);
+  }
+
+  function handleConfirmAction() {
+    const action = confirmDialog;
+    if (!action) return;
+    if (action === 'block') {
+      setConfirmDialog(null);
+      onToggleBlock();
+      return;
+    }
+    if (action === 'delete') {
+      setConfirmDialog(null);
+      onDeleteConversation();
+      return;
+    }
+    if (action === 'transfer-required') {
+      setConfirmDialog(null);
+      openTransferDialog();
+      return;
+    }
+    if (action === 'leave') {
+      if (onLeaveGroup()) setConfirmDialog(null);
+      else setActionError('Không thể rời nhóm. Vui lòng thử lại.');
+      return;
+    }
+    if (action === 'dissolve') {
+      if (onDissolveGroup()) setConfirmDialog(null);
+      else setActionError('Không thể giải tán nhóm. Vui lòng thử lại.');
+    }
+  }
+
+  function handleConfirmTransfer() {
+    if (!memberToTransfer) return;
+    if (onTransferOwnership(memberToTransfer)) {
+      setTransferOpen(false);
+      setMemberToTransfer(null);
+      setTransferError('');
+    } else {
+      setTransferError('Không thể chuyển quyền chủ nhóm. Vui lòng thử lại.');
+    }
   }
 
   if (view === 'shared') {
@@ -459,11 +528,16 @@ export function GroupDetails({
           size="large"
         />
         <strong>{conversation.name}</strong>
-        <small>
+        <small className="block">
           {conversation.isGroup
             ? `Nhóm · ${memberCount} thành viên`
             : 'Cuộc trò chuyện cá nhân 1-1'}
         </small>
+        {conversation.isGroup && currentMember && (
+          <small className="block">
+            Vai trò của bạn: {currentMember.groupRole === 'OWNER' ? 'Chủ nhóm' : 'Thành viên'}
+          </small>
+        )}
       </div>
 
       {conversation.isGroup && (
@@ -506,6 +580,17 @@ export function GroupDetails({
               <span>Thêm thành viên</span>
               <Icon name="chevronRight" />
             </button>
+            {conversation.isGroup && memberCount > 1 && (
+              <button
+                type="button"
+                className="detailrow cursor-pointer"
+                onClick={openTransferDialog}
+              >
+                <Crown size={20} aria-hidden="true" />
+                <span>Chuyển quyền chủ nhóm</span>
+                <Icon name="chevronRight" />
+              </button>
+            )}
             <button
               type="button"
               className="detailrow cursor-pointer"
@@ -551,6 +636,30 @@ export function GroupDetails({
 
         <div className="my-2 h-px bg-border/70" />
 
+        {conversation.isGroup && (
+          <button
+            type="button"
+            className="detailrow detailrow-warn cursor-pointer"
+            onClick={() => openConfirm(!canManageGroup || memberCount <= 1 ? 'leave' : 'transfer-required')}
+          >
+            <LogOut size={20} className="text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span className="text-amber-700 dark:text-amber-400">Rời nhóm</span>
+            <Icon name="chevronRight" />
+          </button>
+        )}
+
+        {conversation.isGroup && canManageGroup && (
+          <button
+            type="button"
+            className="detailrow detailrow-danger cursor-pointer"
+            onClick={() => openConfirm('dissolve')}
+          >
+            <TriangleAlert size={20} className="text-destructive" aria-hidden="true" />
+            <span className="text-destructive">Giải tán nhóm</span>
+            <Icon name="chevronRight" />
+          </button>
+        )}
+
         {!conversation.isGroup && (
           <button
             type="button"
@@ -580,58 +689,167 @@ export function GroupDetails({
         <button
           type="button"
           className="detailrow detailrow-danger cursor-pointer"
-          onClick={() => setConfirmDialog('delete')}
+          onClick={() => openConfirm('delete')}
         >
           <Trash2 size={20} className="text-destructive" aria-hidden="true" />
-          <span className="text-destructive">Xóa đoạn chat</span>
+          <span className="text-destructive">
+            {conversation.isGroup ? 'Xóa đoạn chat khỏi danh sách' : 'Xóa đoạn chat'}
+          </span>
         </button>
       </div>
 
-      {/* Dialog xác nhận Chặn hoặc Xóa đoạn chat */}
+      {/* Dialog xác nhận Chặn, Xóa đoạn chat, Rời nhóm hoặc Giải tán nhóm */}
       <Dialog
         open={confirmDialog !== null}
         onOpenChange={(open) => {
-          if (!open) setConfirmDialog(null);
+          if (!open) {
+            setConfirmDialog(null);
+            setActionError('');
+          }
         }}
       >
         <DialogContent className="max-w-sm rounded-2xl">
           <DialogHeader>
             <DialogTitle>
-              {confirmDialog === 'block'
-                ? `Chặn ${conversation.name}?`
-                : `Xóa đoạn chat với ${conversation.name}?`}
+              {confirmDialog === 'block' && `Chặn ${conversation.name}?`}
+              {confirmDialog === 'delete' && (
+                conversation.isGroup
+                  ? `Xóa đoạn chat với ${conversation.name} khỏi danh sách?`
+                  : `Xóa đoạn chat với ${conversation.name}?`
+              )}
+              {confirmDialog === 'leave' && `Rời nhóm ${conversation.name}?`}
+              {confirmDialog === 'dissolve' && `Giải tán nhóm ${conversation.name}?`}
+              {confirmDialog === 'transfer-required' && 'Chuyển quyền chủ nhóm trước khi rời'}
             </DialogTitle>
             <DialogDescription>
               {confirmDialog === 'block'
-                ? 'Bạn và người này sẽ không thể gửi tin nhắn hoặc gọi điện cho nhau cho đến khi bạn bỏ chặn.'
-                : 'Toàn bộ lịch sử tin nhắn và tệp trong đoạn chat này sẽ bị xóa khỏi danh sách của bạn.'}
+                && 'Bạn và người này sẽ không thể gửi tin nhắn hoặc gọi điện cho nhau cho đến khi bạn bỏ chặn.'}
+              {confirmDialog === 'delete'
+                && (conversation.isGroup
+                  ? 'Đoạn chat và lịch sử hiển thị trên thiết bị của bạn sẽ bị xóa khỏi danh sách. Bạn vẫn là thành viên của nhóm — thao tác này không rời hay giải tán nhóm.'
+                  : 'Toàn bộ lịch sử tin nhắn và tệp trong đoạn chat này sẽ bị xóa khỏi danh sách của bạn.')}
+              {confirmDialog === 'leave'
+                && (canManageGroup
+                  ? 'Bạn là thành viên cuối cùng của nhóm. Rời nhóm sẽ giải tán nhóm này và không thể khôi phục.'
+                  : 'Bạn sẽ không còn nhận tin nhắn, tệp và thông báo từ nhóm này. Nhóm vẫn tiếp tục hoạt động với các thành viên còn lại.')}
+              {confirmDialog === 'dissolve'
+                && 'Nhóm sẽ bị giải tán cho tất cả thành viên, không thể nhận tin nhắn mới và không thể khôi phục.'}
+              {confirmDialog === 'transfer-required'
+                && 'Nhóm còn thành viên khác. Chủ nhóm cần chuyển quyền chủ nhóm cho một thành viên khác trước khi rời nhóm.'}
             </DialogDescription>
           </DialogHeader>
+          {actionError && (
+            <p role="alert" className="text-sm text-destructive">{actionError}</p>
+          )}
           <DialogFooter className="mt-2 gap-2">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setConfirmDialog(null)}
+              onClick={() => {
+                setConfirmDialog(null);
+                setActionError('');
+              }}
             >
               Hủy
             </Button>
             <Button
               type="button"
-              onClick={() => {
-                const action = confirmDialog;
-                setConfirmDialog(null);
-                if (action === 'block') {
-                  onToggleBlock();
-                } else if (action === 'delete') {
-                  onDeleteConversation();
-                }
-              }}
+              onClick={handleConfirmAction}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {confirmDialog === 'block' ? 'Xác nhận chặn' : 'Xóa đoạn chat'}
+              {confirmDialog === 'block' && 'Xác nhận chặn'}
+              {confirmDialog === 'delete' && 'Xóa đoạn chat'}
+              {confirmDialog === 'leave' && (canManageGroup ? 'Rời và giải tán nhóm' : 'Rời nhóm')}
+              {confirmDialog === 'dissolve' && 'Giải tán nhóm'}
+              {confirmDialog === 'transfer-required' && 'Chuyển quyền chủ nhóm'}
             </Button>
           </DialogFooter>
         </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={transferOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setTransferOpen(false);
+            setMemberToTransfer(null);
+            setTransferError('');
+          }
+        }}
+      >
+        <GroupDialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Chuyển quyền chủ nhóm</DialogTitle>
+            <DialogDescription>
+              Chọn một thành viên để trở thành chủ nhóm mới của {conversation.name}. Sau khi chuyển, bạn sẽ trở thành thành viên thường.
+            </DialogDescription>
+          </DialogHeader>
+          {transferCandidates.length === 0 ? (
+            <p className="rounded-xl border border-border py-8 text-center text-sm text-muted-foreground">
+              Nhóm chưa có thành viên nào khác để nhận quyền chủ nhóm.
+            </p>
+          ) : (
+            <div className="space-y-1 rounded-xl border border-border p-1.5">
+              {transferCandidates.map((member) => {
+                const selected = memberToTransfer === member.id;
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setMemberToTransfer(member.id);
+                      setTransferError('');
+                    }}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-uth-mint-soft/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line dark:hover:bg-uth-deeper/50',
+                      selected && 'bg-uth-mint-soft dark:bg-uth-deeper/70',
+                    )}
+                  >
+                    <AvatarBadge kind={member.avatarKind} initials={member.initials} size="tiny" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-foreground">{member.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        MEMBER{member.department ? ` · ${member.department}` : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={cn(
+                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+                        selected ? 'border-uth-deep bg-uth-deep text-white' : 'border-input bg-background',
+                      )}
+                    >
+                      {selected && <span className="h-2 w-2 rounded-full bg-white" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {transferError && (
+            <p role="alert" className="text-sm text-destructive">{transferError}</p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setTransferOpen(false);
+                setMemberToTransfer(null);
+                setTransferError('');
+              }}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              disabled={!memberToTransfer}
+              onClick={handleConfirmTransfer}
+            >
+              Chuyển quyền
+            </Button>
+          </DialogFooter>
+        </GroupDialogContent>
       </Dialog>
     </aside>
   );

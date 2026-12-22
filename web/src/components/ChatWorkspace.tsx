@@ -34,6 +34,7 @@ import {
   createGroupMessage,
   createLocalId,
   findCurrentGroupOwner,
+  MAX_GROUP_MEMBERS,
   memberFromDirectory,
 } from '@/data/groupMembership';
 import {
@@ -52,6 +53,14 @@ import {
   type MessageReplyRef,
   type SharedFileItem,
 } from '@/data/mockChat';
+
+import { CalendarPanel } from './calendar/CalendarPanel';
+import { CalendarEventCard, EventDetailModal } from './calendar/EventDetails';
+import { EventEditor, type EventDraft } from './calendar/EventEditor';
+import {
+  canViewEvent, dueFixtureReminders, eventState, eventTime, fixtureMeeting, loadCalendarFixture, saveCalendarFixture,
+  type CalendarEvent,
+} from '@/data/calendarFixture';
 
 const THEME_KEY = 'uth-chat-dark-mode';
 const WORKSPACE_STORAGE_KEY = 'uth-chat-workspace-v1';
@@ -151,7 +160,9 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
   });
   const [activeTab, setActiveTab] = useState<NavTab>(initialFriendEmail ? 'contacts' : 'chat');
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<FilterMode>('all');
+  const [filter, setFilter] = useState<FilterMode>(() =>
+    searchParams.get('filter') === 'group' ? 'group' : 'all',
+  );
   const [draftsByConv, setDraftsByConv] = useState<Record<string, string>>(loadDrafts);
   const [panelOpen, setPanelOpen] = useState(true);
   const [compactLayout, setCompactLayout] =
@@ -166,6 +177,9 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
     conversationId: string;
     mode: CallMode;
   } | null>(null);
+  const [calendarEvents, setCalendarEvents] = useState(loadCalendarFixture);
+  const [calendarDialog, setCalendarDialog] = useState<{ day: string; id?: string } | { id: string } | null>(null);
+  const calendarFocus = useRef<HTMLElement | null>(null);
   const [meetings, setMeetings] = useState<MeetingItem[]>(loadMeetings);
   const [meetingNow, setMeetingNow] = useState<Date>(() => new Date());
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set());
@@ -674,8 +688,12 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
       filesByConv: { ...current.filesByConv, [newId]: [] },
     });
     if (filter === 'direct') setFilter('all');
+    setActiveTab('chat');
+    setGroupManagerState(null);
     setSearch('');
     setMobileListOpen(false);
+    setMobileDetailsOpen(false);
+    setMeetingNotice(`Đã tạo nhóm "${payload.name}".`);
   }
 
   function getOwnedGroup(conversationId: string) {
@@ -719,10 +737,13 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
     const group = getOwnedGroup(conversationId);
     if (!group) return false;
     const existingIds = new Set(group.members.map((member) => member.userId));
-    const additions = directoryUsers
-      .filter((user) => userIds.includes(user.id) && !existingIds.has(user.id))
-      .map((user) => memberFromDirectory(conversationId, user));
-    if (!additions.length) return false;
+    const candidates = directoryUsers.filter(
+      (user) => userIds.includes(user.id) && !existingIds.has(user.id),
+    );
+    if (!candidates.length || group.members.length + candidates.length > MAX_GROUP_MEMBERS) {
+      return false;
+    }
+    const additions = candidates.map((user) => memberFromDirectory(conversationId, user));
     const occurredAt = new Date().toISOString();
     return commitMembershipChange(conversationId, [...group.members, ...additions], additions.map(
       ({ userId, name }) => ({ type: 'member-added', actor: group.actor, member: { userId, name }, occurredAt }),
@@ -741,6 +762,37 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
     }]);
   }
 
+  function handleTransferOwnership(conversationId: string, memberId: string): boolean {
+    const group = getOwnedGroup(conversationId);
+    const target = group?.members.find((member) => member.id === memberId);
+    if (!group || !target || target.groupRole !== 'MEMBER') return false;
+    const nextMembers = group.members.map((member) => {
+      if (member.userId === group.actor.userId) {
+        return {
+          ...member,
+          groupRole: 'MEMBER' as const,
+          role: member.role === 'Chủ nhóm' ? 'Thành viên' : member.role,
+        };
+      }
+      if (member.id === memberId) {
+        return {
+          ...member,
+          groupRole: 'OWNER' as const,
+          role: member.role === 'Thành viên' ? 'Chủ nhóm' : member.role,
+        };
+      }
+      return member;
+    });
+    const transferred = commitMembershipChange(conversationId, nextMembers, [{
+      type: 'owner-transferred',
+      actor: group.actor,
+      member: { userId: target.userId, name: target.name },
+      occurredAt: new Date().toISOString(),
+    }]);
+    if (transferred) setMeetingNotice(`Đã chuyển quyền chủ nhóm cho ${target.name}.`);
+    return transferred;
+  }
+
   function handleUpdateGroup(conversationId: string, update: GroupInfoUpdate) {
     if (!getOwnedGroup(conversationId)) return false;
     const current = latestWorkspace.current;
@@ -753,6 +805,85 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
         avatarUrl: update.avatarUrl,
       } : item),
     }, true);
+  }
+
+  function clearDraft(conversationId: string) {
+    setDraftsByConv((prev) => {
+      if (!(conversationId in prev)) return prev;
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
+  }
+
+  function withoutConversation(current: PersistedWorkspace, conversationId: string): PersistedWorkspace {
+    const conversations = current.conversations.filter((item) => item.id !== conversationId);
+    const messagesByConv = { ...current.messagesByConv };
+    const membersByConv = { ...current.membersByConv };
+    const filesByConv = { ...current.filesByConv };
+    delete messagesByConv[conversationId];
+    delete membersByConv[conversationId];
+    delete filesByConv[conversationId];
+
+    return {
+      ...current,
+      conversations,
+      messagesByConv,
+      membersByConv,
+      filesByConv,
+      pinnedConvIdsByUser: {
+        ...current.pinnedConvIdsByUser,
+        [CURRENT_USER_ID]: (current.pinnedConvIdsByUser[CURRENT_USER_ID] ?? []).filter(
+          (id) => id !== conversationId,
+        ),
+      },
+      blockedConvIdsByUser: {
+        ...(current.blockedConvIdsByUser ?? {}),
+        [CURRENT_USER_ID]: (current.blockedConvIdsByUser?.[CURRENT_USER_ID] ?? []).filter(
+          (id) => id !== conversationId,
+        ),
+      },
+      selectedId:
+        current.selectedId === conversationId
+          ? (conversations[0]?.id ?? '')
+          : current.selectedId,
+    };
+  }
+
+  function handleLeaveGroup(conversationId: string): boolean {
+    const current = latestWorkspace.current;
+    const conversation = current.conversations.find(
+      (item) => item.id === conversationId && item.isGroup,
+    );
+    if (!conversation) return false;
+    const members = current.membersByConv[conversationId] ?? EMPTY_MEMBERS;
+    const me = members.find((member) => member.userId === CURRENT_USER_ID);
+    if (!me) return false;
+    // Owner phải chuyển quyền chủ nhóm trước khi rời nếu nhóm còn thành viên khác.
+    if (me.groupRole === 'OWNER' && members.length > 1) return false;
+    if (!commitWorkspace(withoutConversation(current, conversationId), true)) return false;
+    clearDraft(conversationId);
+    setGroupManagerState(null);
+    setMobileDetailsOpen(false);
+    setMeetingNotice(
+      me.groupRole === 'OWNER'
+        ? `Đã rời và giải tán nhóm "${conversation.name}".`
+        : `Đã rời nhóm "${conversation.name}".`,
+    );
+    return true;
+  }
+
+  function handleDissolveGroup(conversationId: string): boolean {
+    const group = getOwnedGroup(conversationId);
+    if (!group) return false;
+    if (!commitWorkspace(withoutConversation(latestWorkspace.current, conversationId), true)) {
+      return false;
+    }
+    clearDraft(conversationId);
+    setGroupManagerState(null);
+    setMobileDetailsOpen(false);
+    setMeetingNotice(`Đã giải tán nhóm "${group.conversation.name}".`);
+    return true;
   }
 
   async function handleCopyInvite(conversationId: string) {
@@ -830,6 +961,21 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
   }, [searchParams]);
 
   useEffect(() => {
+    const legacyGroupsTab = searchParams.get('tab') === 'groups';
+    const groupFilter = searchParams.get('filter') === 'group';
+    if (legacyGroupsTab || groupFilter) {
+      setActiveTab('chat');
+      setFilter('group');
+    }
+    if (legacyGroupsTab || searchParams.has('filter')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tab');
+      nextParams.delete('filter');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setMeetingNow(new Date()), 10000);
     return () => window.clearInterval(timer);
   }, []);
@@ -874,47 +1020,8 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
     const target = current.conversations.find((c) => c.id === conversationId);
     if (!target) return;
 
-    const nextConversations = current.conversations.filter((c) => c.id !== conversationId);
-    const nextMessages = { ...current.messagesByConv };
-    const nextMembers = { ...current.membersByConv };
-    const nextFiles = { ...current.filesByConv };
-    delete nextMessages[conversationId];
-    delete nextMembers[conversationId];
-    delete nextFiles[conversationId];
-
-    const nextPinned = (current.pinnedConvIdsByUser[CURRENT_USER_ID] ?? []).filter(
-      (id) => id !== conversationId,
-    );
-    const nextBlocked = (current.blockedConvIdsByUser?.[CURRENT_USER_ID] ?? []).filter(
-      (id) => id !== conversationId,
-    );
-
-    commitWorkspace({
-      ...current,
-      conversations: nextConversations,
-      messagesByConv: nextMessages,
-      membersByConv: nextMembers,
-      filesByConv: nextFiles,
-      pinnedConvIdsByUser: {
-        ...current.pinnedConvIdsByUser,
-        [CURRENT_USER_ID]: nextPinned,
-      },
-      blockedConvIdsByUser: {
-        ...(current.blockedConvIdsByUser ?? {}),
-        [CURRENT_USER_ID]: nextBlocked,
-      },
-      selectedId:
-        current.selectedId === conversationId
-          ? (nextConversations[0]?.id ?? '')
-          : current.selectedId,
-    });
-
-    setDraftsByConv((prev) => {
-      if (!(conversationId in prev)) return prev;
-      const next = { ...prev };
-      delete next[conversationId];
-      return next;
-    });
+    commitWorkspace(withoutConversation(current, conversationId));
+    clearDraft(conversationId);
     setGroupManagerState(null);
     setMobileDetailsOpen(false);
     setMeetingNotice(`Đã xóa đoạn chat với ${target.name}.`);
@@ -926,6 +1033,102 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
 
   function handleEndCall() {
     setActiveCall(null);
+  }
+
+  const calendarGroups = useMemo(() => conversations.filter((item) => item.isGroup).map((item) => ({
+    id: item.id, name: item.name, members: membersByConv[item.id] ?? EMPTY_MEMBERS,
+  })).filter((item) => item.members.some((member) => member.userId === CURRENT_USER_ID)), [conversations, membersByConv]);
+  const visibleEvents = useMemo(() => calendarEvents.filter((event) =>
+    canViewEvent(event, CURRENT_USER_ID, calendarGroups),
+  ), [calendarEvents, calendarGroups]);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const storedEvents = loadCalendarFixture();
+    const visibleIds = new Set(visibleEvents.map((event) => event.id));
+    const reminders = dueFixtureReminders(storedEvents, visibleIds, meetingNow);
+    if (!reminders.length) return;
+    const reminderIds = new Set(reminders.map((event) => event.id));
+    const next = storedEvents.map((event) => reminderIds.has(event.id)
+      ? { ...event, remindedAt: meetingNow.toISOString() } : event);
+    try {
+      saveCalendarFixture(next);
+    } catch {
+      return;
+    }
+    setCalendarEvents(next);
+    setMeetingNotice('Nhắc lịch mô phỏng · ' + reminders.map((event) => event.title).join(', '));
+  }, [meetingNow, visibleEvents]);
+
+  const selectedEvent = visibleEvents.find((event) => event.id === calendarDialog?.id);
+  const calendarRooms = useMemo(() => visibleEvents.flatMap((event) => {
+    const room = fixtureMeeting(event);
+    return room ? [room] : [];
+  }), [visibleEvents]);
+
+  function openCalendarDialog(dialog: NonNullable<typeof calendarDialog>) {
+    calendarFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setCalendarDialog(dialog);
+  }
+
+  function restoreCalendarFocus() {
+    if (calendarFocus.current?.isConnected) calendarFocus.current.focus();
+  }
+
+  function storeCalendarEvents(next: CalendarEvent[]) {
+    try {
+      saveCalendarFixture(next);
+    } catch {
+      throw new Error('Không lưu được dữ liệu mô phỏng trên trình duyệt. Vui lòng thử lại.');
+    }
+    setCalendarEvents(next);
+  }
+
+  function saveCalendarEvent(draft: EventDraft, id?: string) {
+    const existing = visibleEvents.find((event) => event.id === id);
+    if (id && (!existing || existing.organizerId !== CURRENT_USER_ID
+      || !['pending', 'due', 'upcoming', 'waiting'].includes(eventState(existing, new Date())))) {
+      throw new Error('Sự kiện không còn có thể chỉnh sửa.');
+    }
+    const changedTime = existing && (existing.start !== draft.start || existing.end !== draft.end);
+    const next: CalendarEvent = {
+      ...draft,
+      id: existing?.id ?? createLocalId(),
+      organizerId: CURRENT_USER_ID,
+      organizerName: userProfile.name,
+      room: existing?.room ?? (draft.kind === 'meeting' ? { id: 'calendar-' + createLocalId(), status: 'upcoming' } : undefined),
+      cancelled: false,
+      remindedAt: !changedTime && existing?.reminder === draft.reminder ? existing.remindedAt : undefined,
+      activity: existing ? (changedTime ? 'Đã đổi lịch sự kiện' : 'Đã cập nhật sự kiện') : 'Lời mời sự kiện',
+    };
+    const now = new Date();
+    const remindNow = dueFixtureReminders([next], new Set([next.id]), now).length > 0;
+    if (remindNow) next.remindedAt = now.toISOString();
+    storeCalendarEvents(existing ? calendarEvents.map((event) => event.id === id ? next : event) : [...calendarEvents, next]);
+    setCalendarDialog(null);
+    if (remindNow) {
+      setMeetingNotice('Nhắc lịch mô phỏng · ' + next.title);
+    } else {
+      setMeetingNotice((existing ? 'Đã cập nhật sự kiện mô phỏng · ' : 'Đã tạo sự kiện mô phỏng · ') + next.title);
+    }
+  }
+
+  function changeCalendarEvent(event: CalendarEvent, update: Partial<CalendarEvent>) {
+    try {
+      storeCalendarEvents(calendarEvents.map((item) => item.id === event.id ? { ...item, ...update } : item));
+      return true;
+    } catch (error) {
+      setMeetingNotice(error instanceof Error ? error.message : 'Không cập nhật được sự kiện.');
+      return false;
+    }
+  }
+
+  function openEventRoom(event: CalendarEvent) {
+    const state = eventState(event, new Date());
+    if (!event.room || (state !== 'live' && !(state === 'waiting' && event.organizerId === CURRENT_USER_ID))) return;
+    if (state === 'waiting' && !changeCalendarEvent(event, { room: { ...event.room, status: 'live' } })) return;
+    setCalendarDialog(null);
+    setActiveTab('calls');
+    setPendingMeetCode(event.room.id);
   }
 
   function clearMeetParam() {
@@ -1226,6 +1429,10 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
                 conversation={selectedConversation}
                 allConversations={conversations}
                 messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
+                eventCards={selectedConversation.isGroup ? visibleEvents.filter((event) => event.groupId === selectedConversation.id).map((event) => (
+                  <CalendarEventCard key={event.id} event={event} groupName={selectedConversation.name} now={meetingNow}
+                    onOpen={() => openCalendarDialog({ id: event.id })} />
+                )) : undefined}
                 panelOpen={showingDetails}
                 onTogglePanel={() => {
                   const setOpen = compactLayout ? setMobileDetailsOpen : setPanelOpen;
@@ -1279,6 +1486,11 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
                   onOpenSettings={() => setSettingsOpen(true)}
                   onToggleBlock={() => handleToggleBlockConversation(selectedConversation.id)}
                   onDeleteConversation={() => handleDeleteConversation(selectedConversation.id)}
+                  onTransferOwnership={(memberId) =>
+                    handleTransferOwnership(selectedConversation.id, memberId)
+                  }
+                  onLeaveGroup={() => handleLeaveGroup(selectedConversation.id)}
+                  onDissolveGroup={() => handleDissolveGroup(selectedConversation.id)}
                 />
               )}
             </>
@@ -1305,6 +1517,11 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
       ) : activeTab === 'calls' ? (
         <MeetingsPanel
           meetings={meetings}
+          calendarRooms={calendarRooms}
+          calendarEntries={visibleEvents.filter((event) => event.kind === 'meeting').map((event) => ({
+            id: event.id, title: event.title, time: new Date(event.start).toLocaleDateString('vi-VN') + ' · ' + eventTime(event),
+          }))}
+          onOpenCalendarEvent={(id) => openCalendarDialog({ id })}
           reminderMeetings={reminderMeetings}
           dismissedReminderIds={dismissedReminderIds}
           now={meetingNow}
@@ -1322,14 +1539,26 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
           }}
           onCreateInstantMeeting={handleCreateInstantMeeting}
           onSaveScheduledMeeting={handleSaveScheduledMeeting}
-          onEnterMeetingLive={handleEnterMeetingLive}
-          onEndMeetingForAll={handleEndMeetingForAll}
+          onEnterMeetingLive={(id) => {
+            if (!calendarRooms.some((room) => room.id === id)) handleEnterMeetingLive(id);
+          }}
+          onEndMeetingForAll={(id, duration) => {
+            const event = visibleEvents.find((item) => item.room?.id === id);
+            if (event?.room) {
+              if (event.organizerId === CURRENT_USER_ID && changeCalendarEvent(event, { room: { ...event.room, status: 'ended' } })) {
+                setMeetingNotice('Đã kết thúc phòng họp mô phỏng.');
+              }
+            } else handleEndMeetingForAll(id, duration);
+          }}
           onUpdateJoinPolicy={handleUpdateJoinPolicy}
           onApproveAttendee={handleApproveAttendee}
           onRejectAttendee={handleRejectAttendee}
           onSimulateJoinRequest={handleSimulateJoinRequest}
           onNotify={setMeetingNotice}
         />
+      ) : activeTab === 'calendar' ? (
+        <CalendarPanel events={visibleEvents} now={meetingNow}
+          onCreate={(day) => openCalendarDialog({ day })} onOpen={(id) => openCalendarDialog({ id })} />
       ) : (
         <section className="placeholder-panel">
           <div className="placeholder-card">
@@ -1342,6 +1571,30 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
           </div>
         </section>
       )}
+
+      {calendarDialog && ('day' in calendarDialog ? (
+        (!calendarDialog.id || selectedEvent) && <EventEditor key={calendarDialog.id ?? calendarDialog.day}
+          day={calendarDialog.day} event={selectedEvent} groups={calendarGroups} userId={CURRENT_USER_ID}
+          onSave={saveCalendarEvent} onClose={() => setCalendarDialog(null)} restoreFocus={restoreCalendarFocus} />
+      ) : selectedEvent && (
+        <EventDetailModal event={selectedEvent} group={calendarGroups.find((group) => group.id === selectedEvent.groupId)}
+          now={meetingNow} userId={CURRENT_USER_ID}
+          onClose={() => setCalendarDialog(null)} restoreFocus={restoreCalendarFocus}
+          onEdit={() => setCalendarDialog({ id: selectedEvent.id, day: '' })}
+          onCancel={() => {
+            if (!window.confirm('Hủy sự kiện này?')) return;
+            if (changeCalendarEvent(selectedEvent, { cancelled: true, activity: 'Đã hủy sự kiện' })) {
+              setMeetingNotice('Đã cập nhật trạng thái hủy trong dữ liệu mô phỏng.');
+            }
+          }}
+          onOpenChat={() => {
+            selectConversation(selectedEvent.groupId);
+            if (filter === 'direct') setFilter('all');
+            setCalendarDialog(null);
+            setActiveTab('chat');
+          }}
+          onRoom={() => openEventRoom(selectedEvent)} />
+      ))}
 
       {/* Input ẩn dùng để chọn ảnh đại diện */}
       <input
