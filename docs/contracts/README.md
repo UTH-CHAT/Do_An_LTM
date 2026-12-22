@@ -21,7 +21,7 @@ Nguồn nghiệp vụ là SRS v1.10 và Use Case do PM lưu kèm đợt review. 
 - Login nhận identifier string trim hai đầu và tra duy nhất username đã cấp. Sinh viên giữ MSSV và số 0 đầu. Giảng viên, nhân viên và admin dùng username đã cấp. Email chỉ dùng cho recovery và nghiệp vụ được phép. Không suy ra email từ identifier. Giữ nguyên mật khẩu nhập, kể cả khoảng trắng. Role do server cấp.
 - ID user/conversation và seq được serialize là chuỗi. Dạng DB ID hiện hành là thập phân dương. Client coi ID là opaque, không ép số. Phân biệt requestId theo lần gửi và messageId ổn định.
 - Web dùng cùng origin HTTPS, proxy dev chỉ có trong môi trường dev. Backend Lead cấp một base URL HTTPS/WSS và STOMP virtual host thử nghiệm truy cập được từ Web, Android emulator và thiết bị thật, iOS simulator và thiết bị thật. Không hardcode localhost máy host trên mobile. Không tắt TLS validation ở release. URL và chứng chỉ môi trường chưa xác nhận.
-- Source Android ở mobile/, iOS ở mobile-ios/. Dùng chung hành vi adapter và test vector. Quyết định chia sẻ mã nguồn chờ xác nhận riêng. Mobile mở chức năng người dùng theo role được cấp. Tài khoản thuần quản trị được hướng sang Web Admin, quyền luôn do Backend kiểm tra.
+- Android và iOS dùng chung một project React Native (Expo) ở `mobile/`. Dùng chung hành vi adapter và test vector. Mobile mở chức năng người dùng theo role được cấp. Tài khoản thuần quản trị được hướng sang Web Admin, quyền luôn do Backend kiểm tra.
 - Tuần 2 dùng fixture giả và hội thoại 101/103, dùng hai tài khoản khác nhau khi demo. Không dùng dữ liệu người dùng thật. SMTP thật chưa được xác nhận. Test recovery qua mail sink hoặc mailbox thử được cấp phép.
 
 ## Phiên và hai kênh refresh
