@@ -1,0 +1,62 @@
+# Cấu hình chung cho mọi môi trường. Giá trị bí mật KHÔNG ghi ở đây:
+# đọc từ biến môi trường, hoặc từ file backend/.env (chép từ .env.example).
+spring:
+  application:
+    name: uth-chat-backend
+  config:
+    # Đọc file .env cạnh pom.xml nếu có. Biến môi trường thật của hệ điều hành vẫn được ưu tiên hơn.
+    import: optional:file:./.env[.properties]
+  autoconfigure:
+    # Không tạo user mặc định với mật khẩu sinh ngẫu nhiên. Xác thực do module auth đảm nhiệm.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${MYSQL_DATABASE:uth_chat}?connectionTimeZone=UTC&characterEncoding=UTF-8
+    username: ${MYSQL_USER}
+    password: ${MYSQL_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Bảng chỉ tạo/sửa bằng Flyway. Hibernate chỉ kiểm entity khớp với bảng.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+# Swagger tắt mặc định, chỉ bật ở profile dev (application-dev.yml).
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+app:
+  security:
+    jwt-secret: ${JWT_SECRET:}
+    cors-allowed-origins: []
+    public-api-docs: false
+
+logging:
+  pattern:
+    # Mỗi dòng log có requestId để tra lỗi.
+    level: "%5p [%X{requestId:-}]"
