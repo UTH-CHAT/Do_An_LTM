@@ -15,12 +15,18 @@ interface EventEditorProps {
   onSave: (draft: EventDraft, id?: string) => void;
 }
 
+/** Prefill for a new event: `day` is a date (09:00–10:00) or a date and start time (one hour long). */
+function defaultRange(day: string) {
+  if (!day.includes('T')) return { start: day + 'T09:00', end: day + 'T10:00' };
+  return { start: day, end: calendarInput(new Date(+new Date(day) + 60 * 60000)) };
+}
+
 export function EventEditor({ day, event, groups, userId, onClose, onSave, restoreFocus }: EventEditorProps) {
   const [draft, setDraft] = useState<EventDraft>(() => event ? {
     title: event.title, description: event.description, kind: event.kind, groupId: event.groupId,
     invitees: event.invitees, start: calendarInput(new Date(event.start)),
     end: event.end ? calendarInput(new Date(event.end)) : calendarInput(new Date(event.start)), reminder: event.reminder,
-  } : { title: '', description: '', kind: 'reminder', groupId: '', invitees: [], start: day + 'T09:00', end: day + 'T10:00', reminder: 0 });
+  } : { title: '', description: '', kind: 'reminder', groupId: '', invitees: [], ...defaultRange(day), reminder: 0 });
   const [scope, setScope] = useState(event?.groupId ? 'group' : 'personal');
   const [error, setError] = useState('');
   const [startError, setStartError] = useState('');

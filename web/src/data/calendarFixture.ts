@@ -70,7 +70,13 @@ export function eventState(event: CalendarEvent, now: Date) {
   return Date.parse(event.start) <= +now ? 'waiting' : 'upcoming';
 }
 
-const storageKey = 'uth-chat-calendar-fixture-v1';
+export const statusLabels: Record<ReturnType<typeof eventState>, string> = {
+  cancelled: 'Đã hủy', due: 'Đã đến hạn', pending: 'Sắp đến hạn',
+  ended: 'Đã kết thúc', expired: 'Đã qua giờ họp', live: 'Đang diễn ra',
+  waiting: 'Đến giờ họp', upcoming: 'Sắp diễn ra',
+};
+
+const storageKey ='uth-chat-calendar-fixture-v1';
 
 export function loadCalendarFixture(): CalendarEvent[] {
   if (!import.meta.env.DEV) return [];
