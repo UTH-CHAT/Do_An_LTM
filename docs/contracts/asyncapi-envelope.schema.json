@@ -2,10 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://uth-chat.local/contracts/asyncapi-envelope.schema.json",
   "title": "UTH CHAT Realtime & P2P Envelope",
-  "description": "Hợp đồng bản tin chuẩn dùng chung cho Web, Android và Backend (SRS v1.5 - Mục 7.4).",
+  "description": "Hợp đồng UTH CHAT dùng chung Web, Android, iOS, Backend và P2P. Contract v0.4, protocolVersion 1.0.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["protocolVersion", "type", "requestId", "conversationId", "payload"],
+  "required": [
+    "protocolVersion",
+    "type",
+    "requestId",
+    "conversationId",
+    "payload"
+  ],
   "properties": {
     "protocolVersion": {
       "type": "string",
@@ -44,6 +50,259 @@
     },
     "payload": {
       "type": "object"
+    }
+  },
+  "$defs": {
+    "week2Envelope": {
+      "$comment": "Profile tuần 2. Không tự phát seq đến client legacy. Các trường mở rộng tương thích nằm trong payload server.",
+      "allOf": [
+        {
+          "$ref": "#"
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "MESSAGE",
+                  "ACK_SERVER",
+                  "ACK_PERSISTED"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "messageId"
+            ],
+            "properties": {
+              "conversationId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[1-9][0-9]*(?![\\s\\S])"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "PING",
+                  "PONG"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "messageId"
+              ]
+            },
+            "properties": {
+              "conversationId": {
+                "const": "_control"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": []
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "ERROR"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "messageId"
+              ]
+            },
+            "properties": {
+              "conversationId": {
+                "const": "_control"
+              },
+              "payload": {
+                "$ref": "payloads/error.schema.json"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "MESSAGE",
+            "ACK_SERVER",
+            "ACK_PERSISTED",
+            "ERROR",
+            "PING",
+            "PONG"
+          ]
+        }
+      }
+    },
+    "week2MessageSend": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/week2Envelope"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "MESSAGE"
+        },
+        "payload": {
+          "$ref": "payloads/message.schema.json#/$defs/send"
+        }
+      }
+    },
+    "week2MessageEvent": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/week2Envelope"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "MESSAGE"
+        },
+        "payload": {
+          "$ref": "payloads/message.schema.json#/$defs/event"
+        }
+      }
+    },
+    "week2AckServer": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/week2Envelope"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "ACK_SERVER"
+        },
+        "payload": {
+          "$ref": "payloads/acknowledgement.schema.json#/$defs/server"
+        }
+      }
+    },
+    "week2AckPersisted": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/week2Envelope"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "ACK_PERSISTED"
+        },
+        "payload": {
+          "$ref": "payloads/acknowledgement.schema.json#/$defs/persisted"
+        }
+      }
+    },
+    "week2Inbound": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/week2MessageSend"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/week2Envelope"
+            }
+          ],
+          "properties": {
+            "type": {
+              "const": "PING"
+            }
+          }
+        }
+      ]
+    },
+    "week2Outbound": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/week2MessageEvent"
+        },
+        {
+          "$ref": "#/$defs/week2AckServer"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/week2Envelope"
+            }
+          ],
+          "properties": {
+            "type": {
+              "const": "PONG"
+            }
+          }
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/week2Envelope"
+            }
+          ],
+          "properties": {
+            "type": {
+              "const": "ERROR"
+            }
+          }
+        }
+      ]
+    },
+    "cursorOutbound": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/week2Outbound"
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "MESSAGE",
+                  "ACK_SERVER"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "required": [
+                  "seq"
+                ]
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }
