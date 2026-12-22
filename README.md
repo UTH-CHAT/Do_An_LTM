@@ -1,32 +1,39 @@
 # UTH CHAT
 
-Nền tảng giao tiếp và cộng tác nội bộ (Web & Android) cho Trường Đại học Giao thông Vận tải TP.HCM (UTH) — Đồ án Lập trình mạng (8 tuần, 13 thành viên).
+Ứng dụng chat và cộng tác nội bộ dành cho Trường Đại học Giao thông Vận tải TP.HCM (UTH), phát triển cho **Web, Android và iOS** trong đồ án môn Lập trình mạng.
 
-## Kiến trúc tổng quan
+## Chạy bản Web
 
-- **Kiến trúc ứng dụng:** Modular Monolith (`backend/`), giao tiếp lai **Client–Server / P2P-assisted / Offline-first / HA**.
-- **Backend:** Java 21 LTS, Spring Boot, Spring Security (JWT + Argon2id + TOTP MFA), Spring WebSocket (WSS/STOMP), Flyway, MySQL, Redis, S3-compatible storage, Apache Tika + ClamAV.
-- **Frontend Web:** React, TypeScript, Vite, Tailwind CSS / shadcn/ui, Zustand, TanStack Query, STOMP.js, Dexie.js (IndexedDB), WebRTC, LiveKit Client SDK.
-- **Mobile Android:** React Native, TypeScript, Expo Development Build, Expo SQLite, Expo SecureStore, WebRTC Native SDK, LiveKit React Native SDK.
-- **Hạ tầng & Mạng:** Docker Compose, Nginx (TLS, rate limit, maintenance gate), Coturn (STUN/TURN), LiveKit SFU.
+Từ thư mục gốc của repo, chạy các lệnh sau với Node.js và npm đã cài đặt.
 
-## Cấu trúc thư mục
-
-```text
-PRJ_LTM/
-├── .github/          # Pull Request template & CI workflows
-├── docs/             # SRS, kiến trúc, hợp đồng API (OpenAPI / AsyncAPI)
-│   └── contracts/    # JSON Schema & đặc tả giao thức dùng chung
-├── infra/            # Docker Compose, Nginx, Coturn, LiveKit, .env.example
-├── backend/          # Java 21 + Spring Boot Modular Monolith
-├── web/              # React + TypeScript + Vite (Web Client)
-└── mobile/           # React Native + Expo Development Build (Android)
+```sh
+cd web
+npm ci
+npm run dev
 ```
 
-## Quy tắc làm việc nhóm
+Mở `http://localhost:5173` để xem bản Web với dữ liệu mẫu. Hướng dẫn chi tiết nằm trong [README của Web](web/README.md).
 
-1. **Không push trực tiếp lên `main`:** Tạo nhánh theo dạng `feat/<module>-<mo-ta>`, `fix/<module>-<mo-ta>`, `docs/<mo-ta>` và mở Pull Request có review của các nhóm liên quan.
-2. **Không commit secret (SEC-17):** Mọi mật khẩu, key, token đặt trong `.env` (dựa theo `infra/.env.example`).
-3. **Khóa phiên bản:** Mọi thay đổi phiên bản trong `pom.xml`, `package-lock.json`, hoặc `docker-compose.yml` phải qua PR review.
-4. **Hợp đồng trước, code sau:** Thay đổi REST API hoặc STOMP/P2P Envelope phải cập nhật trong `docs/contracts/` trước khi merge.
-5. **Khung bảo trì cố định:** `01:00–04:00` hằng ngày (UTC+7) chặn toàn bộ endpoint người dùng, media và P2P.
+## Cấu trúc repo
+
+| Thư mục | Nội dung |
+| --- | --- |
+| [`web/`](web/) | Ứng dụng Web với React, TypeScript và Vite |
+| [`mobile/`](mobile/) | Ứng dụng Android và iOS dùng chung một bộ code React Native và Expo |
+| [`backend/`](backend/) | Thiết kế Backend với Java và Spring Boot |
+| [`infra/`](infra/) | Docker Compose cho MySQL, Redis và MinIO |
+| [`docs/contracts/`](docs/contracts/) | Định dạng bản tin dùng chung |
+
+## Quy trình gửi Pull Request và merge
+
+1. **Tạo nhánh riêng.** Cập nhật nhánh chung của nhóm rồi tạo nhánh `feat/<noi-dung>` hoặc `fix/<noi-dung>` từ đó. Commit và push lên nhánh riêng.
+2. **Mở Pull Request vào nhánh của nhóm.** Điền [mẫu PR](.github/pull_request_template.md), mô tả phần đã sửa và cách kiểm tra. Với thay đổi hợp đồng dùng chung, cập nhật tài liệu trong [`docs/contracts/`](docs/contracts/).
+3. **Cập nhật hướng dẫn chạy trong cùng PR.** Nếu thay đổi Dockerfile, Docker Compose, cấu hình hoặc dịch vụ làm đổi cách khởi động dự án, cập nhật README tổng với lệnh chạy từ thư mục gốc, các bước chuẩn bị cấu hình và đường dẫn tới hướng dẫn chi tiết. Ghi cổng dịch vụ, migration hoặc cách xem log trong README của thư mục liên quan khi cần.
+4. **Review rồi merge.** Xử lý hết yêu cầu sửa và xung đột, chạy build/test phù hợp và chờ các kiểm tra GitHub bắt buộc đạt nếu có. Leader hoặc người được phân quyền merge vào nhánh nhóm sau khi PR có ít nhất một approval từ reviewer liên quan.
+5. **Tích hợp vào `main`.** Khi nhánh nhóm sẵn sàng, mở PR từ nhánh đó vào `main` để PM review trước khi merge. Không push trực tiếp lên `main`.
+
+| Nhóm | Nhánh chung | Người review |
+| --- | --- | --- |
+| Web | `dev/web` | @VietVyIT |
+| Backend | `dev/backend` | @UTH-CHAT/team-1-web-backend |
+| Mobile (Android và iOS) | `dev/mobile` | @manltd0186-ux, @hoangphuc348589-hub |
