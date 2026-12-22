@@ -565,7 +565,9 @@ export function MeetingRoomModal({
                 <span className="font-meet-mono font-medium tabular-nums">{formatElapsed(elapsedSeconds)}</span>
                 <span>•</span>
                 <span className="inline-flex items-center gap-1 font-medium">
-                  {meeting.joinPolicy === 'approval' ? (
+                  {meeting.scheduledEndAt ? (
+                    <><Lock className="h-3.5 w-3.5" /> Chỉ người được mời</>
+                  ) : meeting.joinPolicy === 'approval' ? (
                     <>
                       <Lock className="h-3.5 w-3.5 text-[#B45309] dark:text-[#F59E0B]" /> Cần phê duyệt
                     </>
@@ -988,7 +990,9 @@ socket.on('room:approve', ({ roomId, userId }) => {
                     </span>
                   </div>
 
-                  {isHost ? (
+                  {meeting.scheduledEndAt ? (
+                    <p className="text-sm text-muted-foreground">Phòng họp mô phỏng chỉ hiển thị với người được mời từ sự kiện.</p>
+                  ) : isHost ? (
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -1035,7 +1039,7 @@ socket.on('room:approve', ({ roomId, userId }) => {
                     <span className="text-[14px] font-semibold text-[#4B635B] dark:text-[#98A4B0]">
                       Phòng chờ ({meeting.waitingRoom.length})
                     </span>
-                    {isHost && (
+                    {isHost && !meeting.scheduledEndAt && (
                       <button
                         type="button"
                         onClick={() => onSimulateJoinRequest(meeting.id)}

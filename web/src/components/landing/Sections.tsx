@@ -127,8 +127,7 @@ export function Faq() {
   return <section className="frame faq" id="faq">
     <div><Label>HỎI ĐÁP</Label>
       <h2><span className="uth-line uth-faq-a">BẠN CÒN</span>
-        <span className="uth-line uth-faq-b">THẮC MẮC?</span>
-        <img loading="lazy" src="/landing/question.svg" alt="" /></h2>
+        <span className="uth-line uth-faq-b">THẮC MẮC?</span></h2>
     </div>
     <Details items={questions} />
     <div className="help"><p className="wide uth-desc">Cần hỗ trợ thêm?</p>

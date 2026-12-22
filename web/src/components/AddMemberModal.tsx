@@ -27,7 +27,7 @@ import {
   type ConversationItem,
   type MemberItem,
 } from '@/data/mockChat';
-import { matchesMemberSearch } from '@/data/groupMembership';
+import { matchesMemberSearch, MAX_GROUP_MEMBERS } from '@/data/groupMembership';
 import { cn } from '@/lib/utils';
 
 export type GroupManageTab = 'add' | 'members' | 'edit';
@@ -194,6 +194,8 @@ export function AddMemberModal({
   const memberTriggerRef = useRef<HTMLButtonElement>(null);
   const cancelRemoveRef = useRef<HTMLButtonElement>(null);
   const existingUserIds = new Set(members.map((member) => member.userId));
+  const reachedMemberLimit = members.length >= MAX_GROUP_MEMBERS;
+  const remainingSlots = Math.max(0, MAX_GROUP_MEMBERS - members.length);
   const availableUsers = directoryUsers.filter((user) =>
     !existingUserIds.has(user.id)
     && matchesMemberSearch(search, `${user.name} ${user.studentCode} ${user.email} ${user.department}`),
@@ -211,6 +213,11 @@ export function AddMemberModal({
   }
 
   function toggleSelectUser(userId: string) {
+    if (!selectedUserIds.includes(userId) && selectedUserIds.length >= remainingSlots) {
+      setMembershipError(`Nhóm chỉ hỗ trợ tối đa ${MAX_GROUP_MEMBERS} thành viên.`);
+      return;
+    }
+    setMembershipError('');
     setSelectedUserIds((prev) =>
       prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId],
     );
@@ -329,7 +336,14 @@ export function AddMemberModal({
               />
             </div>
             {activeTab === 'members' && canManageGroup && (
-              <Button type="button" size="sm" className="h-10 self-end" onClick={() => showTab('add')}>
+              <Button
+                type="button"
+                size="sm"
+                className="h-10 self-end"
+                disabled={reachedMemberLimit}
+                title={reachedMemberLimit ? `Nhóm đã đạt tối đa ${MAX_GROUP_MEMBERS} thành viên` : undefined}
+                onClick={() => showTab('add')}
+              >
                 <UserPlus className="h-4 w-4" aria-hidden="true" /> Thêm thành viên
               </Button>
             )}

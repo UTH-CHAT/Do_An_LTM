@@ -11,12 +11,11 @@ import uthChatBrandLogo from '@/assets/uth-chat-brand-logo.svg';
 import { AvatarBadge } from './AvatarBadge';
 import { Icon, type IconName } from './Icons';
 
-export type NavTab = 'chat' | 'contacts' | 'groups' | 'calls' | 'calendar' | 'files';
+export type NavTab = 'chat' | 'contacts' | 'calls' | 'calendar' | 'files';
 
 const navItems: { id: NavTab; label: string; icon: IconName }[] = [
   { id: 'chat', label: 'Trò chuyện', icon: 'chat' },
   { id: 'contacts', label: 'Danh bạ', icon: 'contacts' },
-  { id: 'groups', label: 'Nhóm', icon: 'groups' },
   { id: 'calls', label: 'Họp nhóm', icon: 'video' },
   { id: 'calendar', label: 'Lịch', icon: 'calendar' },
   { id: 'files', label: 'Tệp', icon: 'file' },
@@ -46,7 +45,6 @@ export function Rail({
   const navBtnRefs = useRef<Record<NavTab, HTMLButtonElement | null>>({
     chat: null,
     contacts: null,
-    groups: null,
     calls: null,
     calendar: null,
     files: null,

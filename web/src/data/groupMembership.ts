@@ -6,6 +6,8 @@ import {
   type MemberItem,
 } from './mockChat';
 
+export const MAX_GROUP_MEMBERS = 50;
+
 export function findCurrentGroupOwner(members: MemberItem[]) {
   return members.find((member) => member.userId === CURRENT_USER_ID && member.groupRole === 'OWNER');
 }
@@ -50,6 +52,14 @@ export function describeGroupEvent(event: GroupMembershipEvent) {
       return { actor: event.actor.name, action: ' đã xóa ', ending: ' khỏi nhóm.' };
     case 'invite-joined':
       return { actor: '', action: '', ending: ' đã tham gia nhóm qua link mời.' };
+    case 'member-left':
+      return { actor: '', action: '', ending: ' đã rời nhóm.' };
+    case 'owner-transferred':
+      return {
+        actor: event.actor.name,
+        action: ' đã chuyển quyền chủ nhóm cho ',
+        ending: '.',
+      };
   }
 }
 

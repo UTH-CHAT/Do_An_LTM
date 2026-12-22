@@ -9,7 +9,13 @@ export interface SectionTagProps {
 
 export function SectionTag({ children, className }: SectionTagProps) {
   return (
-    <Badge variant="outline" className={cn('px-4 py-1.5 text-xs font-semibold', className)}>
+    <Badge
+      variant="outline"
+      className={cn(
+        'px-4 py-1.5 text-[12.5px] font-bold uppercase tracking-[0.1em]',
+        className,
+      )}
+    >
       {children}
     </Badge>
   );

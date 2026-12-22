@@ -49,11 +49,12 @@ type LoginError = { kind: 'missing' | 'invalid' | 'unavailable'; attempt: number
 type LoginSuccessState = { account: AuthenticatedAccount; cardHeight?: number };
 
 interface LoginPageProps {
+  initialRole?: AccountRole;
   onSuccess: (account: AuthenticatedAccount) => void;
 }
 
-export function LoginPage({ onSuccess }: LoginPageProps) {
-  const [role, setRole] = useState<AccountRole>('student');
+export function LoginPage({ onSuccess, initialRole = 'student' }: LoginPageProps) {
+  const [role, setRole] = useState<AccountRole>(initialRole);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);

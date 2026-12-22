@@ -108,7 +108,8 @@ export type GroupMembershipEvent = {
   occurredAt: string;
 } & (
   | { type: 'member-added' | 'member-removed'; actor: GroupEventPerson }
-  | { type: 'invite-joined' }
+  | { type: 'invite-joined' | 'member-left' }
+  | { type: 'owner-transferred'; actor: GroupEventPerson }
 );
 
 export interface MemberItem {

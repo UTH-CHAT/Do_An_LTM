@@ -11,6 +11,7 @@ import {
   Ban,
   ChevronDown,
   ChevronUp,
+  Crown,
   Download,
   FileText,
   Forward,
@@ -76,6 +77,8 @@ const groupEventIcons = {
   'member-added': UserPlus,
   'member-removed': UserMinus,
   'invite-joined': Link2,
+  'member-left': UserMinus,
+  'owner-transferred': Crown,
 };
 
 function GroupEventMessage({ event, time }: { event: NonNullable<ChatMessage['groupEvent']>; time: string }) {
@@ -318,6 +321,7 @@ interface ChatPanelProps {
   conversation: ConversationItem;
   allConversations: ConversationItem[];
   messages: ChatMessage[];
+  eventCards?: React.ReactNode;
   panelOpen: boolean;
   onTogglePanel: () => void;
   onSendMessage: (
@@ -344,6 +348,7 @@ export function ChatPanel({
   conversation,
   allConversations,
   messages,
+  eventCards,
   panelOpen,
   onTogglePanel,
   onSendMessage,
@@ -1203,6 +1208,7 @@ export function ChatPanel({
               </article>
             );
           })}
+          {!isMsgSearchOpen && eventCards}
         </div>
       </div>
 

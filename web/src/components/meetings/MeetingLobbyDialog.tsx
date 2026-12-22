@@ -38,6 +38,7 @@ interface MeetingLobbyDialogProps {
   meeting: MeetingItem | null;
   open: boolean;
   defaultEmail: string;
+  initialMicOn?: boolean;
   userName: string;
   userInitials: string;
   onOpenChange: (open: boolean) => void;
@@ -49,13 +50,14 @@ export function MeetingLobbyDialog({
   meeting,
   open,
   defaultEmail,
+  initialMicOn = true,
   userName,
   userInitials,
   onOpenChange,
   onEnterRoom,
   onCopyLink,
 }: MeetingLobbyDialogProps) {
-  const [micOn, setMicOn] = useState(true);
+  const [micOn, setMicOn] = useState(initialMicOn);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [email, setEmail] = useState(defaultEmail);

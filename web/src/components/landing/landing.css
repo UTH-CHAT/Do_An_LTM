@@ -135,10 +135,8 @@
     position: absolute;
     z-index: 2;
     top: calc(832 * var(--u));
-    left: -2%;
-    width: 104%;
+    inset-inline: 0;
     height: calc(92 * var(--u));
-    transform: rotate(-2.6deg);
     background: var(--lime);
     display: flex;
     overflow: hidden;
@@ -236,7 +234,6 @@
   & .faq .uth-label { margin-top: calc(12 * var(--u)) }
   & .faq h2 { margin: calc(20 * var(--u)) 0 calc(27 * var(--u)) }
   & .uth-faq-b { margin-top: calc(24 * var(--u)) }
-  & .faq h2 img { position: absolute; top: 2%; width: 13%; left: 61%; transform: rotate(10deg) }
   & .faq .uth-details { grid-area: 1 / 2 / 3 }
   & .faq button.uth-question { min-height: calc(92 * var(--u)) }
   & .faq .sign { width: calc(45 * var(--u)); aspect-ratio: 1; border-radius: 50%; border: 1px solid #93b4a0 }
@@ -341,7 +338,7 @@
     & .ask { white-space: nowrap; gap: .4em; padding-right: .3em; font-size: .94em; top: -13%; left: 8.5%; width: 34%; height: 11.5% }
     & .reply { left: 62%; top: 58%; height: 12%; font-size: .96em }
 
-    & .strip { top: auto; bottom: calc(14 * var(--u)); height: calc(46 * var(--u)); transform: rotate(-3.7deg) }
+    & .strip { top: auto; bottom: calc(14 * var(--u)); height: calc(46 * var(--u)) }
     & .strip i { width: calc(19 * var(--u)) }
     & .features, & .clubs, & .faq { display: flex; flex-direction: column; align-items: stretch }
     & .features { padding: 34px 0 1px }
@@ -389,7 +386,6 @@
     & .faq h2 { margin: 9px 0 47px }
     & .faq .uth-label { margin: 0 }
     & .uth-faq-b { margin-top: 12px }
-    & .faq h2 img { left: 70%; top: 23%; width: 17%; transform: rotate(4deg) }
     & .faq button.uth-question { min-height: 74px; gap: 7px }
     & .faq .sign { width: 35px }
     & .faq .uth-question[aria-expanded=true] { min-height: 63px; padding-top: 11px }
@@ -423,7 +419,6 @@
   }
   @media (min-width: 431px) and (max-width: 999px) {
     & .hero::before { background-size: cover; background-position: 60% bottom }
-    & .strip { transform: rotate(-2deg) }
     & .students { height: 316px }
   }
   @media (max-width: 429px) {
