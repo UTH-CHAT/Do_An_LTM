@@ -1,0 +1,15 @@
+# Profile dev: chạy trên máy cá nhân hoặc trong LAN khi demo. Không dùng cho bản phát hành.
+# Bật bằng: ./mvnw spring-boot:run (đã cấu hình sẵn trong pom.xml)
+# hoặc:     java -jar target/*.jar --spring.profiles.active=dev
+app:
+  security:
+    cors-allowed-origins:
+      - http://localhost:5173
+      - http://localhost:8080
+    public-api-docs: true
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

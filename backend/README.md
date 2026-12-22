@@ -1,14 +1,165 @@
 # Backend — UTH CHAT (Spring Boot Modular Monolith)
 
 - **Stack:** Java 21 LTS, Spring Boot, Maven Wrapper (`mvnw`), Spring Security, Spring WebSocket (STOMP), Spring Data JPA, Flyway, Redis, Springdoc OpenAPI.
-- **Các module chính:**
-  - `auth` — Đăng nhập, JWT + Refresh rotation, TOTP MFA (`ADMIN`/`SYSTEM_ADMIN`), thu hồi phiên.
+- **Các module dự kiến:**
+  - `auth` — Đăng nhập, JWT và thu hồi refresh token. MFA quản trị thuộc mức S (`SEC-13`).
   - `user` — Hồ sơ người dùng, tìm kiếm theo phạm vi chính sách.
   - `conversation` — Hội thoại 1-1/nhóm, thành viên, vai trò.
-  - `messaging` — Tin nhắn, reaction, receipt, outbox/Redis PubSub.
-  - `attachment` — Kiểm tra MIME (Apache Tika), quét virus (ClamAV), lưu S3-compatible, signed/proxy URL.
-  - `signaling` — Trao đổi SDP/ICE, cấp token Coturn & LiveKit.
-  - `meeting` — Phòng họp, lịch sử cuộc họp.
-  - `workspace` & `task` — Không gian cộng tác, Kanban, checklist.
+  - `messaging` — Tin nhắn, receipt và `ACK_SERVER` sau khi commit DB. Reaction thuộc mức S.
+  - `attachment` — Kiểm tra MIME, đuôi, tên và dung lượng tệp. Lưu riêng trong object storage và kiểm tra quyền qua Backend trên mọi lượt tải. ClamAV thuộc mức S (`SEC-14`).
+  - `signaling` — Trao đổi SDP/ICE cho cuộc gọi WebRTC 1-1 qua STUN/TURN.
+  - `meeting` — Phòng họp SFU thuộc mức S. Lịch sử cuộc gọi thuộc mức C.
+  - `workspace` & `task` — Workspace và danh sách công việc với quyền Owner/Member, người được giao, deadline và lọc My Tasks.
   - `sync` — Đồng bộ cursor, idempotent UUID.
-  - `maintenance` & `administration` — Khung bảo trì `01:00–04:00`, audit log, health check.
+  - `maintenance` & `administration` — Bảo trì do `SYSTEM_ADMIN` điều khiển, chặn giao dịch mới và lượt tải mới, audit log, health check và backup/restore.
+
+---
+
+## Khung hiện có (tuần 2, W2-BE-01)
+
+- Spring Boot 4.2.1, Java 21, Maven Wrapper. Package gốc `vn.edu.uth.chat`.
+- Tuần 2 mới có 5 module: `auth`, `user`, `conversation`, `messaging`, `common`. Các module khác ở danh sách trên thêm sau.
+- Chưa có đăng nhập, bảng dữ liệu hay WebSocket. Đó là các task W2-BE-02 đến W2-BE-07.
+
+```
+backend/
+├── .env.example                 Mẫu biến môi trường (chép thành .env)
+├── pom.xml                      Thư viện. Muốn sửa phải báo nhóm trước
+└── src/main/
+    ├── java/vn/edu/uth/chat/
+    │   ├── auth/                Đăng nhập, JWT, refresh, logout
+    │   ├── user/                Người dùng, /users/me
+    │   ├── conversation/        Hội thoại, thành viên
+    │   ├── messaging/           Tin nhắn, WebSocket STOMP
+    │   └── common/              Dùng chung. Muốn sửa phải báo nhóm trước
+    │       ├── config/          Security, CORS, PasswordEncoder Argon2id
+    │       ├── error/           ApiError { code, message, requestId } và xử lý lỗi
+    │       └── web/             Gắn requestId cho mỗi request
+    └── resources/
+        ├── application.yml      Cấu hình chung
+        ├── application-dev.yml  Profile dev: mở CORS localhost, mở Swagger
+        └── db/migration/        File SQL Flyway (V1__..., V2__...)
+```
+
+Những gì `common` đã làm sẵn:
+
+| Việc | Cách hoạt động |
+|---|---|
+| Định dạng lỗi | Mọi lỗi trả JSON `{ "code", "message", "requestId" }` đúng `ApiError` trong `docs/contracts/openapi.yaml`, kèm `Cache-Control: no-store`. |
+| Mã lỗi | 400 `INVALID_REQUEST`, 401 `AUTH_TOKEN_INVALID` (kèm `WWW-Authenticate: Bearer`), 403 `ACCESS_DENIED`, 404 `INVALID_REQUEST`, 415 `UNSUPPORTED_MEDIA_TYPE`, 500 `INTERNAL_ERROR`. Lỗi 500 không trả chi tiết ra ngoài, chỉ ghi vào log. |
+| requestId | Server tạo UUID mới cho mỗi request, trả ở header `X-Request-Id` và trong thân lỗi. Mỗi dòng log có `[requestId]` để tra lỗi. |
+| Trả lỗi từ code nghiệp vụ | `throw new ApiException(HttpStatus.UNAUTHORIZED, ErrorCode.INVALID_CREDENTIALS, "Thông tin đăng nhập không hợp lệ.")` |
+| Security | Chặn tất cả mặc định, không dùng session. Chỉ mở `/actuator/health`. Swagger chỉ mở ở profile dev. |
+| Mật khẩu | Bean `PasswordEncoder` dùng Argon2id. Inject vào để băm/kiểm mật khẩu, không tự viết hàm băm. |
+| CORS | Profile dev cho phép `http://localhost:5173` (Vite) và `http://localhost:8080`. |
+
+> 404 tạm dùng mã `INVALID_REQUEST` vì contract v0.4 chưa có mã riêng cho "không tìm thấy". Khi contract bổ sung thì sửa ở `common/error/ApiErrors.java`.
+
+---
+
+## Chạy trên Windows (cho người mới)
+
+### 1. Cài đặt (một lần)
+
+| Phần mềm | Ghi chú | Kiểm tra |
+|---|---|---|
+| **JDK 21** | Ví dụ Eclipse Temurin 21. Khi cài, tick "Set JAVA_HOME". | `java -version` ra `21.x` |
+| **Docker Desktop** | Bật Docker Desktop trước khi chạy MySQL và trước khi chạy test. | `docker info` không báo lỗi |
+| **Git** | | `git --version` |
+
+Không cần cài Maven: dùng `mvnw` có sẵn trong thư mục `backend/`.
+
+### 2. Tạo file cấu hình (một lần)
+
+Mở PowerShell ở thư mục gốc repo:
+
+```powershell
+Copy-Item infra\.env.example infra\.env
+Copy-Item backend\.env.example backend\.env
+```
+
+- Sửa `infra/.env`: đặt `MYSQL_PASSWORD` và `MYSQL_ROOT_PASSWORD` mới. Nếu máy đã có MySQL khác chiếm cổng 3306 thì đổi `MYSQL_PORT=3307` (xem bảng lỗi ở bước 6).
+- Sửa `backend/.env`: `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` **phải giống** `infra/.env`; `DB_PORT` phải bằng `MYSQL_PORT`. Đặt `JWT_SECRET` là chuỗi ngẫu nhiên dài tối thiểu 32 ký tự. Tạo nhanh bằng PowerShell:
+
+  ```powershell
+  [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
+  ```
+
+Hai file `.env` đã nằm trong `.gitignore`. **Không commit file `.env`, không gửi mật khẩu lên nhóm chat.**
+
+### 3. Bật MySQL
+
+```powershell
+docker compose -f infra/docker-compose.yml up -d mysql
+docker compose -f infra/docker-compose.yml ps
+```
+
+Chờ cột STATUS báo `healthy` (khoảng 20–30 giây lần đầu). Chỉ bật service `mysql`; tuần 2 chưa dùng Redis, MinIO.
+
+Tắt MySQL khi không dùng: `docker compose -f infra/docker-compose.yml stop mysql` (dữ liệu vẫn giữ).
+
+### 4. Chạy backend
+
+```powershell
+cd backend
+.\mvnw spring-boot:run
+```
+
+Lệnh này tự chạy profile `dev`. Thấy dòng `Started UthChatBackendApplication` là chạy được. Lần đầu sẽ tải thư viện, mất vài phút.
+
+Kiểm tra:
+
+| Địa chỉ | Kết quả đúng |
+|---|---|
+| http://localhost:8080/actuator/health | `{"status":"UP"}` |
+| http://localhost:8080/swagger-ui.html | Trang Swagger UI |
+| http://localhost:8080/api/v1/users/me | 401, JSON `{"code":"AUTH_TOKEN_INVALID", ...}` (chưa có đăng nhập nên đúng là 401) |
+
+Máy khác trong LAN gọi bằng `http://<IP-LAN-của-máy-chạy-backend>:8080`. Nếu không gọi được, mở cổng 8080 trong Windows Firewall.
+
+#### Cho máy khác gọi vào
+
+Khi máy khác không cùng LAN (ví dụ Web/Mobile của nhóm cần gọi thử), mở đường hầm tạm bằng Cloudflare Tunnel:
+
+```powershell
+winget install Cloudflare.cloudflared       # cài một lần
+cloudflared tunnel --url http://localhost:8080
+```
+
+- Lệnh in ra một link `https://<tên-ngẫu-nhiên>.trycloudflare.com`. Link **đổi mỗi lần chạy lại**.
+- Gửi link riêng cho nhóm (tin nhắn riêng/nhóm chat). **Không ghi link vào repo** (README, code, `.env.example`).
+- Ai có link đều gọi được backend của bạn: **tắt bằng Ctrl+C khi không dùng**.
+
+### 5. Chạy test
+
+```powershell
+cd backend
+.\mvnw verify
+```
+
+Test tự bật một MySQL riêng trong Docker (Testcontainers), không đụng tới MySQL ở bước 3. **Docker Desktop phải đang chạy.** Không được bỏ test (`-DskipTests`) khi mở PR.
+
+### 6. Các lỗi hay gặp
+
+| Lỗi | Nguyên nhân và cách sửa |
+|---|---|
+| `Bind for 0.0.0.0:3306 failed: port is already allocated` hoặc `ports are not available` | Máy đã có MySQL khác chiếm cổng 3306, thường là MySQL cài thẳng trên Windows (service `MySQL80`, `MySQL84`, xem bằng `Get-Service *mysql*`). Cách 1: cho MySQL Docker dùng cổng khác, đặt `MYSQL_PORT=3307` trong `infra/.env` **và** `DB_PORT=3307` trong `backend/.env`, rồi chạy lại bước 3. Cách 2: tắt tạm MySQL của Windows bằng PowerShell **Run as Administrator**: `Stop-Service MySQL84`. |
+| `Access denied for user 'uth_user'` | Mật khẩu trong `backend/.env` khác `infra/.env`. Nếu đã đổi mật khẩu sau lần chạy MySQL đầu tiên thì MySQL vẫn giữ mật khẩu cũ: sửa lại cho khớp mật khẩu cũ, hoặc xóa dữ liệu MySQL bằng `docker compose -f infra/docker-compose.yml down -v` (**mất toàn bộ dữ liệu trong MySQL dev**). |
+| `Communications link failure` | MySQL chưa bật hoặc chưa `healthy`. Xem lại bước 3. |
+| `Thiếu JWT_SECRET` hoặc `JWT_SECRET quá ngắn` | Chưa có `backend/.env`, hoặc `JWT_SECRET` dưới 32 ký tự. Xem bước 2. |
+| `Port 8080 was already in use` | Có chương trình khác dùng cổng 8080. Đặt `SERVER_PORT=8081` trong `backend/.env`. |
+| Test báo `Could not find a valid Docker environment` | Docker Desktop chưa bật. |
+| `release version 21 not supported` hoặc lỗi phiên bản Java | `JAVA_HOME` đang trỏ tới bản Java khác. Kiểm tra `java -version` và biến môi trường `JAVA_HOME`. |
+| `Validate failed: Migrations have failed validation` | Có người sửa file migration đã chạy rồi. Không sửa file cũ, thêm file `V<số mới>__...sql`. |
+| `Schema-validation: missing table` | Entity chưa có bảng tương ứng trong migration. Thêm migration tạo bảng. |
+
+---
+
+## Quy ước làm việc
+
+- **Ai làm module nào thì chỉ sửa trong package của module đó** (`auth`, `user`, `conversation`, `messaging`).
+- **Muốn sửa `pom.xml`, `common/`, `application*.yml` hay file migration của người khác: báo nhóm trước**, vì ảnh hưởng mọi người.
+- Thêm bảng bằng file Flyway mới trong `src/main/resources/db/migration/`. Không bật `ddl-auto=update`. Xem README trong thư mục đó.
+- Lỗi trả ra ngoài phải dùng mã trong `ErrorCode` (khớp contract). Cần mã mới thì sửa contract trước.
+- Không ghi mật khẩu, JWT secret vào code hay file cấu hình được commit. Giá trị bí mật chỉ nằm trong `.env` hoặc biến môi trường.
+- Mỗi task một nhánh `feat/<mã-task>-<mô-tả>` tạo từ `dev/backend`, mở PR vào `dev/backend`. Trước khi mở PR chạy `.\mvnw verify` phải đạt.
