@@ -1,6 +1,6 @@
-# Mobile iOS — UTH CHAT
+# Hướng dẫn riêng cho iOS — UTH CHAT
 
-Thư mục dành cho ứng dụng iPhone. Android nằm ở [`mobile/`](../mobile/) và hai nền tảng dùng chung hợp đồng giao tiếp tại [`docs/contracts/`](../docs/contracts/). Hiện thư mục mới có tài liệu định hướng cho dự án iOS.
+Android và iOS dùng chung bộ code tại [`mobile/`](../) và hợp đồng giao tiếp tại [`docs/contracts/`](../../docs/contracts/). Tài liệu này ghi phần thiết lập và kiểm thử riêng cho iPhone.
 
 ## Công nghệ dự kiến
 
