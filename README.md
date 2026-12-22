@@ -19,8 +19,7 @@ Mở `http://localhost:5173` để xem bản Web với dữ liệu mẫu. Hướ
 | Thư mục | Nội dung |
 | --- | --- |
 | [`web/`](web/) | Ứng dụng Web với React, TypeScript và Vite |
-| [`mobile/`](mobile/) | Tài liệu thiết lập Android với React Native và Expo |
-| [`mobile-ios/`](mobile-ios/) | Tài liệu thiết lập iOS với React Native và Expo |
+| [`mobile/`](mobile/) | Ứng dụng Android và iOS dùng chung một bộ code React Native và Expo |
 | [`backend/`](backend/) | Thiết kế Backend với Java và Spring Boot |
 | [`infra/`](infra/) | Docker Compose cho MySQL, Redis và MinIO |
 | [`docs/contracts/`](docs/contracts/) | Định dạng bản tin dùng chung |
@@ -37,5 +36,4 @@ Mở `http://localhost:5173` để xem bản Web với dữ liệu mẫu. Hướ
 | --- | --- | --- |
 | Web | `dev/web` | @VietVyIT |
 | Backend | `dev/backend` | @UTH-CHAT/team-1-web-backend |
-| Android | `dev/mobile-android` | @manltd0186-ux |
-| iOS | `dev/mobile-ios` | @hoangphuc348589-hub |
+| Mobile (Android và iOS) | `dev/mobile` | @manltd0186-ux, @hoangphuc348589-hub |
