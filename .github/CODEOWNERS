@@ -9,21 +9,26 @@
 # Nhóm 1: FE Web & Backend Core
 /web/ @VietVyIT
 /backend/ @UTH-CHAT/team-1-web-backend
+/infra/ @VietVyIT @UTH-CHAT/team-1-web-backend
 
-# Nhóm 2 & Nhóm 3: Cấu hình gốc mobile cần cả 2 team duyệt
-/mobile/ @UTH-CHAT/team-2-mobile-core @UTH-CHAT/team-3-mobile-feat-infra
+# Mobile (Android + iOS dùng chung một bộ code). Dòng khớp cuối cùng được áp dụng.
+# Phần dùng chung: gọi cả hai Leader, một người duyệt là đủ,
+# nhưng phải báo Leader kia trước khi merge.
+/mobile/ @manltd0186-ux @hoangphuc348589-hub
 
-# Nhóm 2: Mobile Core & Realtime
-/mobile/src/app/ @UTH-CHAT/team-2-mobile-core
-/mobile/src/modules/auth/ @UTH-CHAT/team-2-mobile-core
-/mobile/src/modules/chat/ @UTH-CHAT/team-2-mobile-core
-/mobile/src/modules/call/ @UTH-CHAT/team-2-mobile-core
-/mobile/src/services/sync/ @UTH-CHAT/team-2-mobile-core
+# Nhóm 2 (Leader Team 2 duyệt)
+/mobile/src/modules/auth/ @manltd0186-ux
+/mobile/src/modules/chat/ @manltd0186-ux
+/mobile/src/modules/call/ @manltd0186-ux
+/mobile/src/services/sync/ @manltd0186-ux
 
-# Nhóm 3: Mobile Tính năng, Hạ tầng & QA
-/mobile/src/modules/files/ @UTH-CHAT/team-3-mobile-feat-infra
-/mobile/src/modules/workspace/ @UTH-CHAT/team-3-mobile-feat-infra
-/mobile/src/modules/calendar/ @UTH-CHAT/team-3-mobile-feat-infra
-/mobile/src/services/notifications/ @UTH-CHAT/team-3-mobile-feat-infra
-/mobile/e2e/ @UTH-CHAT/team-3-mobile-feat-infra
-/infra/ @UTH-CHAT/team-3-mobile-feat-infra
+# Nhóm 3 (Leader Team 3 duyệt)
+/mobile/src/modules/files/ @hoangphuc348589-hub
+/mobile/src/modules/workspace/ @hoangphuc348589-hub
+/mobile/src/modules/calendar/ @hoangphuc348589-hub
+/mobile/src/services/notifications/ @hoangphuc348589-hub
+/mobile/e2e/ @hoangphuc348589-hub
+
+# File riêng từng hệ điều hành (giữ ở cuối file)
+/mobile/**/*.android.* @manltd0186-ux
+/mobile/**/*.ios.* @hoangphuc348589-hub
