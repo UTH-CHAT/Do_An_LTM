@@ -1,0 +1,29 @@
+PASS next month
+PASS previous month
+PASS today
+PASS day prefill
+PASS personal meeting disallowed
+PASS personal create
+PASS group reminder and meeting created
+PASS personal filter both lists
+PASS group filter both lists
+PASS upcoming meeting cannot join
+PASS reminder detail has no room action
+PASS personal has no group card
+PASS edit updates same chat card
+PASS cancellation reflected in chat
+PASS meeting list includes linked meetings only
+PASS dark narrow viewport modal bounds 65.8671875/778.1328125/358/844/390
+PASS local save error preserves draft
+PASS retry with double submit creates one fixture event
+PASS uninvited fixture filtered out
+PASS invitee cannot edit or start unopened meeting
+PASS ended meeting cannot be joined
+PASS organizer can start waiting room
+PASS start marks linked fixture room live and leaves mic off
+PASS live state from meeting list
+PASS meeting list opens same fixture lobby
+PASS calendar opens same fixture lobby
+PASS chat card opens same fixture lobby
+PASS reminder respects owner, cancellation and deduplication
+PASS no runtime exceptions
