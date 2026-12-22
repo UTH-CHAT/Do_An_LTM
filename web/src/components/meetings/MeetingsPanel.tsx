@@ -43,7 +43,8 @@ export interface InstantMeetingOptions {
 interface MeetingsPanelProps {
   meetings: MeetingItem[];
   calendarRooms: MeetingItem[];
-  calendarEntries: { id: string; title: string; time: string }[];
+  /** Calendar meetings that have not ended; roomId is set while the room is live. */
+  calendarEntries: { id: string; title: string; start: string; end: string; roomId?: string }[];
   onOpenCalendarEvent: (id: string) => void;
   reminderMeetings: MeetingItem[];
   dismissedReminderIds: Set<string>;
@@ -90,7 +91,20 @@ function getTodayIso(date: Date): string {
   ).padStart(2, '0')}`;
 }
 
-function formatMeetingTimeLabel(meeting: MeetingItem, todayIso: string): string {
+interface UpcomingRow {
+  key: string;
+  title: string;
+  startMs: number;
+  timeLabel: string;
+  /** Joinable room, if any. Without one the row opens the calendar event. */
+  meeting?: MeetingItem;
+  calendarEventId?: string;
+}
+
+function formatMeetingTimeLabel(
+  meeting: Pick<MeetingItem, 'date' | 'startTime' | 'endTime'>,
+  todayIso: string,
+): string {
   const timeRange = `${meeting.startTime} - ${meeting.endTime}`;
   if (meeting.date === todayIso) {
     return `Hôm nay, ${timeRange}`;
@@ -202,10 +216,36 @@ export function MeetingsPanel({
   const todayDayNumber = now.getDate();
   const isSchoolAccount = isValidSchoolEmail(userEmail);
 
-  const upcomingList = useMemo(
-    () => meetings.filter((m) => !isMeetingEnded(m, now)),
-    [meetings, now],
-  );
+  // Meetings created here plus meetings scheduled in Calendar, soonest first.
+  // Calendar entries arrive already filtered to those that have not ended yet.
+  const upcomingList = useMemo(() => {
+    const rows: UpcomingRow[] = meetings
+      .filter((m) => !isMeetingEnded(m, now))
+      .map((m) => ({
+        key: m.id,
+        title: m.title,
+        startMs: new Date(`${m.date}T${m.startTime}`).getTime(),
+        timeLabel: formatMeetingTimeLabel(m, todayIso),
+        meeting: m,
+      }));
+    for (const entry of calendarEntries) {
+      const start = new Date(entry.start);
+      const end = new Date(entry.end);
+      const room = entry.roomId ? calendarRooms.find((r) => r.id === entry.roomId) : undefined;
+      rows.push({
+        key: `calendar-${entry.id}`,
+        title: entry.title,
+        startMs: start.getTime(),
+        timeLabel: formatMeetingTimeLabel(
+          { date: getTodayIso(start), startTime: formatClock(start), endTime: formatClock(end) },
+          todayIso,
+        ),
+        meeting: room,
+        calendarEventId: entry.id,
+      });
+    }
+    return rows.sort((a, b) => a.startMs - b.startMs);
+  }, [meetings, calendarEntries, calendarRooms, now, todayIso]);
 
   const visibleReminders = useMemo(
     () =>
@@ -427,22 +467,6 @@ export function MeetingsPanel({
       {/* Main Content: centered vertically and horizontally on desktop, clean top-scroll on mobile */}
       <div className="flex flex-1 overflow-y-auto overflow-x-hidden px-3.5 py-4 sm:px-8 sm:py-7">
         <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 sm:gap-6 lg:my-auto">
-          {calendarEntries.length > 0 && (
-            <section aria-label="Cuộc họp từ Lịch" className="rounded-xl border border-border bg-card p-4">
-              <h2 className="mb-2 font-semibold">Cuộc họp từ Lịch</h2>
-              <ul className="grid gap-2">
-                {calendarEntries.map((entry) => (
-                  <li key={entry.id}>
-                    <button type="button" className="w-full rounded-lg border border-border px-3 py-2 text-left hover:bg-muted"
-                      onClick={() => onOpenCalendarEvent(entry.id)}>
-                      <strong className="block break-words">{entry.title}</strong>
-                      <span className="text-sm text-muted-foreground">{entry.time}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
           {/* Reminder Strip (10 minutes before start OR late after start) directly above the 2 columns */}
           {visibleReminders.length > 0 && (
             <div className="flex flex-col gap-3" role="region" aria-label="Nhắc lịch họp">
@@ -763,9 +787,9 @@ export function MeetingsPanel({
                     Chưa có lịch họp
                   </div>
                 ) : (
-                  upcomingList.map((meeting) => (
+                  upcomingList.map((row) => (
                     <div
-                      key={meeting.id}
+                      key={row.key}
                       className="flex flex-col gap-3 px-4 py-3.5 hover:bg-[#F4F7F5] dark:hover:bg-[#1b1f27] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-4"
                     >
                       <div className="min-w-0 flex-1">
@@ -773,7 +797,7 @@ export function MeetingsPanel({
                           className="break-words text-[17px] font-semibold leading-snug sm:truncate sm:text-[19px]"
                           style={{ color: 'var(--meet-text)' }}
                         >
-                          {meeting.title}
+                          {row.title}
                         </h3>
                         <p
                           className="mt-1 flex items-center gap-2 text-[15px] font-normal sm:text-[16px]"
@@ -784,15 +808,18 @@ export function MeetingsPanel({
                             strokeWidth={2}
                             style={{ color: 'var(--meet-primary)' }}
                           />
-                          <span>{formatMeetingTimeLabel(meeting, todayIso)}</span>
+                          <span>{row.timeLabel}</span>
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleEnterMeetingClick(meeting)}
+                        onClick={() => {
+                          if (row.meeting) handleEnterMeetingClick(row.meeting);
+                          else if (row.calendarEventId) onOpenCalendarEvent(row.calendarEventId);
+                        }}
                         className="min-h-[44px] w-full shrink-0 rounded-[12px] bg-[var(--meet-primary)] px-5 text-[16px] font-semibold text-white transition-colors duration-150 hover:bg-[var(--meet-primary-hover)] motion-reduce:transition-none sm:w-auto sm:min-w-[88px] sm:text-[17px]"
                       >
-                        Vào
+                        {row.meeting ? 'Vào' : 'Xem'}
                       </button>
                     </div>
                   ))

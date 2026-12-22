@@ -72,5 +72,5 @@ export function LoginPortalPage() {
   }
   if (canAccessAdmin(account)) return <Navigate to="/admin" replace />;
   if (location.pathname === '/groups') return <Navigate to="/chat?filter=group" replace />;
-  return <ChatWorkspace initialFriendEmail={friendEmail} onLogout={handleLogout} />;
+  return <ChatWorkspace account={account} initialFriendEmail={friendEmail} onLogout={handleLogout} />;
 }

@@ -18,7 +18,7 @@ export interface ContactPerson {
   requestTime?: string;
 }
 
-export const UTH_CONTACT_EMAIL_DOMAIN = '@uth.edu.vn';
+export const UTH_CONTACT_EMAIL_DOMAIN = '@ut.edu.vn';
 
 export function validateUthContactEmail(rawInput: string): {
   valid: boolean;
@@ -30,7 +30,7 @@ export function validateUthContactEmail(rawInput: string): {
     return {
       valid: false,
       normalized: '',
-      error: 'Vui lòng nhập email trường có đuôi @uth.edu.vn.',
+      error: 'Vui lòng nhập email trường có đuôi @ut.edu.vn.',
     };
   }
 
@@ -40,7 +40,7 @@ export function validateUthContactEmail(rawInput: string): {
       valid: false,
       normalized: value,
       error:
-        'Không hỗ trợ tìm kiếm bằng số điện thoại. Vui lòng nhập email trường đuôi @uth.edu.vn.',
+        'Không hỗ trợ tìm kiếm bằng số điện thoại. Vui lòng nhập email trường đuôi @ut.edu.vn.',
     };
   }
 
@@ -49,7 +49,7 @@ export function validateUthContactEmail(rawInput: string): {
     return {
       valid: false,
       normalized: lower,
-      error: 'Địa chỉ email không hợp lệ. Ví dụ: an.nm@uth.edu.vn.',
+      error: 'Địa chỉ email không hợp lệ. Ví dụ: an.nm@ut.edu.vn.',
     };
   }
 
@@ -57,7 +57,7 @@ export function validateUthContactEmail(rawInput: string): {
     return {
       valid: false,
       normalized: lower,
-      error: 'Chỉ hỗ trợ tìm kiếm bằng email trường có đuôi @uth.edu.vn.',
+      error: 'Chỉ hỗ trợ tìm kiếm bằng email trường có đuôi @ut.edu.vn.',
     };
   }
 
@@ -97,7 +97,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Nguyễn Minh Anh',
     role: 'Sinh viên',
     department: 'Khoa Công nghệ thông tin',
-    email: 'anh.nm22511201@uth.edu.vn',
+    email: 'anh.nm22511201@ut.edu.vn',
     studentId: '22511201',
     avatarColor: '#0B8578',
     initials: 'MA',
@@ -110,7 +110,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'ThS. Trần Quốc Bảo',
     role: 'Giảng viên',
     department: 'Khoa Công nghệ thông tin',
-    email: 'bao.tq@uth.edu.vn',
+    email: 'bao.tq@ut.edu.vn',
     avatarColor: '#056A60',
     initials: 'QB',
     online: true,
@@ -122,7 +122,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Lê Hoàng Dũng',
     role: 'Sinh viên',
     department: 'Viện Cơ khí',
-    email: 'dung.lh22510418@uth.edu.vn',
+    email: 'dung.lh22510418@ut.edu.vn',
     studentId: '22510418',
     avatarColor: '#1E6F7A',
     initials: 'HD',
@@ -135,7 +135,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'TS. Phạm Thị Thu Hà',
     role: 'Giảng viên',
     department: 'Khoa Kinh tế vận tải',
-    email: 'ha.ptt@uth.edu.vn',
+    email: 'ha.ptt@ut.edu.vn',
     avatarColor: '#2B6E5C',
     initials: 'TH',
     online: true,
@@ -147,7 +147,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Võ Ngọc Linh',
     role: 'Nhân viên',
     department: 'Phòng Đào tạo',
-    email: 'linh.vn@uth.edu.vn',
+    email: 'linh.vn@ut.edu.vn',
     avatarColor: '#3D6B7E',
     initials: 'NL',
     online: true,
@@ -159,7 +159,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Đặng Nhật Minh',
     role: 'Sinh viên',
     department: 'Khoa Điện – Điện tử viễn thông',
-    email: 'minh.dn23511809@uth.edu.vn',
+    email: 'minh.dn23511809@ut.edu.vn',
     studentId: '23511809',
     avatarColor: '#0F766E',
     initials: 'NM',
@@ -172,7 +172,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Bùi Thanh Thảo',
     role: 'Nhân viên',
     department: 'Phòng Công tác sinh viên',
-    email: 'thao.bt@uth.edu.vn',
+    email: 'thao.bt@ut.edu.vn',
     avatarColor: '#2E7D6B',
     initials: 'TT',
     online: true,
@@ -186,7 +186,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Huỳnh Gia Khang',
     role: 'Sinh viên',
     department: 'Khoa Công nghệ thông tin',
-    email: 'khang.hg23511245@uth.edu.vn',
+    email: 'khang.hg23511245@ut.edu.vn',
     studentId: '23511245',
     avatarColor: '#0B7A75',
     initials: 'GK',
@@ -201,7 +201,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'ThS. Ngô Hoàng Nam',
     role: 'Giảng viên',
     department: 'Khoa Công trình giao thông',
-    email: 'nam.nh@uth.edu.vn',
+    email: 'nam.nh@ut.edu.vn',
     avatarColor: '#145E55',
     initials: 'HN',
     online: false,
@@ -217,7 +217,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Đỗ Phương Vy',
     role: 'Sinh viên',
     department: 'Khoa Kinh tế vận tải',
-    email: 'vy.dp22510932@uth.edu.vn',
+    email: 'vy.dp22510932@ut.edu.vn',
     studentId: '22510932',
     avatarColor: '#2C7A7B',
     initials: 'PV',
@@ -231,7 +231,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Phan Hữu Trí',
     role: 'Nhân viên',
     department: 'Thư viện UTH',
-    email: 'tri.ph@uth.edu.vn',
+    email: 'tri.ph@ut.edu.vn',
     avatarColor: '#3B6E68',
     initials: 'HT',
     online: false,
@@ -246,7 +246,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Phạm Gia Huy',
     role: 'Sinh viên',
     department: 'Khoa Công nghệ thông tin',
-    email: 'huy.pg23511277@uth.edu.vn',
+    email: 'huy.pg23511277@ut.edu.vn',
     studentId: '23511277',
     avatarColor: '#0A7B6E',
     initials: 'GH',
@@ -261,7 +261,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'TS. Nguyễn Văn Khoa',
     role: 'Giảng viên',
     department: 'Viện Hàng hải',
-    email: 'khoa.nv@uth.edu.vn',
+    email: 'khoa.nv@ut.edu.vn',
     avatarColor: '#056A60',
     initials: 'VK',
     online: true,
@@ -273,7 +273,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Trương Mỹ Duyên',
     role: 'Sinh viên',
     department: 'Khoa Công nghệ thông tin',
-    email: 'duyen.tm24511215@uth.edu.vn',
+    email: 'duyen.tm24511215@ut.edu.vn',
     studentId: '24511215',
     avatarColor: '#1B7F79',
     initials: 'MD',
@@ -286,7 +286,7 @@ export const initialContacts: ContactPerson[] = [
     fullName: 'Lý Quang Vinh',
     role: 'Sinh viên',
     department: 'Khoa Điện – Điện tử viễn thông',
-    email: 'vinh.lq22511864@uth.edu.vn',
+    email: 'vinh.lq22511864@ut.edu.vn',
     studentId: '22511864',
     avatarColor: '#28666E',
     initials: 'QV',

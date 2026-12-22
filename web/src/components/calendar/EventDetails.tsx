@@ -1,12 +1,8 @@
 import { Bell, CalendarDays, Clock, MessageCircle, Pencil, Trash2, UserRound, Users, Video } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { eventState, eventTime, reminderLabel, type CalendarEvent, type CalendarGroup } from '@/data/calendarFixture';
-
-const statusLabels = {
-  cancelled: 'Đã hủy', due: 'Đã đến hạn', pending: 'Sắp đến hạn',
-  ended: 'Đã kết thúc', expired: 'Đã qua giờ họp', live: 'Đang diễn ra',
-  waiting: 'Đến giờ họp', upcoming: 'Sắp diễn ra',
-};
+import {
+  eventState, eventTime, reminderLabel, statusLabels, type CalendarEvent, type CalendarGroup,
+} from '@/data/calendarFixture';
 
 function eventDate(event: CalendarEvent) {
   return new Date(event.start).toLocaleDateString('vi-VN', { dateStyle: 'full' });
@@ -71,11 +67,14 @@ export function EventDetailModal({ event, group, now, userId, onClose, restoreFo
   );
 }
 
-export function CalendarEventCard({ event, groupName, now, onOpen }: {
-  event: CalendarEvent; groupName: string; now: Date; onOpen: () => void;
+export function CalendarEventCard({ event, groupName, now, mine = false, onOpen }: {
+  event: CalendarEvent; groupName: string; now: Date;
+  /** Created by the current user: sits on the right like the user's own messages. */
+  mine?: boolean;
+  onOpen: () => void;
 }) {
   return (
-    <article className="calendar-event-card">
+    <article className="calendar-event-card" data-mine={mine || undefined}>
       <span className="calendar-badge"><CalendarDays size={17} /> {event.activity}</span>
       {event.remindedAt && !event.cancelled && <span className="calendar-badge"><Bell size={14} /> Đã nhắc lịch trên trình duyệt</span>}
       <h3>{event.title}</h3>
