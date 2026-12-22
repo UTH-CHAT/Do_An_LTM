@@ -1,0 +1,34 @@
+# Tự động gắn người / team duyệt PR theo đúng phân công 3 nhóm (UTH CHAT)
+
+# Mặc định & hợp đồng chung: PM kiểm soát
+* @VietVyIT
+/README.md @VietVyIT
+/.github/ @VietVyIT
+/docs/contracts/ @VietVyIT
+
+# Nhóm 1: FE Web & Backend Core
+/web/ @VietVyIT
+/backend/ @UTH-CHAT/team-1-web-backend
+/infra/ @VietVyIT @UTH-CHAT/team-1-web-backend
+
+# Mobile (Android + iOS dùng chung một bộ code). Dòng khớp cuối cùng được áp dụng.
+# Phần dùng chung: gọi cả hai Leader, một người duyệt là đủ,
+# nhưng phải báo Leader kia trước khi merge.
+/mobile/ @manltd0186-ux @hoangphuc348589-hub
+
+# Nhóm 2 (Leader Team 2 duyệt)
+/mobile/src/modules/auth/ @manltd0186-ux
+/mobile/src/modules/chat/ @manltd0186-ux
+/mobile/src/modules/call/ @manltd0186-ux
+/mobile/src/services/sync/ @manltd0186-ux
+
+# Nhóm 3 (Leader Team 3 duyệt)
+/mobile/src/modules/files/ @hoangphuc348589-hub
+/mobile/src/modules/workspace/ @hoangphuc348589-hub
+/mobile/src/modules/calendar/ @hoangphuc348589-hub
+/mobile/src/services/notifications/ @hoangphuc348589-hub
+/mobile/e2e/ @hoangphuc348589-hub
+
+# File riêng từng hệ điều hành (giữ ở cuối file)
+/mobile/**/*.android.* @manltd0186-ux
+/mobile/**/*.ios.* @hoangphuc348589-hub
