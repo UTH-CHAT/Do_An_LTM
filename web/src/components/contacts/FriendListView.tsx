@@ -109,11 +109,11 @@ export function FriendListView({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-[#0F2430]">
+        <h2 className="text-[16px] font-semibold text-[#0F2430]">
           Bạn bè ({friends.length})
         </h2>
         {effectiveQuery && (
-          <span className="text-xs text-[#4D5F6B]">
+          <span className="text-[14px] text-[#4D5F6B]">
             Hiển thị {totalDisplayed} kết quả phù hợp
           </span>
         )}
@@ -130,7 +130,7 @@ export function FriendListView({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm bạn"
               aria-label="Tìm bạn"
-              className="h-9 border-[#D9E2E5] bg-white pl-9 text-sm text-[#0F2430] placeholder:text-[#4D5F6B]/75 focus-visible:ring-[#056A60]"
+              className="h-9 border-[#D9E2E5] bg-white pl-9 text-[16px] text-[#0F2430] placeholder:text-[#4D5F6B]/75 focus-visible:ring-[#056A60]"
             />
           </div>
 
@@ -141,7 +141,7 @@ export function FriendListView({
                 aria-label="Sắp xếp theo tên"
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                className="h-9 cursor-pointer rounded-lg border border-[#D9E2E5] bg-white pl-8 pr-3 text-sm font-medium text-[#0F2430] outline-none transition-colors hover:border-[#056A60] focus-visible:ring-2 focus-visible:ring-[#056A60]"
+                className="h-9 cursor-pointer rounded-lg border border-[#D9E2E5] bg-white pl-8 pr-3 text-[16px] font-medium text-[#0F2430] outline-none transition-colors hover:border-[#056A60] focus-visible:ring-2 focus-visible:ring-[#056A60]"
               >
                 <option value="asc">Tên (A-Z)</option>
                 <option value="desc">Tên (Z-A)</option>
@@ -154,7 +154,7 @@ export function FriendListView({
                 aria-label="Lọc theo vai trò"
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value as RoleFilter)}
-                className="h-9 cursor-pointer rounded-lg border border-[#D9E2E5] bg-white pl-8 pr-3 text-sm font-medium text-[#0F2430] outline-none transition-colors hover:border-[#056A60] focus-visible:ring-2 focus-visible:ring-[#056A60]"
+                className="h-9 cursor-pointer rounded-lg border border-[#D9E2E5] bg-white pl-8 pr-3 text-[16px] font-medium text-[#0F2430] outline-none transition-colors hover:border-[#056A60] focus-visible:ring-2 focus-visible:ring-[#056A60]"
               >
                 <option value="all">Tất cả</option>
                 <option value="Sinh viên">Sinh viên</option>
@@ -171,12 +171,12 @@ export function FriendListView({
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#DFF1EE] text-[#056A60]">
               <Users className="h-6 w-6" />
             </div>
-            <p className="text-sm font-semibold text-[#0F2430]">
+            <p className="text-[16px] font-semibold text-[#0F2430]">
               {friends.length === 0
                 ? 'Danh sách bạn bè đang trống'
                 : 'Không tìm thấy bạn bè phù hợp'}
             </p>
-            <p className="mt-1 text-xs text-[#4D5F6B]">
+            <p className="mt-1 text-[14px] text-[#4D5F6B]">
               {friends.length === 0
                 ? 'Hãy bấm nút Thêm bạn ở cột trái để kết nối với sinh viên, giảng viên và nhân viên UTH.'
                 : 'Thử đổi từ khóa tìm kiếm hoặc bộ lọc vai trò khác.'}
@@ -186,7 +186,7 @@ export function FriendListView({
           <div className="divide-y divide-[#D9E2E5]/70">
             {groupedFriends.map(([letter, people]) => (
               <div key={letter} className="px-4 py-3">
-                <div className="mb-2 px-2 text-xs font-bold uppercase tracking-wider text-[#056A60]">
+                <div className="mb-2 px-2 text-[14px] font-bold uppercase tracking-wider text-[#056A60]">
                   {letter}
                 </div>
 
@@ -206,10 +206,10 @@ export function FriendListView({
                             {person.initials}
                           </div>
                           <div className="min-w-0">
-                            <p className="truncate text-[15px] font-semibold text-[#0F2430]">
+                            <p className="truncate text-[17px] font-semibold text-[#0F2430]">
                               {person.fullName}
                             </p>
-                            <p className="truncate text-xs text-[#4D5F6B]">
+                            <p className="truncate text-[14px] text-[#4D5F6B]">
                               {person.role} · {person.department}
                             </p>
                           </div>
@@ -244,7 +244,7 @@ export function FriendListView({
                                   setOpenMenuId(null);
                                   setEmailModalContact(person);
                                 }}
-                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[#0F2430] transition-colors hover:bg-[#DFF1EE]/60"
+                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[16px] text-[#0F2430] transition-colors hover:bg-[#DFF1EE]/60"
                               >
                                 <Mail className="h-4 w-4 text-[#056A60]" />
                                 <span>Xem email</span>
@@ -256,7 +256,7 @@ export function FriendListView({
                                   setOpenMenuId(null);
                                   onMessageFriend(person);
                                 }}
-                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[#0F2430] transition-colors hover:bg-[#DFF1EE]/60"
+                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[16px] text-[#0F2430] transition-colors hover:bg-[#DFF1EE]/60"
                               >
                                 <MessageSquare className="h-4 w-4 text-[#056A60]" />
                                 <span>Nhắn tin</span>
@@ -269,7 +269,7 @@ export function FriendListView({
                                   setOpenMenuId(null);
                                   onRemoveFriend(person.id);
                                 }}
-                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-[#C62828] transition-colors hover:bg-[#C62828]/10"
+                                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[16px] font-medium text-[#C62828] transition-colors hover:bg-[#C62828]/10"
                               >
                                 <UserMinus className="h-4 w-4" />
                                 <span>Xóa bạn</span>
@@ -296,10 +296,10 @@ export function FriendListView({
       >
         <DialogContent className="max-w-sm rounded-2xl border border-[#D9E2E5] bg-white p-6 text-[#0F2430]">
           <DialogHeader className="text-left">
-            <DialogTitle className="text-base font-bold text-[#0F2430]">
+            <DialogTitle className="text-[18px] font-bold text-[#0F2430]">
               Thông tin liên hệ
             </DialogTitle>
-            <DialogDescription className="text-xs text-[#4D5F6B]">
+            <DialogDescription className="text-[14px] text-[#4D5F6B]">
               Thông tin tài khoản nội bộ UTH
             </DialogDescription>
           </DialogHeader>
@@ -314,16 +314,16 @@ export function FriendListView({
                   {emailModalContact.initials}
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[#0F2430]">
+                  <p className="truncate text-[16px] font-semibold text-[#0F2430]">
                     {emailModalContact.fullName}
                   </p>
-                  <p className="truncate text-xs text-[#4D5F6B]">
+                  <p className="truncate text-[14px] text-[#4D5F6B]">
                     {emailModalContact.role} · {emailModalContact.department}
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-1.5 rounded-xl border border-[#D9E2E5] bg-[#E9EEF0]/50 p-3 text-xs">
+              <div className="space-y-1.5 rounded-xl border border-[#D9E2E5] bg-[#E9EEF0]/50 p-3 text-[14px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#4D5F6B]">Email trường</span>
                   <span className="font-semibold text-[#056A60]">{emailModalContact.email}</span>
