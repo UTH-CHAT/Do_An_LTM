@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AddMemberModal,
@@ -10,7 +10,21 @@ import { ConversationList, type FilterMode } from './ConversationList';
 import { GroupDetails } from './GroupDetails';
 import { Icon } from './Icons';
 import { Rail, type NavTab } from './Rail';
+import { AvatarBadge } from './AvatarBadge';
 import { SettingsModal, type UserProfile } from './SettingsModal';
+import { AvatarUploadDialog } from './profile/AvatarUploadDialog';
+import { ProfilePage } from './profile/ProfilePage';
+import { SecurityPage } from './security/SecurityPage';
+import type { AuthenticatedAccount } from '@/services/login';
+import {
+  AVATAR_ACCEPT,
+  getCurrentProfile,
+  getPublicName,
+  updateProfileMock,
+  uploadAvatarMock,
+  type AccountProfile,
+  type ProfileChanges,
+} from '@/services/profile';
 import { CallModal, type CallMode } from './chat/CallModal';
 import { ContactsPanel } from './contacts/ContactsPanel';
 import { MeetingReminderBar } from './meetings/MeetingReminderBar';
@@ -58,7 +72,7 @@ import { CalendarPanel } from './calendar/CalendarPanel';
 import { CalendarEventCard, EventDetailModal } from './calendar/EventDetails';
 import { EventEditor, type EventDraft } from './calendar/EventEditor';
 import {
-  canViewEvent, dueFixtureReminders, eventState, eventTime, fixtureMeeting, loadCalendarFixture, saveCalendarFixture,
+  canViewEvent, dueFixtureReminders, eventState, fixtureMeeting, loadCalendarFixture, saveCalendarFixture,
   type CalendarEvent,
 } from '@/data/calendarFixture';
 
@@ -141,11 +155,15 @@ function getInitials(name: string): string {
 }
 
 interface AppProps {
+  account: AuthenticatedAccount;
   initialFriendEmail?: string;
   onLogout: () => void;
 }
 
-export function App({ onLogout, initialFriendEmail }: AppProps) {
+const UNSAVED_PROFILE_MESSAGE = 'Bạn có thay đổi hồ sơ chưa lưu. Rời trang và bỏ các thay đổi này?';
+const UNSAVED_SECURITY_MESSAGE = 'Bạn đang nhập dở. Rời trang Bảo mật sẽ xóa dữ liệu vừa nhập. Tiếp tục?';
+
+export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   const [workspace, setWorkspace] = useState(loadWorkspace);
   const latestWorkspace = useRef(workspace);
   const { conversations, messagesByConv, membersByConv, filesByConv, selectedId } = workspace;
@@ -192,12 +210,25 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
     tab: GroupManageTab;
   } | null>(null);
 
-  const [userProfile, setUserProfile] = useState<UserProfile>({
-    name: 'Nguyễn Văn A',
-    email: 'sv.uth@ut.edu.vn',
-    department: 'Khoa Công nghệ thông tin',
-  });
-  const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
+  // Hồ sơ lấy từ tài khoản đang đăng nhập (mock thay cho GET /api/v1/users/me, xem services/profile.ts).
+  const [accountProfile, setAccountProfile] = useState<AccountProfile>(() => getCurrentProfile(account));
+  const userProfile = useMemo<UserProfile>(
+    () => ({
+      name: getPublicName(accountProfile),
+      email: accountProfile.email,
+      department: accountProfile.department,
+    }),
+    [accountProfile],
+  );
+  const userAvatarUrl = accountProfile.avatarUrl;
+  const [profileOpen, setProfileOpen] = useState(false);
+  // Trang Bảo mật & Quyền riêng tư mở trong vùng nội dung chính, cùng vị trí với trang hồ sơ.
+  const [securityOpen, setSecurityOpen] = useState(false);
+  // Sau khi đổi/đặt lại mật khẩu, Backend đã thu hồi mọi phiên: mọi điều hướng tiếp theo đều về đăng nhập.
+  const sessionRevokedRef = useRef(false);
+  const profileDirtyRef = useRef(false);
+  const profileSavingRef = useRef(false);
+  const [pendingAvatar, setPendingAvatar] = useState<{ key: number; file: File } | null>(null);
 
   const workspaceRef = useRef<HTMLElement>(null);
   const scrollPositions = useRef(new Map<string, ChatScrollPosition>());
@@ -265,9 +296,125 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
       if (target?.closest('[data-avatar-trigger="true"]')) return;
       setAccountMenuOpen(false);
     }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      setAccountMenuOpen(false);
+      document.querySelector<HTMLElement>('[data-avatar-trigger="true"]')?.focus();
+    }
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    avatarMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, [accountMenuOpen]);
+
+  // Cảnh báo khi đóng/tải lại tab trong lúc hồ sơ còn thay đổi chưa lưu.
+  useEffect(() => {
+    if (!profileOpen && !securityOpen) return;
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (!profileDirtyRef.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [profileOpen, securityOpen]);
+
+  const handleProfileDirtyChange = useCallback((dirty: boolean) => {
+    profileDirtyRef.current = dirty;
+  }, []);
+
+  /** Trả về true nếu được phép rời trang hồ sơ (không có thay đổi hoặc người dùng đồng ý bỏ). */
+  function confirmLeaveProfile() {
+    if ((!profileOpen && !securityOpen) || !profileDirtyRef.current) return true;
+    if (!window.confirm(securityOpen ? UNSAVED_SECURITY_MESSAGE : UNSAVED_PROFILE_MESSAGE)) return false;
+    profileDirtyRef.current = false;
+    return true;
+  }
+
+  /** Phiên đã bị Backend thu hồi thì không tiếp tục dùng giao diện cũ: chuyển về đăng nhập. */
+  function endRevokedSession() {
+    if (!sessionRevokedRef.current) return false;
+    onLogout();
+    return true;
+  }
+
+  function openProfilePage() {
+    if (endRevokedSession()) return;
+    if (securityOpen && !confirmLeaveProfile()) return;
+    setAccountMenuOpen(false);
+    setSettingsOpen(false);
+    setSecurityOpen(false);
+    setProfileOpen(true);
+  }
+
+  function closeProfilePage() {
+    if (!confirmLeaveProfile()) return;
+    setProfileOpen(false);
+  }
+
+  function openSecurityPage() {
+    if (endRevokedSession()) return;
+    if (profileOpen && !confirmLeaveProfile()) return;
+    setAccountMenuOpen(false);
+    setSettingsOpen(false);
+    setProfileOpen(false);
+    setSecurityOpen(true);
+  }
+
+  function closeSecurityPage() {
+    if (endRevokedSession()) return;
+    if (!confirmLeaveProfile()) return;
+    setSecurityOpen(false);
+  }
+
+  const handleSessionRevoked = useCallback(() => {
+    sessionRevokedRef.current = true;
+    profileDirtyRef.current = false;
+  }, []);
+
+  function openAvatarPicker() {
+    setAccountMenuOpen(false);
+    fileInputRef.current?.click();
+  }
+
+  function handleLogoutRequest() {
+    setAccountMenuOpen(false);
+    if (!confirmLeaveProfile()) return;
+    onLogout();
+  }
+
+  async function handleSaveProfile(changes: ProfileChanges) {
+    if (profileSavingRef.current) throw new Error('Đang lưu, vui lòng chờ.');
+    profileSavingRef.current = true;
+    try {
+      const saved = await updateProfileMock(accountProfile.studentCode, changes);
+      setAccountProfile((prev) => ({ ...prev, ...saved }));
+    } finally {
+      profileSavingRef.current = false;
+    }
+  }
+
+  async function handleUploadAvatar(file: File) {
+    const avatarUrl = await uploadAvatarMock(file);
+    setAccountProfile((prev) => ({ ...prev, avatarUrl }));
+  }
+
+  const closeAvatarDialog = useCallback(() => setPendingAvatar(null), []);
+
+  function handleAccountMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const items = Array.from(
+      avatarMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    items[(current + step + items.length) % items.length]?.focus();
+  }
 
   const existingDirectUserIds = useMemo(
     () =>
@@ -325,6 +472,8 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
 
   const showingConversationList = compactLayout && mobileListOpen;
   const showingDetails = activeTab === 'chat'
+    && !profileOpen
+    && !securityOpen
     && !showingConversationList
     && (compactLayout ? mobileDetailsOpen : panelOpen);
 
@@ -1366,15 +1515,10 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
 
   function handleAvatarFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setUserAvatarUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     event.target.value = '';
+    if (!file) return;
+    // Kiểm tra định dạng/dung lượng, xem trước và xác nhận diễn ra trong AvatarUploadDialog.
+    setPendingAvatar((prev) => ({ key: (prev?.key ?? 0) + 1, file }));
     setAccountMenuOpen(false);
   }
 
@@ -1391,21 +1535,45 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
         userInitials={getInitials(userProfile.name)}
         userAvatarUrl={userAvatarUrl}
         onSelectTab={(tab) => {
+          if (endRevokedSession()) return;
+          if (!confirmLeaveProfile()) return;
+          setProfileOpen(false);
+          setSecurityOpen(false);
           setActiveTab(tab);
           setAccountMenuOpen(false);
           setSettingsOpen(false);
         }}
         onOpenSettings={() => {
+          if (endRevokedSession()) return;
           setAccountMenuOpen(false);
           setSettingsOpen((prev) => !prev);
         }}
         onToggleAccountMenu={() => {
+          if (endRevokedSession()) return;
           setSettingsOpen(false);
           setAccountMenuOpen((prev) => !prev);
         }}
       />
 
-      {activeTab === 'chat' ? (
+      {profileOpen ? (
+        <ProfilePage
+          profile={accountProfile}
+          initials={getInitials(userProfile.name)}
+          onBack={closeProfilePage}
+          onChangeAvatar={openAvatarPicker}
+          onSave={handleSaveProfile}
+          onDirtyChange={handleProfileDirtyChange}
+        />
+      ) : securityOpen ? (
+        <SecurityPage
+          accountIdentifier={account.identifier}
+          email={accountProfile.email}
+          onBack={closeSecurityPage}
+          onDirtyChange={handleProfileDirtyChange}
+          onSessionRevoked={handleSessionRevoked}
+          onRelogin={onLogout}
+        />
+      ) : activeTab === 'chat' ? (
         <>
           <ConversationList
             conversations={visibleConversations}
@@ -1431,7 +1599,7 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
                 messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
                 eventCards={selectedConversation.isGroup ? visibleEvents.filter((event) => event.groupId === selectedConversation.id).map((event) => (
                   <CalendarEventCard key={event.id} event={event} groupName={selectedConversation.name} now={meetingNow}
-                    onOpen={() => openCalendarDialog({ id: event.id })} />
+                    mine={event.organizerId === CURRENT_USER_ID} onOpen={() => openCalendarDialog({ id: event.id })} />
                 )) : undefined}
                 panelOpen={showingDetails}
                 onTogglePanel={() => {
@@ -1518,9 +1686,13 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
         <MeetingsPanel
           meetings={meetings}
           calendarRooms={calendarRooms}
-          calendarEntries={visibleEvents.filter((event) => event.kind === 'meeting').map((event) => ({
-            id: event.id, title: event.title, time: new Date(event.start).toLocaleDateString('vi-VN') + ' · ' + eventTime(event),
-          }))}
+          calendarEntries={visibleEvents
+            .filter((event) => event.kind === 'meeting'
+              && !['ended', 'expired', 'cancelled'].includes(eventState(event, meetingNow)))
+            .map((event) => ({
+              id: event.id, title: event.title, start: event.start, end: event.end,
+              roomId: event.room?.status === 'live' ? event.room.id : undefined,
+            }))}
           onOpenCalendarEvent={(id) => openCalendarDialog({ id })}
           reminderMeetings={reminderMeetings}
           dismissedReminderIds={dismissedReminderIds}
@@ -1557,7 +1729,7 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
           onNotify={setMeetingNotice}
         />
       ) : activeTab === 'calendar' ? (
-        <CalendarPanel events={visibleEvents} now={meetingNow}
+        <CalendarPanel events={visibleEvents} groups={calendarGroups} now={meetingNow}
           onCreate={(day) => openCalendarDialog({ day })} onOpen={(id) => openCalendarDialog({ id })} />
       ) : (
         <section className="placeholder-panel">
@@ -1600,38 +1772,54 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept={AVATAR_ACCEPT}
         style={{ display: 'none' }}
+        tabIndex={-1}
+        aria-hidden="true"
         onChange={handleAvatarFileChange}
       />
 
+      {pendingAvatar && (
+        <AvatarUploadDialog
+          key={pendingAvatar.key}
+          file={pendingAvatar.file}
+          onPickAnother={openAvatarPicker}
+          onClose={closeAvatarDialog}
+          onUpload={handleUploadAvatar}
+        />
+      )}
+
       {/* Popup tài khoản khi bấm Avatar */}
       {accountMenuOpen && (
-        <div ref={avatarMenuRef} className="popup" role="menu">
-          <div className="popup-user">
-            <strong>{userProfile.name}</strong>
-            <small>{userProfile.email}</small>
+        <div
+          ref={avatarMenuRef}
+          className="popup account-menu pf-scope"
+          role="menu"
+          aria-label="Tài khoản"
+          onKeyDown={handleAccountMenuKeyDown}
+        >
+          <div className="account-menu-head">
+            <AvatarBadge
+              kind="person-teal"
+              initials={getInitials(userProfile.name)}
+              avatarUrl={userAvatarUrl ?? undefined}
+            />
+            <div>
+              <strong>{userProfile.name}</strong>
+              <small>{userProfile.email}</small>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-          >
+          <div className="account-menu-divider" role="separator" />
+          <button type="button" role="menuitem" onClick={openProfilePage}>
+            <Icon name="user" size={18} />
+            Thông tin cá nhân
+            <Icon name="chevronRight" size={16} className="account-menu-chevron" />
+          </button>
+          <button type="button" role="menuitem" onClick={openAvatarPicker}>
             <Icon name="camera" size={18} />
             Cập nhật ảnh đại diện
           </button>
-          {userAvatarUrl && (
-            <button
-              type="button"
-              onClick={() => {
-                setUserAvatarUrl(null);
-                setAccountMenuOpen(false);
-              }}
-            >
-              <Icon name="close" size={18} />
-              Xóa ảnh đại diện
-            </button>
-          )}
-          <button type="button" onClick={onLogout}>
+          <button type="button" role="menuitem" onClick={handleLogoutRequest}>
             <Icon name="logout" size={18} />
             Đăng xuất
           </button>
@@ -1641,9 +1829,9 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
       <SettingsModal
         open={settingsOpen}
         darkMode={darkMode}
-        profile={userProfile}
         onToggleDarkMode={setDarkMode}
-        onUpdateProfile={setUserProfile}
+        onOpenProfile={openProfilePage}
+        onOpenSecurity={openSecurityPage}
         onClose={() => setSettingsOpen(false)}
       />
 
@@ -1702,6 +1890,10 @@ export function App({ onLogout, initialFriendEmail }: AppProps) {
           now={meetingNow}
           dismissedIds={dismissedReminderIds}
           onJoinRoom={(meeting) => {
+            if (endRevokedSession()) return;
+            if (!confirmLeaveProfile()) return;
+            setProfileOpen(false);
+            setSecurityOpen(false);
             setActiveTab('calls');
             setPendingMeetCode(meeting.code);
           }}
