@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "UTH CHAT",
+    "slug": "uth-chat-mobile",
+    "scheme": "uthchat",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "vn.uth.chat"
+    },
+    "ios": {
+      "bundleIdentifier": "vn.uth.chat"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-dev-client"
+    ]
+  }
+}
