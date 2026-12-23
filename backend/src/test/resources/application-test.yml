@@ -1,0 +1,5 @@
+# Chỉ dùng khi chạy test. Datasource do Testcontainers cấp (@ServiceConnection),
+# nên dù máy có file backend/.env thì test vẫn dùng MySQL riêng trong Docker.
+app:
+  security:
+    jwt-secret: test-only-secret-not-used-in-any-real-environment
