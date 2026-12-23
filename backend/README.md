@@ -138,18 +138,7 @@ Kiểm tra:
 
 Máy khác trong LAN gọi bằng `http://<IP-LAN-của-máy-chạy-backend>:8080`. Nếu không gọi được, mở cổng 8080 trong Windows Firewall.
 
-#### Cho máy khác gọi vào
-
-Khi máy khác không cùng LAN (ví dụ Web/Mobile của nhóm cần gọi thử), mở đường hầm tạm bằng Cloudflare Tunnel:
-
-```powershell
-winget install Cloudflare.cloudflared       # cài một lần
-cloudflared tunnel --url http://localhost:8080
-```
-
-- Lệnh in ra một link `https://<tên-ngẫu-nhiên>.trycloudflare.com`. Link **đổi mỗi lần chạy lại**.
-- Gửi link riêng cho nhóm (tin nhắn riêng/nhóm chat). **Không ghi link vào repo** (README, code, `.env.example`).
-- Ai có link đều gọi được backend của bạn: **tắt bằng Ctrl+C khi không dùng**.
+Máy khác không cùng mạng: xem [Mở backend qua Cloudflare Tunnel](#mở-backend-qua-cloudflare-tunnel).
 
 ### 5. Chạy test
 
@@ -173,6 +162,45 @@ Test tự bật một MySQL riêng trong Docker (Testcontainers), không đụng
 | `release version 21 not supported` hoặc lỗi phiên bản Java | `JAVA_HOME` đang trỏ tới bản Java khác. Kiểm tra `java -version` và biến môi trường `JAVA_HOME`. |
 | `Validate failed: Migrations have failed validation` | Có người sửa file migration đã chạy rồi. Không sửa file cũ, thêm file `V<số mới>__...sql`. |
 | `Schema-validation: missing table` | Entity chưa có bảng tương ứng trong migration. Thêm migration tạo bảng. |
+
+---
+
+## Mở backend qua Cloudflare Tunnel
+
+Dùng khi nhóm web, mobile ở mạng khác cần gọi backend đang chạy trên máy bạn. Chỉ dùng cho dev.
+
+**Cài (một lần)**, xong thì mở lại PowerShell:
+
+```powershell
+winget install --id Cloudflare.cloudflared
+```
+
+Cài xong mà terminal trong IntelliJ báo không nhận lệnh `cloudflared` thì mở PowerShell bên ngoài IntelliJ để chạy.
+
+**Chạy:** bật backend trước (http://localhost:8080/actuator/health phải báo `UP`), rồi mở cửa sổ PowerShell khác:
+
+```powershell
+cloudflared tunnel --url http://localhost:8080
+```
+
+Lệnh in ra link dạng `https://<link-tunnel>`. Giữ cửa sổ này mở trong lúc dùng.
+
+**Kiểm tra** (thay `<link-tunnel>` bằng link vừa có):
+
+```powershell
+curl.exe -i "https://<link-tunnel>/actuator/health"      # 200
+curl.exe -i "https://<link-tunnel>/api/v1/users/me"      # 401 AUTH_TOKEN_INVALID (chưa gửi token)
+```
+
+Nếu báo `Could not resolve host` hoặc lỗi 530/1016: link mới có thể mất 10 đến 20 phút mới vào được. Cứ để yên cửa sổ cloudflared và thử lại sau. **Đừng chạy lại lệnh**, vì link mới phải chờ lại từ đầu.
+
+**Tắt:** nhấn `Ctrl+C` ở cửa sổ đang chạy cloudflared.
+
+**Lưu ý:**
+
+- Link **đổi mỗi lần chạy lại**, phải gửi link mới cho nhóm.
+- Ai có link đều gọi được backend của bạn: chỉ gửi trong nhóm, tắt khi không dùng.
+- **Không ghi link thật vào repo** (README, code, `.env.example`).
 
 ---
 

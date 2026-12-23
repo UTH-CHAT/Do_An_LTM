@@ -1,6 +1,11 @@
 # Profile dev: chạy trên máy cá nhân hoặc trong LAN khi demo. Không dùng cho bản phát hành.
 # Bật bằng: ./mvnw spring-boot:run (đã cấu hình sẵn trong pom.xml)
 # hoặc:     java -jar target/*.jar --spring.profiles.active=dev
+server:
+  # Đọc X-Forwarded-Proto do Cloudflare Tunnel gửi, để Swagger UI mở qua link HTTPS được coi là cùng origin.
+  # native chỉ tin header này khi kết nối đến từ địa chỉ nội bộ (cloudflared chạy cùng máy).
+  forward-headers-strategy: native
+
 app:
   security:
     cors-allowed-origins:
