@@ -6,11 +6,15 @@ import jakarta.servlet.DispatcherType;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -22,12 +26,13 @@ import vn.edu.uth.chat.common.error.ErrorCode;
 /**
  * Cấu hình Spring Security chung.
  * <ul>
- * <li>Mặc định chặn tất cả. Chỉ mở {@code /actuator/health}; Swagger UI chỉ mở khi
+ * <li>Mặc định chặn tất cả. Chỉ mở {@code /actuator/health} và {@code POST /api/v1/auth/login};
+ * Swagger UI chỉ mở khi
  * {@code app.security.public-api-docs=true} (profile dev).</li>
  * <li>Không dùng session (STATELESS), không form login, không HTTP Basic.</li>
- * <li>401 trả {@code AUTH_TOKEN_INVALID}, 403 trả {@code ACCESS_DENIED}, đúng định dạng ApiError.</li>
+ * <li>401 trả {@code AUTH_TOKEN_INVALID} hoặc {@code ACCESS_TOKEN_EXPIRED}, 403 trả {@code ACCESS_DENIED}, đúng định dạng ApiError.</li>
  * </ul>
- * Kiểm JWT chưa có: module auth (W2-BE-04) sẽ thêm filter xác thực vào chain này.
+ * Access token được kiểm bằng các bean của module auth: JwtDecoder, BearerTokenResolver, AuthenticationEntryPoint.
  */
 @Configuration
 public class SecurityConfig {
@@ -36,8 +41,9 @@ public class SecurityConfig {
 			"/v3/api-docs/**" };
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http, AppSecurityProperties props, ApiErrorWriter errorWriter)
-			throws Exception {
+	SecurityFilterChain securityFilterChain(HttpSecurity http, AppSecurityProperties props, ApiErrorWriter errorWriter,
+			JwtDecoder jwtDecoder, BearerTokenResolver bearerTokenResolver,
+			AuthenticationEntryPoint authenticationEntryPoint) throws Exception {
 		http
 			// API stateless bằng Bearer token, không dùng cookie phiên nên tắt CSRF token.
 			// Riêng refresh qua cookie Web: module auth kiểm Origin theo contract (ORIGIN_NOT_ALLOWED).
@@ -52,14 +58,17 @@ public class SecurityConfig {
 				// Error dispatch đã được ghi bằng ApiErrorController, không chặn lần nữa.
 				auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
 				auth.requestMatchers("/actuator/health", "/actuator/health/**").permitAll();
+				auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll();
 				if (props.publicApiDocs()) {
 					auth.requestMatchers(API_DOCS_PATHS).permitAll();
 				}
 				auth.anyRequest().authenticated();
 			})
+			.oauth2ResourceServer(server -> server.bearerTokenResolver(bearerTokenResolver)
+				.authenticationEntryPoint(authenticationEntryPoint)
+				.jwt(jwt -> jwt.decoder(jwtDecoder)))
 			.exceptionHandling(ex -> ex
-				.authenticationEntryPoint((request, response, e) -> errorWriter.write(request, response, 401,
-						ErrorCode.AUTH_TOKEN_INVALID, "Phiên truy cập không hợp lệ hoặc đã hết hạn."))
+				.authenticationEntryPoint(authenticationEntryPoint)
 				.accessDeniedHandler((request, response, e) -> errorWriter.write(request, response, 403,
 						ErrorCode.ACCESS_DENIED, "Bạn không có quyền thực hiện yêu cầu này.")));
 		return http.build();
