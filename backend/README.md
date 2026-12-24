@@ -19,7 +19,7 @@
 
 - Spring Boot 4.2.1, Java 21, Maven Wrapper. Package gốc `vn.edu.uth.chat`.
 - Tuần 2 mới có 5 module: `auth`, `user`, `conversation`, `messaging`, `common`. Các module khác ở danh sách trên thêm sau.
-- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04). Chưa có: refresh, logout (W2-BE-07) và WebSocket (W2-BE-06).
+- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04), cùng WebSocket STOMP realtime (W2-BE-06). Chưa có: refresh, logout (W2-BE-07).
 
 ```
 backend/

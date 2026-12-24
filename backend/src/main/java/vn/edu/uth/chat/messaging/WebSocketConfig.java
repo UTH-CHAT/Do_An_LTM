@@ -9,7 +9,6 @@ import jakarta.websocket.server.ServerContainer;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type;
-import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -17,7 +16,6 @@ import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.socket.CloseStatus;
@@ -28,7 +26,6 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
-import org.springframework.web.socket.messaging.StompSubProtocolHandler;
 import org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -80,6 +77,7 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 			endpoint.setAllowedOrigins(origins.toArray(String[]::new));
 		}
 		registry.setErrorHandler(errorHandler);
+		registry.setPreserveReceiveOrder(true);
 	}
 
 	@Override
@@ -135,19 +133,6 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 		}
 	}
 
-	@Bean
-	static BeanPostProcessor stompReceiveOrderBeanPostProcessor() {
-		return new BeanPostProcessor() {
-			@Override
-			public Object postProcessAfterInitialization(Object bean, String beanName) {
-				if (bean instanceof StompSubProtocolHandler handler) {
-					handler.setPreserveReceiveOrder(true);
-				}
-				return bean;
-			}
-		};
-	}
-
 	@Override
 	public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
 		registration.setMessageSizeLimit(MAX_FRAME_BYTES);
@@ -175,17 +160,6 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 		scheduler.setThreadNamePrefix("stomp-heartbeat-");
 		scheduler.initialize();
 		return scheduler;
-	}
-
-	@Bean
-	ThreadPoolTaskExecutor stompInboundTaskExecutor() {
-		ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-		executor.setCorePoolSize(4);
-		executor.setMaxPoolSize(16);
-		executor.setQueueCapacity(1000);
-		executor.setThreadNamePrefix("stomp-inbound-");
-		executor.initialize();
-		return executor;
 	}
 
 	private static HandshakeInterceptor rejectTokenInQueryInterceptor() {
