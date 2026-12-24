@@ -11,12 +11,15 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 
-/** Cấp access token (JWT). Token chỉ chứa id người dùng và thời hạn; vai trò luôn đọc từ DB. */
+/** Cấp access token (JWT). Token chỉ chứa id người dùng, id phiên và thời hạn; vai trò luôn đọc từ DB. */
 @Service
 class AccessTokenService {
 
 	/** Contract cho tối đa 900 giây. */
 	static final Duration LIFETIME = Duration.ofSeconds(900);
+
+	/** Claim chứa id phiên, dùng để biết phiên đã đăng xuất chưa. */
+	static final String SESSION_ID_CLAIM = "sid";
 
 	private final JwtEncoder encoder;
 
@@ -24,10 +27,11 @@ class AccessTokenService {
 		this.encoder = encoder;
 	}
 
-	String issue(Long userId, Instant now) {
+	String issue(Long userId, String sid, Instant now) {
 		JwtClaimsSet claims = JwtClaimsSet.builder()
 			.id(UUID.randomUUID().toString())
 			.subject(userId.toString())
+			.claim(SESSION_ID_CLAIM, sid)
 			.issuedAt(now)
 			.expiresAt(now.plus(LIFETIME))
 			.build();

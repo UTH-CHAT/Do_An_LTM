@@ -2,6 +2,7 @@ package vn.edu.uth.chat.auth;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -32,12 +33,14 @@ class AuthServiceTests {
 
 	private final AccessTokenService accessTokens = mock();
 
+	private final AuthSessionService sessions = mock();
+
 	private AuthService service;
 
 	@BeforeEach
 	void setUp() {
 		when(encoder.encode(anyString())).thenReturn("hash-gia");
-		service = new AuthService(users, encoder, accessTokens, new RefreshTokenGenerator());
+		service = new AuthService(users, encoder, accessTokens, new RefreshTokenGenerator(), sessions);
 	}
 
 	@Test
@@ -66,11 +69,22 @@ class AuthServiceTests {
 		assertFailsAfterOneCheckAgainst("hash-that");
 	}
 
+	@Test
+	void noTokenIsIssuedWhenSessionCannotBeSaved() {
+		when(users.findByUsername(any())).thenReturn(Optional.of(user("ACTIVE")));
+		when(encoder.matches(any(), any())).thenReturn(true);
+		when(sessions.create(any(), any(), anyBoolean(), any())).thenThrow(new IllegalStateException("DB lỗi"));
+
+		assertThatThrownBy(() -> service.login(new LoginRequest("001", "mk", false)))
+			.isInstanceOf(IllegalStateException.class);
+		verifyNoInteractions(accessTokens);
+	}
+
 	private void assertFailsAfterOneCheckAgainst(String hash) {
 		assertThatThrownBy(() -> service.login(new LoginRequest("001", "mk", false))).isInstanceOf(ApiException.class);
 		verify(encoder, times(1)).matches(any(), any());
 		verify(encoder).matches(any(), eq(hash));
-		verifyNoInteractions(accessTokens);
+		verifyNoInteractions(accessTokens, sessions);
 	}
 
 	private static User user(String status) {
