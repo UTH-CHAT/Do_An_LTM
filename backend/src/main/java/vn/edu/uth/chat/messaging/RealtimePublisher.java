@@ -39,12 +39,15 @@ class RealtimePublisher {
 
 	private final ConversationService conversations;
 
+	private final WebSocketSessionRegistry sessions;
+
 	RealtimePublisher(SimpMessagingTemplate messagingTemplate, JsonMapper json, UserService users,
-			ConversationService conversations) {
+			ConversationService conversations, WebSocketSessionRegistry sessions) {
 		this.messagingTemplate = messagingTemplate;
 		this.json = json;
 		this.users = users;
 		this.conversations = conversations;
+		this.sessions = sessions;
 	}
 
 	void sendToSession(String userId, String sessionId, RealtimeEnvelope envelope) {
@@ -88,7 +91,7 @@ class RealtimePublisher {
 	private boolean isRecipientAllowed(Long recipientId, Long conversationId) {
 		try {
 			users.getCurrentUser(recipientId.toString());
-			return conversations.isMember(conversationId, recipientId);
+			return sessions.isUserActive(recipientId) && conversations.isMember(conversationId, recipientId);
 		}
 		catch (ApiException ex) {
 			return false;

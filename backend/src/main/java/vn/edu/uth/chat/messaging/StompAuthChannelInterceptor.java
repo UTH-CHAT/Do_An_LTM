@@ -99,7 +99,7 @@ class StompAuthChannelInterceptor implements ChannelInterceptor {
 		Long userId = Long.valueOf(currentUser.id());
 		accessor.setUser(new StompUserPrincipal(userId, jwt.getExpiresAt()));
 		if (accessor.getSessionId() != null) {
-			sessions.markConnected(accessor.getSessionId());
+			sessions.markConnected(accessor.getSessionId(), userId, jwt.getExpiresAt());
 		}
 	}
 

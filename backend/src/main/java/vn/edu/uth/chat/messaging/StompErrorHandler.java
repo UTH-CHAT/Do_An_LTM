@@ -20,12 +20,6 @@ class StompErrorHandler extends StompSubProtocolErrorHandler {
 
 	static final String ERROR_CODE_HEADER = "x-uth-error-code";
 
-	private final WebSocketSessionRegistry sessions;
-
-	StompErrorHandler(WebSocketSessionRegistry sessions) {
-		this.sessions = sessions;
-	}
-
 	@Override
 	public Message<byte[]> handleClientMessageProcessingError(Message<byte[]> clientMessage, Throwable ex) {
 		StompAuthException authEx = unwrapAuthException(ex);
@@ -35,13 +29,6 @@ class StompErrorHandler extends StompSubProtocolErrorHandler {
 			accessor.setNativeHeader(ERROR_CODE_HEADER, RealtimeErrorCode.TEMPORARY_FAILURE.name());
 			accessor.setLeaveMutable(true);
 			return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
-		}
-
-		if (authEx.shouldCloseSession() && clientMessage != null) {
-			String sessionId = StompHeaderAccessor.wrap(clientMessage).getSessionId();
-			if (sessionId != null) {
-				sessions.close(sessionId, authEx.getErrorCode());
-			}
 		}
 
 		StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.ERROR);

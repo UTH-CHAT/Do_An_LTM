@@ -64,7 +64,7 @@ class StompAuthChannelInterceptorTests {
 		StompUserPrincipal principal = (StompUserPrincipal) accessor.getUser();
 		assertThat(principal.getName()).isEqualTo("42");
 		assertThat(principal.getExpiresAt()).isEqualTo(exp);
-		verify(sessions).markConnected("s1");
+		verify(sessions).markConnected("s1", 42L, exp);
 	}
 
 	@Test

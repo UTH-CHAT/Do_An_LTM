@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
@@ -15,6 +16,9 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletionStage;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -100,6 +104,89 @@ class RealtimeWebSocketIntegrationTests {
 			.build();
 		HttpResponse<String> response = client.send(req, HttpResponse.BodyHandlers.ofString());
 		assertThat(response.statusCode()).isEqualTo(400);
+	}
+
+	@Test
+	void expiredConnectReturnsErrorFrameBeforeSessionClose() throws Exception {
+		CountDownLatch errorFrame = new CountDownLatch(1);
+		AtomicReference<String> errorCode = new AtomicReference<>();
+		StringBuilder frame = new StringBuilder();
+
+		WebSocket socket = HttpClient.newHttpClient()
+			.newWebSocketBuilder()
+			.buildAsync(URI.create("ws://localhost:" + port + "/ws/v1/realtime"), new WebSocket.Listener() {
+				@Override
+				public void onOpen(WebSocket webSocket) {
+					webSocket.request(1);
+					webSocket.sendText("CONNECT\n"
+							+ "accept-version:1.2\n"
+							+ "host:localhost\n"
+							+ "Authorization:Bearer " + tokenWithExpiry(userA, Instant.now().minusSeconds(1)) + "\n\n\0",
+							true);
+				}
+
+				@Override
+				public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+					frame.append(data);
+					if (last) {
+						String text = frame.toString().replace("\r\n", "\n").replace('\r', '\n');
+						if (text.startsWith("ERROR\n")) {
+							int headersEnd = text.indexOf("\n\n");
+							String headerBlock = headersEnd >= 0 ? text.substring(0, headersEnd) : text;
+							for (String line : headerBlock.split("\\R")) {
+								if (line.toLowerCase().startsWith(StompErrorHandler.ERROR_CODE_HEADER + ":")) {
+									errorCode.set(line.substring(line.indexOf(':') + 1).trim());
+									errorFrame.countDown();
+									break;
+								}
+							}
+						}
+						frame.setLength(0);
+					}
+					webSocket.request(1);
+					return null;
+				}
+			})
+			.join();
+
+		assertThat(errorFrame.await(5, TimeUnit.SECONDS)).isTrue();
+		assertThat(errorCode.get()).isEqualTo("ACCESS_TOKEN_EXPIRED");
+		socket.sendClose(WebSocket.NORMAL_CLOSURE, "done");
+	}
+
+	@Test
+	void listenerSessionClosesAtTokenExpiryAndNoMessageIsFannedOut() throws Exception {
+		WebSocketStompClient clientA = newStompClient();
+		WebSocketStompClient clientB = newStompClient();
+		BlockingQueue<Map<String, Object>> inboxB = new LinkedBlockingQueue<>();
+		BlockingQueue<Map<String, Object>> inboxA = new LinkedBlockingQueue<>();
+
+		StompSession sessionA = connect(clientA, validToken(userA));
+		StompSession sessionB = connect(clientB,
+				tokenWithExpiry(userB, Instant.now().plusSeconds(2)));
+
+		subscribe(sessionA, inboxA);
+		subscribe(sessionB, inboxB);
+		TimeUnit.MILLISECONDS.sleep(250);
+
+		assertThat(waitUntil(5, () -> !sessionB.isConnected())).isTrue();
+
+		String requestId = UUID.randomUUID().toString();
+		String messageId = UUID.randomUUID().toString();
+		sendJson(sessionA, "/app/realtime/messages", Map.of(
+				"protocolVersion", "1.0",
+				"type", "MESSAGE",
+				"requestId", requestId,
+				"messageId", messageId,
+				"conversationId", "101",
+				"payload", Map.of("text", "Sau khi B hết hạn")));
+
+		await(inboxA);
+		assertThat(inboxB.poll(1, TimeUnit.SECONDS)).isNull();
+
+		sessionA.disconnect();
+		clientA.stop();
+		clientB.stop();
 	}
 
 	@Test
@@ -275,13 +362,30 @@ class RealtimeWebSocketIntegrationTests {
 
 	private String validToken(User user) {
 		Instant now = Instant.now();
+		return tokenWithExpiry(user, now.plusSeconds(300));
+	}
+
+	private String tokenWithExpiry(User user, Instant expiresAt) {
+		Instant now = Instant.now();
+		Instant issuedAt = expiresAt.isAfter(now) ? now : expiresAt.minusSeconds(60);
 		JwtClaimsSet claims = JwtClaimsSet.builder()
 			.id(UUID.randomUUID().toString())
 			.subject(user.getId().toString())
-			.issuedAt(now)
-			.expiresAt(now.plusSeconds(300))
+			.issuedAt(issuedAt)
+			.expiresAt(expiresAt)
 			.build();
 		return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
 			.getTokenValue();
+	}
+
+	private boolean waitUntil(long timeoutSeconds, java.util.concurrent.Callable<Boolean> condition) throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+		while (System.nanoTime() < deadline) {
+			if (condition.call()) {
+				return true;
+			}
+			TimeUnit.MILLISECONDS.sleep(50);
+		}
+		return false;
 	}
 }

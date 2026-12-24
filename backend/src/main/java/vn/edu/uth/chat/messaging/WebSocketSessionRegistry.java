@@ -2,6 +2,7 @@ package vn.edu.uth.chat.messaging;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -31,6 +32,12 @@ class WebSocketSessionRegistry {
 
 	private final ConcurrentHashMap<String, ScheduledFuture<?>> connectTimers = new ConcurrentHashMap<>();
 
+	private final ConcurrentHashMap<String, ScheduledFuture<?>> tokenTimers = new ConcurrentHashMap<>();
+
+	private final ConcurrentHashMap<String, Long> authenticatedUsers = new ConcurrentHashMap<>();
+
+	private final ConcurrentHashMap<String, Instant> tokenExpiry = new ConcurrentHashMap<>();
+
 	private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
 		Thread t = new Thread(r, "stomp-connect-timeout");
 		t.setDaemon(true);
@@ -48,15 +55,26 @@ class WebSocketSessionRegistry {
 		}
 	}
 
-	void markConnected(String sessionId) {
+	void markConnected(String sessionId, Long userId, Instant expiresAt) {
 		ScheduledFuture<?> task = connectTimers.remove(sessionId);
 		if (task != null) {
 			task.cancel(false);
 		}
+		authenticatedUsers.put(sessionId, userId);
+		tokenExpiry.put(sessionId, expiresAt);
+		long delayMillis = Math.max(0, Duration.between(Instant.now(), expiresAt).toMillis());
+		ScheduledFuture<?> expiryTask = scheduler.schedule(() -> onTokenExpiry(sessionId),
+				delayMillis, TimeUnit.MILLISECONDS);
+		ScheduledFuture<?> previous = tokenTimers.put(sessionId, expiryTask);
+		if (previous != null) {
+			previous.cancel(false);
+		}
 	}
 
 	void unregister(String sessionId) {
-		markConnected(sessionId);
+		cancelTimers(sessionId);
+		authenticatedUsers.remove(sessionId);
+		tokenExpiry.remove(sessionId);
 		sessions.remove(sessionId);
 	}
 
@@ -65,8 +83,45 @@ class WebSocketSessionRegistry {
 			return;
 		}
 		WebSocketSession session = sessions.remove(sessionId);
-		markConnected(sessionId);
+		cancelTimers(sessionId);
+		authenticatedUsers.remove(sessionId);
+		tokenExpiry.remove(sessionId);
 		closeQuietly(session, CloseStatus.POLICY_VIOLATION.withReason(reason));
+	}
+
+	boolean isUserActive(Long userId) {
+		Instant now = Instant.now();
+		for (var entry : authenticatedUsers.entrySet()) {
+			if (!userId.equals(entry.getValue())) {
+				continue;
+			}
+			String sessionId = entry.getKey();
+			WebSocketSession session = sessions.get(sessionId);
+			Instant expiresAt = tokenExpiry.get(sessionId);
+			if (session != null && session.isOpen() && expiresAt != null && now.isBefore(expiresAt)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void onTokenExpiry(String sessionId) {
+		tokenTimers.remove(sessionId);
+		authenticatedUsers.remove(sessionId);
+		tokenExpiry.remove(sessionId);
+		WebSocketSession session = sessions.remove(sessionId);
+		closeQuietly(session, CloseStatus.POLICY_VIOLATION.withReason("ACCESS_TOKEN_EXPIRED"));
+	}
+
+	private void cancelTimers(String sessionId) {
+		ScheduledFuture<?> connectTask = connectTimers.remove(sessionId);
+		if (connectTask != null) {
+			connectTask.cancel(false);
+		}
+		ScheduledFuture<?> tokenTask = tokenTimers.remove(sessionId);
+		if (tokenTask != null) {
+			tokenTask.cancel(false);
+		}
 	}
 
 	private void onConnectTimeout(String sessionId) {
