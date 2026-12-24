@@ -53,6 +53,7 @@ import org.springframework.web.socket.messaging.WebSocketStompClient;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.uth.chat.TestAccounts;
+import vn.edu.uth.chat.TestSessions;
 import vn.edu.uth.chat.TestcontainersConfiguration;
 import vn.edu.uth.chat.conversation.ConversationService;
 import vn.edu.uth.chat.user.User;
@@ -165,6 +166,73 @@ class RealtimeWebSocketIntegrationTests {
 		assertThat(errorFrame.await(10, TimeUnit.SECONDS)).isTrue();
 		assertThat(errorCode.get()).isEqualTo("ACCESS_TOKEN_EXPIRED");
 		socket.sendClose(WebSocket.NORMAL_CLOSURE, "done");
+	}
+
+	/**
+	 * Sau logout, access token chưa hết hạn cũng không mở được kết nối mới. Contract muốn mã SESSION_REVOKED,
+	 * nhưng StompAuthChannelInterceptor hiện chỉ phân biệt "hết hạn" với "không hợp lệ".
+	 */
+	@Test
+	void connectWithTokenOfLoggedOutSessionIsRejected() throws Exception {
+		TestAccounts.Account account = TestAccounts.create(users, passwordEncoder, "STUDENT", "ACTIVE");
+		HttpResponse<String> login = postAuth("login", null, json.writeValueAsString(Map.of("identifier",
+				account.user().getUsername(), "password", account.password(), "rememberMe", false)));
+		Map<String, Object> tokens = json.readValue(login.body(), new TypeReference<>() {
+		});
+		String accessToken = tokens.get("accessToken").toString();
+
+		WebSocketStompClient client = newStompClient();
+		StompSession before = connect(client, accessToken);
+		assertThat(before.isConnected()).isTrue();
+		before.disconnect();
+		client.stop();
+
+		assertThat(postAuth("logout", tokens.get("refreshToken").toString(), "").statusCode()).isEqualTo(204);
+		assertThat(connectErrorCode(accessToken)).isEqualTo("AUTH_TOKEN_INVALID");
+	}
+
+	private HttpResponse<String> postAuth(String action, String bearer, String body) throws Exception {
+		HttpRequest.Builder request = HttpRequest.newBuilder()
+			.uri(URI.create("http://localhost:" + port + "/api/v1/auth/" + action))
+			.header("X-Auth-Client", "mobile")
+			.header("Content-Type", "application/json")
+			.POST(HttpRequest.BodyPublishers.ofString(body));
+		if (bearer != null) {
+			request.header("Authorization", "Bearer " + bearer);
+		}
+		return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+	}
+
+	/** Gửi CONNECT và trả mã lỗi trong frame ERROR, hoặc null nếu 10 giây không nhận được. */
+	private String connectErrorCode(String token) throws Exception {
+		CountDownLatch errorFrame = new CountDownLatch(1);
+		AtomicReference<String> errorCode = new AtomicReference<>();
+		StringBuilder frame = new StringBuilder();
+		WebSocket socket = HttpClient.newHttpClient()
+			.newWebSocketBuilder()
+			.buildAsync(URI.create("ws://localhost:" + port + "/ws/v1/realtime"), new WebSocket.Listener() {
+				@Override
+				public void onOpen(WebSocket webSocket) {
+					webSocket.request(1);
+					webSocket.sendText("CONNECT\naccept-version:1.2\nhost:localhost\nAuthorization:Bearer " + token
+							+ "\n\n\0", true);
+				}
+
+				@Override
+				public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+					frame.append(data);
+					if (last) {
+						parseErrorFrame(frame.toString(), errorCode, errorFrame);
+						frame.setLength(0);
+					}
+					webSocket.request(1);
+					return null;
+				}
+			})
+			.join();
+		errorFrame.await(10, TimeUnit.SECONDS);
+		socket.abort();
+		return errorCode.get();
 	}
 
 	private static void parseErrorFrame(String frame, AtomicReference<String> errorCode, CountDownLatch errorFrame) {
@@ -551,6 +619,7 @@ class RealtimeWebSocketIntegrationTests {
 		JwtClaimsSet claims = JwtClaimsSet.builder()
 			.id(UUID.randomUUID().toString())
 			.subject(user.getId().toString())
+			.claim("sid", TestSessions.create(jdbc, user.getId()))
 			.issuedAt(issuedAt)
 			.expiresAt(expiresAt)
 			.build();

@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import javax.crypto.spec.SecretKeySpec;
 
@@ -31,6 +32,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.uth.chat.IntegrationTest;
 import vn.edu.uth.chat.TestAccounts;
+import vn.edu.uth.chat.TestSessions;
 
 class CurrentUserTests extends IntegrationTest {
 
@@ -54,9 +56,13 @@ class CurrentUserTests extends IntegrationTest {
 
 	User user;
 
+	/** Phiên thật của user, để token tự ký qua được bước kiểm phiên. */
+	String sid;
+
 	@BeforeEach
 	void createAccount() {
 		user = TestAccounts.create(users, passwordEncoder, "STUDENT", "ACTIVE").user();
+		sid = TestSessions.create(jdbc, user.getId());
 	}
 
 	@Test
@@ -106,6 +112,22 @@ class CurrentUserTests extends IntegrationTest {
 	}
 
 	@Test
+	void tokenWithoutSessionOrWithUnknownSessionIsInvalid() throws Exception {
+		String id = user.getId().toString();
+		Instant expiresAt = Instant.now().plusSeconds(60);
+		assertUnauthorized(me(token(jwtEncoder, id, expiresAt, null)), "AUTH_TOKEN_INVALID");
+		assertUnauthorized(me(token(jwtEncoder, id, expiresAt, UUID.randomUUID().toString())), "AUTH_TOKEN_INVALID");
+	}
+
+	@Test
+	void expiredTokenOfRevokedSessionIsStillReportedAsExpired() throws Exception {
+		jdbc.update("UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?", sid);
+		String id = user.getId().toString();
+		assertUnauthorized(me(token(jwtEncoder, id, Instant.now().minusSeconds(2))), "ACCESS_TOKEN_EXPIRED");
+		assertUnauthorized(me(token(jwtEncoder, id, Instant.now().plusSeconds(60))), "SESSION_REVOKED");
+	}
+
+	@Test
 	void deletedAccountIsInvalid() throws Exception {
 		String token = validToken();
 		users.delete(user);
@@ -125,8 +147,15 @@ class CurrentUserTests extends IntegrationTest {
 		return token(jwtEncoder, user.getId().toString(), Instant.now().plusSeconds(60));
 	}
 
-	private static String token(JwtEncoder encoder, String subject, Instant expiresAt) {
+	private String token(JwtEncoder encoder, String subject, Instant expiresAt) {
+		return token(encoder, subject, expiresAt, sid);
+	}
+
+	private static String token(JwtEncoder encoder, String subject, Instant expiresAt, String sid) {
 		JwtClaimsSet.Builder claims = JwtClaimsSet.builder().subject(subject);
+		if (sid != null) {
+			claims.claim("sid", sid);
+		}
 		if (expiresAt != null) {
 			claims.issuedAt(expiresAt.minusSeconds(900)).expiresAt(expiresAt);
 		}

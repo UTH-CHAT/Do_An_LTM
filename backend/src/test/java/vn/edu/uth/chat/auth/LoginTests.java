@@ -24,6 +24,7 @@ import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -57,6 +58,9 @@ class LoginTests extends IntegrationTest {
 
 	@Autowired
 	JwtDecoder jwtDecoder;
+
+	@Autowired
+	JdbcTemplate jdbc;
 
 	@Autowired
 	LoggingSystem logging;
@@ -114,6 +118,35 @@ class LoginTests extends IntegrationTest {
 		assertThat(Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt())).isEqualTo(Duration.ofSeconds(900));
 		assertThat(send(get("/api/v1/users/me").header("Authorization", "Bearer " + token)).getStatus())
 			.isEqualTo(200);
+	}
+
+	@Test
+	void loginStoresOneSessionWithOnlyTheTokenHash() throws Exception {
+		Map<String, Object> request = validBody();
+		request.put("rememberMe", true);
+		Map<String, Object> body = parse(send(login("mobile", request)));
+		String refreshToken = body.get("refreshToken").toString();
+
+		List<Map<String, Object>> rows = jdbc.queryForList(
+				"SELECT *, refresh_token_hash = SHA2(?, 256) AS hash_ok, "
+						+ "TIMESTAMPDIFF(SECOND, created_at, expires_at) AS lifetime FROM auth_sessions WHERE user_id = ?",
+				refreshToken, account.user().getId());
+		assertThat(rows).hasSize(1);
+		Map<String, Object> row = rows.getFirst();
+		assertThat(row.get("id")).isEqualTo(jwtDecoder.decode(body.get("accessToken").toString()).getClaim("sid"));
+		assertThat(((Number) row.get("hash_ok")).intValue()).isEqualTo(1);
+		assertThat(row.get("remember_me")).isEqualTo(true);
+		assertThat(row.get("revoked_at")).isNull();
+		assertThat(((Number) row.get("lifetime")).longValue()).isBetween(604_795L, 604_800L);
+		assertThat(row.values()).doesNotContain(refreshToken);
+	}
+
+	@Test
+	void failedLoginStoresNoSession() throws Exception {
+		send(login("web", with("password", "sai-mat-khau")));
+		send(login("web", with("rememberMe", "true")));
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM auth_sessions WHERE user_id = ?", Integer.class,
+				account.user().getId())).isZero();
 	}
 
 	@Test
@@ -224,7 +257,7 @@ class LoginTests extends IntegrationTest {
 	@Test
 	void onlyPostLoginIsPublic() throws Exception {
 		assertError(get(LOGIN), 401, "AUTH_TOKEN_INVALID");
-		for (String path : List.of("/api/v1/auth/refresh", "/api/v1/auth/logout", LOGIN + "/khac")) {
+		for (String path : List.of("/api/v1/auth/refresh", LOGIN + "/khac")) {
 			assertError(post(path), 401, "AUTH_TOKEN_INVALID");
 		}
 	}

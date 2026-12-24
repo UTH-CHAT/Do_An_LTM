@@ -3,3 +3,6 @@
 app:
   security:
     jwt-secret: test-only-secret-not-used-in-any-real-environment
+    # Origin Web giả, để test logout kênh Web.
+    cors-allowed-origins:
+      - https://web.example.test
