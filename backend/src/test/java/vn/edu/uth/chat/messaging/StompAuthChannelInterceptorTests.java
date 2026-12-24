@@ -1,7 +1,9 @@
 package vn.edu.uth.chat.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -148,9 +150,8 @@ class StompAuthChannelInterceptorTests {
 
 	private void assertAuthError(StompHeaderAccessor accessor, String expectedCode) {
 		Message<byte[]> msg = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
-		assertThatThrownBy(() -> interceptor.preSend(msg, channel))
-			.isInstanceOf(StompAuthException.class)
-			.extracting(ex -> ((StompAuthException) ex).getErrorCode())
-			.isEqualTo(expectedCode);
+		clearInvocations(sessions);
+		assertThat(interceptor.preSend(msg, channel)).isNull();
+		verify(sessions).sendStompError(isNull(), org.mockito.ArgumentMatchers.eq(expectedCode), anyString());
 	}
 }

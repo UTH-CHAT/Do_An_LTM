@@ -70,7 +70,7 @@ class StompAuthChannelInterceptor implements ChannelInterceptor {
 			if (ex.shouldCloseSession()) {
 				sessions.closeAfter(accessor.getSessionId(), ex.getErrorCode(), java.time.Duration.ofMillis(250));
 			}
-			throw ex;
+			return null;
 		}
 		return message;
 	}
