@@ -14,21 +14,30 @@ export interface AuthenticatedAccount {
 }
 
 export function canAccessAdmin(account: AuthenticatedAccount): boolean {
-  return account.roles?.some(
-    (role) => role === 'ADMIN' || role === 'SYSTEM_ADMIN',
-  ) ?? false;
+  return (
+    account.roles?.some(
+      (role) => role === 'ADMIN' || role === 'SYSTEM_ADMIN',
+    ) ?? false
+  );
 }
 
 type LoginResult =
   | { ok: true; account: AuthenticatedAccount }
-  | { ok: false };
+  | { ok: false; reason?: 'UNAUTHORIZED' | 'SERVER_ERROR' };
 
 interface LoginApiResponse {
+  accessToken: string;
   user: {
     identifier: string;
     displayName: string;
     roles: string[];
   };
+}
+
+let accessToken: string | null = null;
+
+export function getAccessToken(): string | null {
+  return accessToken;
 }
 
 interface DemoAccount {
@@ -85,11 +94,23 @@ async function authenticateApi(
       body: JSON.stringify(credentials),
     });
 
+    if (response.status === 401) {
+      return {
+        ok: false,
+        reason: 'UNAUTHORIZED',
+      };
+    }
+
     if (!response.ok) {
-      return { ok: false };
+      return {
+        ok: false,
+        reason: 'SERVER_ERROR',
+      };
     }
 
     const data = (await response.json()) as LoginApiResponse;
+
+    accessToken = data.accessToken;
 
     return {
       ok: true,
@@ -97,14 +118,15 @@ async function authenticateApi(
         identifier: data.user.identifier,
         displayName: data.user.displayName,
         roles: data.user.roles,
-        role: data.user.roles.includes('ADMIN') ||
+        role:
+          data.user.roles.includes('ADMIN') ||
           data.user.roles.includes('SYSTEM_ADMIN')
-          ? 'admin'
-          : 'student',
+            ? 'admin'
+            : 'student',
       },
     };
   } catch {
-    return { ok: false };
+    throw new Error('Không thể đăng nhập lúc này');
   }
 }
 
@@ -113,9 +135,15 @@ export async function loginStudent(
 ): Promise<LoginResult> {
   const result = await authenticateApi(credentials);
 
-  return result.ok
-    ? result
-    : authenticateDemo(credentials, demoStudent);
+  if (result.ok) {
+    return result;
+  }
+
+  if (result.reason === 'UNAUTHORIZED') {
+    return result;
+  }
+
+  return authenticateDemo(credentials, demoStudent);
 }
 
 export async function loginAdmin(
@@ -123,7 +151,11 @@ export async function loginAdmin(
 ): Promise<LoginResult> {
   const result = await authenticateApi(credentials);
 
-  return result.ok
-    ? result
-    : authenticateDemo(credentials, demoAdmin);
-}
+  if (result.ok) {
+    return result;
+  }
+
+  return authenticateDemo(credentials, demoAdmin);
+}  }
+
+
