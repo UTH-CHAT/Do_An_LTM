@@ -19,7 +19,7 @@
 
 - Spring Boot 4.2.1, Java 21, Maven Wrapper. Package gốc `vn.edu.uth.chat`.
 - Tuần 2 mới có 5 module: `auth`, `user`, `conversation`, `messaging`, `common`. Các module khác ở danh sách trên thêm sau.
-- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04). Chưa có: refresh, logout (W2-BE-07) và WebSocket (W2-BE-06).
+- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04), cùng WebSocket STOMP realtime (W2-BE-06). Chưa có: refresh, logout (W2-BE-07).
 
 ```
 backend/
@@ -40,6 +40,24 @@ backend/
         ├── application-dev.yml  Profile dev: mở CORS localhost, mở Swagger
         └── db/migration/        File SQL Flyway (V1__..., V2__...)
 ```
+
+### WebSocket STOMP realtime (W2-BE-06)
+
+- Endpoint: `/ws/v1/realtime` (STOMP 1.2, không SockJS).
+- Frame `CONNECT` phải gửi `Authorization: Bearer <accessToken>`; token được kiểm và phiên được đóng theo `expiresAt`.
+- Hỗ trợ `PING`/`PONG`, gửi tin qua `/app/realtime/messages` và nhận kết quả trên `/user/queue/realtime`.
+- Tin được kiểm hội thoại/thành viên, lưu DB và chỉ phát `ACK_SERVER`/`MESSAGE` sau commit thành công.
+- Lưu lỗi trả `TEMPORARY_FAILURE` và không phát tin; vi phạm quyền trả `ACCESS_DENIED`.
+- Giới hạn frame WebSocket 64 KiB và preserve receive order cho inbound STOMP.
+
+Các kịch bản đã test tích hợp:
+
+- PING/PONG.
+- A gửi tiếng Việt và emoji, lưu DB, A nhận ACK_SERVER, B nhận MESSAGE đúng nội dung.
+- C gửi vào phòng 101 bị từ chối và không lưu/broadcast.
+- A gửi nhiều tin liên tiếp, B nhận đủ và đúng thứ tự.
+- Tin 4.000 emoji nằm trong giới hạn frame.
+- Phiên listener hết hạn token bị đóng và không fanout.
 
 Những gì `common` đã làm sẵn:
 
