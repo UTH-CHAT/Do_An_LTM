@@ -19,7 +19,7 @@
 
 - Spring Boot 4.2.1, Java 21, Maven Wrapper. Package gốc `vn.edu.uth.chat`.
 - Tuần 2 mới có 5 module: `auth`, `user`, `conversation`, `messaging`, `common`. Các module khác ở danh sách trên thêm sau.
-- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04), WebSocket STOMP realtime (W2-BE-06), lưu phiên và đăng xuất (W2-BE-07). Chưa có: refresh.
+- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04), WebSocket STOMP realtime (W2-BE-06), lưu phiên, làm mới phiên và đăng xuất (W2-BE-07).
 
 ```
 backend/
@@ -27,7 +27,7 @@ backend/
 ├── pom.xml                      Thư viện. Muốn sửa phải báo nhóm trước
 └── src/main/
     ├── java/vn/edu/uth/chat/
-    │   ├── auth/                Đăng nhập, JWT, lưu phiên, logout
+    │   ├── auth/                Đăng nhập, JWT, lưu phiên, refresh, logout
     │   ├── user/                Người dùng, /users/me
     │   ├── conversation/        Hội thoại, thành viên
     │   ├── messaging/           Tin nhắn, WebSocket STOMP
@@ -64,10 +64,10 @@ Những gì `common` đã làm sẵn:
 | Việc | Cách hoạt động |
 |---|---|
 | Định dạng lỗi | Mọi lỗi trả JSON `{ "code", "message", "requestId" }` đúng `ApiError` trong `docs/contracts/openapi.yaml`, kèm `Cache-Control: no-store`. |
-| Mã lỗi | 400 `INVALID_REQUEST`, 401 `AUTH_TOKEN_INVALID` khi thiếu/sai token, 401 `ACCESS_TOKEN_EXPIRED` khi token đúng chữ ký nhưng hết hạn, 401 `SESSION_REVOKED` khi phiên của token đã đăng xuất (đều kèm `WWW-Authenticate: Bearer`), 403 `ACCESS_DENIED`, 404 `INVALID_REQUEST`, 415 `UNSUPPORTED_MEDIA_TYPE`, 500 `INTERNAL_ERROR`. Lỗi 500 không trả chi tiết ra ngoài, chỉ ghi vào log. |
+| Mã lỗi | 400 `INVALID_REQUEST`, 401 `AUTH_TOKEN_INVALID` khi thiếu/sai token, 401 `ACCESS_TOKEN_EXPIRED` khi token đúng chữ ký nhưng hết hạn, 401 `SESSION_REVOKED` khi phiên của token đã đăng xuất, 401 `REFRESH_TOKEN_INVALID` khi không làm mới được phiên (đều kèm `WWW-Authenticate: Bearer`), 403 `ACCESS_DENIED`, 404 `INVALID_REQUEST`, 415 `UNSUPPORTED_MEDIA_TYPE`, 500 `INTERNAL_ERROR`. Lỗi 500 không trả chi tiết ra ngoài, chỉ ghi vào log. |
 | requestId | Server tạo UUID mới cho mỗi request, trả ở header `X-Request-Id` và trong thân lỗi. Mỗi dòng log có `[requestId]` để tra lỗi. |
 | Trả lỗi từ code nghiệp vụ | `throw new ApiException(HttpStatus.UNAUTHORIZED, ErrorCode.INVALID_CREDENTIALS, "Thông tin đăng nhập không hợp lệ.")` |
-| Security | Chặn tất cả mặc định, không dùng session. Chỉ mở `/actuator/health`, `POST /api/v1/auth/login` và `POST /api/v1/auth/logout`. Các API khác cần `Authorization: Bearer <accessToken>`. Swagger chỉ mở ở profile dev. |
+| Security | Chặn tất cả mặc định, không dùng session. Chỉ mở `/actuator/health`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh` và `POST /api/v1/auth/logout`. Các API khác cần `Authorization: Bearer <accessToken>`. Swagger chỉ mở ở profile dev. |
 | Mật khẩu | Bean `PasswordEncoder` dùng Argon2id. Inject vào để băm/kiểm mật khẩu, không tự viết hàm băm. |
 | CORS | Profile dev cho phép `http://localhost:5173` (Vite) và `http://localhost:8080`. |
 
@@ -75,17 +75,29 @@ Những gì `common` đã làm sẵn:
 
 ---
 
-## Đăng nhập và đăng xuất (W2-BE-04, W2-BE-07)
+## Đăng nhập, làm mới phiên và đăng xuất (W2-BE-04, W2-BE-07)
 
 | API | Cách gọi |
 |---|---|
 | `POST /api/v1/auth/login` | Header `X-Auth-Client: web` hoặc `mobile`. Body JSON đúng ba trường `identifier`, `password`, `rememberMe`. Không gửi Bearer token. |
+| `POST /api/v1/auth/refresh` | Không có body, trả 200 và cặp token mới. Xem [Làm mới phiên](#làm-mới-phiên). |
 | `POST /api/v1/auth/logout` | Không có body, trả 204. Xem [Đăng xuất](#đăng-xuất). |
 | `GET /api/v1/users/me` | Header `Authorization: Bearer <accessToken>`. |
 
 Access token sống 900 giây, ký HS256 bằng `JWT_SECRET`. Đổi `JWT_SECRET` thì mọi token đã cấp mất hiệu lực.
 
 Mỗi lần login tạo một phiên riêng trong bảng `auth_sessions` (V5). Database chỉ lưu hash SHA-256 của refresh token. Access token mang id phiên trong claim `sid`.
+
+### Làm mới phiên
+
+Gọi khi access token hết hạn. Cách gửi token giống hệt logout (bảng ở mục [Đăng xuất](#đăng-xuất)).
+
+- Trả `accessToken`, `tokenType`, `expiresIn`, `sessionExpiresAt`, `sessionScope`, không có `user`. Mobile có thêm `refreshToken` trong JSON, Web nhận qua `Set-Cookie`.
+- **Mỗi refresh token chỉ dùng được một lần.** Dùng xong phải lưu token mới. Hai request cùng token: một cái 200, cái kia 401. Client chỉ nên cho một lần refresh chạy tại một thời điểm.
+- Phiên giữ nguyên `sid` và hạn 7 ngày tính từ lúc login. Gần hết hạn phiên thì `expiresIn` nhỏ hơn 900; còn dưới 1 giây thì coi như hết hạn.
+- Token thiếu, lạ, đã dùng, đã đăng xuất, quá hạn hoặc tài khoản bị khóa: cùng một lỗi 401 `REFRESH_TOKEN_INVALID`. Tài khoản bị khóa thì phiên bị thu hồi luôn.
+- Server đã xoay token mà client không nhận được phản hồi thì client có thể phải đăng nhập lại.
+- **Chờ refresh xong rồi mới logout, và logout bằng token mới.** Logout bằng token đã bị xoay vẫn trả 204, nhưng phiên với token mới vẫn sống.
 
 ### Đăng xuất
 
@@ -97,14 +109,14 @@ Mỗi lần login tạo một phiên riêng trong bảng `auth_sessions` (V5). D
 - Thiếu token, token lạ hoặc đã đăng xuất vẫn trả 204. Vì vậy 204 không chứng minh phiên có tồn tại.
 - Web thiếu/sai `Origin` hoặc mobile có `Origin`: 403 `ORIGIN_NOT_ALLOWED`. Trộn hai kênh: 400 `INVALID_REQUEST`. Các lỗi này không đổi trạng thái phiên.
 - Sau logout, access token của phiên đó bị từ chối ngay ở REST (401 `SESSION_REVOKED`) và khi mở kết nối STOMP mới. Phiên khác của cùng người vẫn dùng được.
-- `cors-allowed-origins` mặc định rỗng: khi triển khai phải khai báo địa chỉ Web, nếu không logout Web luôn trả 403.
-- Swagger UI luôn gửi `Origin`, nên không thử được logout kênh mobile ở đó. Dùng Postman hoặc curl.
+- `cors-allowed-origins` mặc định rỗng: khi triển khai phải khai báo địa chỉ Web, nếu không refresh và logout Web luôn trả 403.
+- Swagger UI luôn gửi `Origin`, nên không thử được refresh và logout kênh mobile ở đó. Dùng Postman hoặc curl.
 
 ### Hạn chế hiện tại
 
-- **Chưa làm mới được phiên.** Login vẫn trả refresh token cho đúng contract (Web qua cookie `__Host-uth_refresh`, Mobile trong JSON), nhưng token này mới chỉ dùng để đăng xuất, **chưa có API refresh**.
-  - Sau 900 giây, client nhận `ACCESS_TOKEN_EXPIRED` và **phải đăng nhập lại**, kể cả khi `rememberMe=true`.
-  - Token cấp trước khi có bảng `auth_sessions` không còn dùng được. Người dùng đăng nhập lại một lần.
+- Token cấp trước khi có bảng `auth_sessions` không còn dùng được. Người dùng đăng nhập lại một lần.
+- **Khóa tài khoản chưa tự thu hồi phiên.** Phiên chỉ bị thu hồi nếu có refresh trong lúc tài khoản đang bị khóa. Chức năng khóa tài khoản sau này phải thu hồi mọi phiên của tài khoản đó, nếu không phiên cũ dùng lại được sau khi mở khóa.
+- Refresh xong, access token cũ vẫn dùng được tới khi hết hạn của chính nó (tối đa 900 giây).
 - **Kết nối WebSocket đang mở chưa bị ngắt ngay khi logout.** Kết nối đó chỉ đóng khi access token hết hạn (tối đa 900 giây), nên client phải tự đóng socket khi đăng xuất.
 - **STOMP `CONNECT` bằng token đã logout trả `AUTH_TOKEN_INVALID`**, chưa đúng mã `SESSION_REVOKED` của contract. Cần sửa ở module `messaging`.
 - **Database lỗi lúc STOMP `CONNECT`:** client không nhận được frame `ERROR`, và access token có thể bị ghi vào log. Sẽ sửa ở task `messaging` riêng.
@@ -112,7 +124,7 @@ Mỗi lần login tạo một phiên riêng trong bảng `auth_sessions` (V5). D
 - Chưa có việc dọn phiên hết hạn, nên bảng `auth_sessions` lớn dần.
 - Tài khoản bị khóa thì `/users/me` từ chối ngay (403 `SESSION_UNAVAILABLE`).
 - **Tài khoản mẫu có thể lộ qua thời gian phản hồi.** Hash trong `V2__seed_data.sql` dùng tham số Argon2id nặng hơn `PasswordEncoder` của dự án, nên đăng nhập sai vào tài khoản mẫu chậm hơn tài khoản không tồn tại. Chỉ ảnh hưởng dữ liệu dev, sẽ sửa bằng migration dev riêng.
-- Login chưa kiểm `Origin` theo kênh, chưa giới hạn số lần đăng nhập sai (429), chưa có phiên `maintenance`.
+- Login chưa kiểm `Origin` theo kênh, login và refresh chưa giới hạn số lần gọi (429), chưa có phiên `maintenance`.
 
 ---
 

@@ -1,5 +1,7 @@
 package vn.edu.uth.chat.auth;
 
+import java.time.Duration;
+
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -22,11 +24,13 @@ import vn.edu.uth.chat.common.error.ApiErrors;
 import vn.edu.uth.chat.common.error.ApiException;
 import vn.edu.uth.chat.common.error.ErrorCode;
 
-/** API đăng nhập và đăng xuất. Lớp này chỉ lo phần HTTP: header, cookie, hình dạng phản hồi theo từng kênh. */
+/** API đăng nhập, làm mới phiên và đăng xuất. Lớp này chỉ lo phần HTTP: header, cookie, hình dạng phản hồi theo từng kênh. */
 @RestController
 class AuthController {
 
 	static final String LOGIN_PATH = "/api/v1/auth/login";
+
+	static final String REFRESH_PATH = "/api/v1/auth/refresh";
 
 	static final String LOGOUT_PATH = "/api/v1/auth/logout";
 
@@ -62,8 +66,34 @@ class AuthController {
 		if (!web) {
 			return response.body(result);
 		}
-		return response.header(HttpHeaders.SET_COOKIE, refreshCookie(result.refreshToken(), body.rememberMe()))
+		return response.header(HttpHeaders.SET_COOKIE, refreshCookie(result.refreshToken(), body.rememberMe(), AuthService.SESSION_LIFETIME))
 			.body(result.withoutRefreshToken());
+	}
+
+	/** Đổi refresh token cũ lấy cặp token mới. Khi lỗi 401 không xóa cookie: tab khác có thể vừa nhận cookie mới. */
+	@SecurityRequirements // Swagger: API này không nhận access token.
+	@PostMapping(REFRESH_PATH)
+	ResponseEntity<RefreshResponse> refresh(@RequestHeader("X-Auth-Client") String client,
+			@RequestHeader(name = "X-Auth-Scope", defaultValue = "standard") String scope,
+			HttpServletRequest request) {
+		boolean web = client.equals("web");
+		String token = readRefreshToken(client, scope, request);
+		if (scope.equals("maintenance")) {
+			// Chưa có phiên bảo trì nào, nên không refresh token nào hợp lệ với scope này. Phiên thường giữ nguyên.
+			throw AuthService.invalidRefreshToken();
+		}
+
+		AuthService.RefreshResult result = authService.refresh(token);
+
+		RefreshResponse body = result.response();
+		ResponseEntity.BodyBuilder response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
+		if (!web) {
+			return response.body(body);
+		}
+		return response
+			.header(HttpHeaders.SET_COOKIE,
+					refreshCookie(body.refreshToken(), result.rememberMe(), result.sessionRemaining()))
+			.body(body.withoutRefreshToken());
 	}
 
 	/**
@@ -76,20 +106,8 @@ class AuthController {
 			@RequestHeader(name = "X-Auth-Scope", defaultValue = "standard") String scope,
 			HttpServletRequest request) {
 		boolean web = client.equals("web");
-		if (!web && !client.equals("mobile")) {
-			throw invalidRequest();
-		}
-		checkOrigin(request, web);
-		Cookie cookie = WebUtils.getCookie(request, REFRESH_COOKIE);
-		if (web ? hasBearer(request) : cookie != null) {
-			throw invalidRequest();
-		}
-		// Header scope không cấp quyền, nên cả hai giá trị trong contract được xử lý như nhau.
-		if (!scope.equals("standard") && !scope.equals("maintenance")) {
-			throw invalidRequest();
-		}
-
-		String token = web ? (cookie == null ? "" : cookie.getValue()) : bearerToken(request);
+		// Header scope không cấp quyền, nên logout xử lý "standard" và "maintenance" như nhau.
+		String token = readRefreshToken(client, scope, request);
 		if (!token.isEmpty()) {
 			sessions.revoke(token);
 		}
@@ -99,6 +117,29 @@ class AuthController {
 			response.header(HttpHeaders.SET_COOKIE, baseCookie("").maxAge(0).build().toString());
 		}
 		return response.build();
+	}
+
+	/**
+	 * Dùng chung cho refresh và logout: kiểm kênh, Origin, trộn kênh, scope rồi mới đọc refresh token.
+	 * @return refresh token, rỗng nếu client không gửi
+	 */
+	private String readRefreshToken(String client, String scope, HttpServletRequest request) {
+		boolean web = client.equals("web");
+		if (!web && !client.equals("mobile")) {
+			throw invalidRequest();
+		}
+		checkOrigin(request, web);
+		Cookie cookie = WebUtils.getCookie(request, REFRESH_COOKIE);
+		if (web ? hasBearer(request) : cookie != null) {
+			throw invalidRequest();
+		}
+		if (!scope.equals("standard") && !scope.equals("maintenance")) {
+			throw invalidRequest();
+		}
+		if (web) {
+			return cookie == null ? "" : cookie.getValue();
+		}
+		return bearerToken(request);
 	}
 
 	/** Contract: Web phải có Origin trong danh sách cho phép, mobile không được gửi Origin. */
@@ -141,10 +182,10 @@ class AuthController {
 		}
 	}
 
-	private static String refreshCookie(String token, boolean rememberMe) {
+	private static String refreshCookie(String token, boolean rememberMe, Duration sessionRemaining) {
 		ResponseCookie.ResponseCookieBuilder cookie = baseCookie(token);
 		if (rememberMe) {
-			cookie.maxAge(AuthService.SESSION_LIFETIME);
+			cookie.maxAge(sessionRemaining);
 		}
 		// Không có Max-Age: trình duyệt xóa cookie khi đóng.
 		return cookie.build().toString();

@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 /**
  * Sinh refresh token ngẫu nhiên 256 bit.
  * <p>
- * Server chỉ lưu hash của token (xem {@link AuthSessionService}). Token hiện dùng để đăng xuất, chưa có API
- * refresh để làm mới phiên. Xem backend/README.md.
+ * Server chỉ lưu hash của token (xem {@link AuthSessionService}). Token dùng một lần để làm mới phiên,
+ * hoặc để đăng xuất. Xem backend/README.md.
  */
 @Component
 class RefreshTokenGenerator {

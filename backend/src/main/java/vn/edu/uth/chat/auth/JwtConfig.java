@@ -56,17 +56,20 @@ class JwtConfig {
 	}
 
 	/**
-	 * Đọc header Authorization, trừ ở login và logout. Login không dùng Bearer token, controller tự từ chối bằng
-	 * 400. Bearer ở logout là refresh token, không phải JWT, nên controller tự đọc.
+	 * Đọc header Authorization, trừ ở login, refresh và logout. Login không dùng Bearer token, controller tự từ
+	 * chối bằng 400. Bearer ở refresh và logout là refresh token, không phải JWT, nên controller tự đọc.
 	 */
 	@Bean
 	BearerTokenResolver bearerTokenResolver() {
 		DefaultBearerTokenResolver resolver = new DefaultBearerTokenResolver();
 		PathPatternRequestMatcher login = PathPatternRequestMatcher.withDefaults()
 			.matcher(HttpMethod.POST, AuthController.LOGIN_PATH);
+		PathPatternRequestMatcher refresh = PathPatternRequestMatcher.withDefaults()
+			.matcher(HttpMethod.POST, AuthController.REFRESH_PATH);
 		PathPatternRequestMatcher logout = PathPatternRequestMatcher.withDefaults()
 			.matcher(HttpMethod.POST, AuthController.LOGOUT_PATH);
-		return request -> login.matches(request) || logout.matches(request) ? null : resolver.resolve(request);
+		return request -> login.matches(request) || refresh.matches(request) || logout.matches(request) ? null
+				: resolver.resolve(request);
 	}
 
 	private static OAuth2TokenValidatorResult validateExpiry(Jwt jwt) {

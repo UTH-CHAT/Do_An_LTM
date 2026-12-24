@@ -11,7 +11,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Lưu, tra cứu và thu hồi phiên đăng nhập. Database chỉ giữ hash của refresh token, không giữ token thật. */
+/** Lưu, tra cứu, xoay token và thu hồi phiên đăng nhập. Database chỉ giữ hash của refresh token, không giữ token thật. */
 @Service
 class AuthSessionService {
 
@@ -33,10 +33,29 @@ class AuthSessionService {
 		return sessions.findById(sid);
 	}
 
-	/** Token lạ hoặc phiên đã thu hồi thì không làm gì, và không cho bên gọi biết điều đó. */
+	Optional<AuthSession> findByRefreshToken(String refreshToken) {
+		return sessions.findByRefreshTokenHash(hash(refreshToken));
+	}
+
+	/**
+	 * Token lạ hoặc phiên đã thu hồi thì không làm gì, và không cho bên gọi biết điều đó.
+	 * <p>
+	 * Tìm sid trước rồi thu hồi theo sid: nếu refresh chen vào giữa và đổi hash thì phiên vẫn bị thu hồi.
+	 */
 	@Transactional
 	void revoke(String refreshToken) {
-		sessions.revokeByHash(hash(refreshToken), Instant.now());
+		findByRefreshToken(refreshToken).ifPresent(session -> sessions.revokeById(session.getId(), Instant.now()));
+	}
+
+	@Transactional
+	void revokeById(String sid) {
+		sessions.revokeById(sid, Instant.now());
+	}
+
+	/** @return false nếu token cũ đã bị xoay, hoặc phiên vừa bị thu hồi hay hết hạn */
+	@Transactional
+	boolean rotate(String oldRefreshToken, String newRefreshToken, Instant now) {
+		return sessions.rotate(hash(oldRefreshToken), hash(newRefreshToken), now) == 1;
 	}
 
 	/** Token là 256 bit ngẫu nhiên nên SHA-256 là đủ, không cần Argon2 như mật khẩu. */

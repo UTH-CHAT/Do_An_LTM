@@ -45,6 +45,22 @@ class AuthSession {
 		this.expiresAt = expiresAt;
 	}
 
+	String getId() {
+		return id;
+	}
+
+	Long getUserId() {
+		return userId;
+	}
+
+	boolean isRememberMe() {
+		return rememberMe;
+	}
+
+	Instant getExpiresAt() {
+		return expiresAt;
+	}
+
 	boolean isRevoked() {
 		return revokedAt != null;
 	}
