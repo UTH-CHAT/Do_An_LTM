@@ -27,13 +27,13 @@ class AccessTokenService {
 		this.encoder = encoder;
 	}
 
-	String issue(Long userId, String sid, Instant now) {
+	String issue(Long userId, String sid, Instant now, Instant expiresAt) {
 		JwtClaimsSet claims = JwtClaimsSet.builder()
 			.id(UUID.randomUUID().toString())
 			.subject(userId.toString())
 			.claim(SESSION_ID_CLAIM, sid)
 			.issuedAt(now)
-			.expiresAt(now.plus(LIFETIME))
+			.expiresAt(expiresAt)
 			.build();
 		JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
 		return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

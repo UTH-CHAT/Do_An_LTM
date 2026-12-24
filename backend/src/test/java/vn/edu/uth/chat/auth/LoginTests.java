@@ -257,9 +257,7 @@ class LoginTests extends IntegrationTest {
 	@Test
 	void onlyPostLoginIsPublic() throws Exception {
 		assertError(get(LOGIN), 401, "AUTH_TOKEN_INVALID");
-		for (String path : List.of("/api/v1/auth/refresh", LOGIN + "/khac")) {
-			assertError(post(path), 401, "AUTH_TOKEN_INVALID");
-		}
+		assertError(post(LOGIN + "/khac"), 401, "AUTH_TOKEN_INVALID");
 	}
 
 	@Test

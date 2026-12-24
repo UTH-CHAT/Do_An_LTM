@@ -43,6 +43,11 @@ public class UserService {
 		return CurrentUserResponse.from(user);
 	}
 
+	/** Tài khoản có tồn tại và đang được phép dùng hệ thống không. Luôn đọc DB. */
+	public boolean isActive(Long userId) {
+		return users.findById(userId).filter(User::isActive).isPresent();
+	}
+
 	private static Optional<Long> parseId(String subject) {
 		try {
 			return Optional.of(Long.valueOf(subject));

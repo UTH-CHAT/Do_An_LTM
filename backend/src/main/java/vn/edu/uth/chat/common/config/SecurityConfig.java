@@ -26,8 +26,8 @@ import vn.edu.uth.chat.common.error.ErrorCode;
 /**
  * Cấu hình Spring Security chung.
  * <ul>
- * <li>Mặc định chặn tất cả. Chỉ mở {@code /actuator/health}, {@code POST /api/v1/auth/login} và
- * {@code POST /api/v1/auth/logout}; Swagger UI chỉ mở khi
+ * <li>Mặc định chặn tất cả. Chỉ mở {@code /actuator/health}, {@code POST /api/v1/auth/login},
+ * {@code POST /api/v1/auth/refresh} và {@code POST /api/v1/auth/logout}; Swagger UI chỉ mở khi
  * {@code app.security.public-api-docs=true} (profile dev).</li>
  * <li>Không dùng session (STATELESS), không form login, không HTTP Basic.</li>
  * <li>401 trả {@code AUTH_TOKEN_INVALID}, {@code ACCESS_TOKEN_EXPIRED} hoặc {@code SESSION_REVOKED}, 403 trả {@code ACCESS_DENIED}, đúng định dạng ApiError.</li>
@@ -46,7 +46,7 @@ public class SecurityConfig {
 			AuthenticationEntryPoint authenticationEntryPoint) throws Exception {
 		http
 			// API stateless bằng Bearer token, không dùng cookie phiên nên tắt CSRF token.
-			// Riêng logout (sau này cả refresh) qua cookie Web: module auth kiểm Origin theo contract (ORIGIN_NOT_ALLOWED).
+			// Riêng refresh và logout qua cookie Web: module auth kiểm Origin theo contract (ORIGIN_NOT_ALLOWED).
 			.csrf(AbstractHttpConfigurer::disable)
 			.cors(cors -> cors.configurationSource(corsConfigurationSource(props)))
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -58,7 +58,8 @@ public class SecurityConfig {
 				// Error dispatch đã được ghi bằng ApiErrorController, không chặn lần nữa.
 				auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
 				auth.requestMatchers("/actuator/health", "/actuator/health/**").permitAll();
-				auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/logout").permitAll();
+				auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh",
+						"/api/v1/auth/logout").permitAll();
 				if (props.publicApiDocs()) {
 					auth.requestMatchers(API_DOCS_PATHS).permitAll();
 				}
