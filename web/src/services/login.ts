@@ -1,4 +1,3 @@
-159
 export type AccountRole = 'student' | 'admin';
 
 interface LoginCredentials {
