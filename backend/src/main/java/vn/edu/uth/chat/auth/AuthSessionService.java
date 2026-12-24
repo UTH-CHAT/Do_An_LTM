@@ -8,17 +8,49 @@ import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Lưu, tra cứu, xoay token và thu hồi phiên đăng nhập. Database chỉ giữ hash của refresh token, không giữ token thật. */
 @Service
-class AuthSessionService {
+public class AuthSessionService {
+
+	/** Trạng thái hiện hành của một phiên đăng nhập khi tra cứu theo {@code sid}. */
+	public enum SessionStatus {
+		ACTIVE, REVOKED, EXPIRED, UNKNOWN
+	}
 
 	private final AuthSessionRepository sessions;
 
-	AuthSessionService(AuthSessionRepository sessions) {
+	private final ApplicationEventPublisher events;
+
+	@Autowired
+	AuthSessionService(AuthSessionRepository sessions, ApplicationEventPublisher events) {
 		this.sessions = sessions;
+		this.events = events;
+	}
+
+	AuthSessionService(AuthSessionRepository sessions) {
+		this(sessions, event -> {
+		});
+	}
+
+	/** Kiểm tra trạng thái hiện hành của phiên trong DB (chỉ đọc, dùng cho kiểm tra kênh STOMP). */
+	@Transactional(readOnly = true)
+	public SessionStatus checkStatus(String sid) {
+		if (sid == null || sid.isBlank()) {
+			return SessionStatus.UNKNOWN;
+		}
+		Optional<AuthSession> session = sessions.findById(sid);
+		if (session.isEmpty()) {
+			return SessionStatus.UNKNOWN;
+		}
+		if (session.get().isRevoked()) {
+			return SessionStatus.REVOKED;
+		}
+		return session.get().isExpired(Instant.now()) ? SessionStatus.EXPIRED : SessionStatus.ACTIVE;
 	}
 
 	/** @return sid của phiên vừa lưu */
@@ -44,12 +76,16 @@ class AuthSessionService {
 	 */
 	@Transactional
 	void revoke(String refreshToken) {
-		findByRefreshToken(refreshToken).ifPresent(session -> sessions.revokeById(session.getId(), Instant.now()));
+		findByRefreshToken(refreshToken).ifPresent(session -> {
+			sessions.revokeById(session.getId(), Instant.now());
+			events.publishEvent(new SessionRevokedEvent(session.getId()));
+		});
 	}
 
 	@Transactional
 	void revokeById(String sid) {
 		sessions.revokeById(sid, Instant.now());
+		events.publishEvent(new SessionRevokedEvent(sid));
 	}
 
 	/** @return false nếu token cũ đã bị xoay, hoặc phiên vừa bị thu hồi hay hết hạn */

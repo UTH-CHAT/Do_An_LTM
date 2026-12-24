@@ -19,7 +19,7 @@
 
 - Spring Boot 4.2.1, Java 21, Maven Wrapper. Package gốc `vn.edu.uth.chat`.
 - Tuần 2 mới có 5 module: `auth`, `user`, `conversation`, `messaging`, `common`. Các module khác ở danh sách trên thêm sau.
-- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04), WebSocket STOMP realtime (W2-BE-06), lưu phiên, làm mới phiên và đăng xuất (W2-BE-07).
+- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04), WebSocket STOMP realtime (W2-BE-06), lưu phiên, làm mới phiên và đăng xuất (W2-BE-07), đồng bộ WebSocket với đăng xuất và chống rò token vào log (W2-BE-09).
 
 ```
 backend/
@@ -108,7 +108,7 @@ Gọi khi access token hết hạn. Cách gửi token giống hệt logout (bả
 
 - Thiếu token, token lạ hoặc đã đăng xuất vẫn trả 204. Vì vậy 204 không chứng minh phiên có tồn tại.
 - Web thiếu/sai `Origin` hoặc mobile có `Origin`: 403 `ORIGIN_NOT_ALLOWED`. Trộn hai kênh: 400 `INVALID_REQUEST`. Các lỗi này không đổi trạng thái phiên.
-- Sau logout, access token của phiên đó bị từ chối ngay ở REST (401 `SESSION_REVOKED`) và khi mở kết nối STOMP mới. Phiên khác của cùng người vẫn dùng được.
+- Sau logout, access token của phiên đó bị từ chối ngay ở REST (401 `SESSION_REVOKED`), kết nối WebSocket đang mở của phiên đó nhận STOMP `ERROR` (`x-uth-error-code: SESSION_REVOKED`) rồi bị ngắt, và mở kết nối STOMP mới cũng trả `SESSION_REVOKED`. Phiên khác của cùng người vẫn dùng được.
 - `cors-allowed-origins` mặc định rỗng: khi triển khai phải khai báo địa chỉ Web, nếu không refresh và logout Web luôn trả 403.
 - Swagger UI luôn gửi `Origin`, nên không thử được refresh và logout kênh mobile ở đó. Dùng Postman hoặc curl.
 
@@ -117,9 +117,6 @@ Gọi khi access token hết hạn. Cách gửi token giống hệt logout (bả
 - Token cấp trước khi có bảng `auth_sessions` không còn dùng được. Người dùng đăng nhập lại một lần.
 - **Khóa tài khoản chưa tự thu hồi phiên.** Phiên chỉ bị thu hồi nếu có refresh trong lúc tài khoản đang bị khóa. Chức năng khóa tài khoản sau này phải thu hồi mọi phiên của tài khoản đó, nếu không phiên cũ dùng lại được sau khi mở khóa.
 - Refresh xong, access token cũ vẫn dùng được tới khi hết hạn của chính nó (tối đa 900 giây).
-- **Kết nối WebSocket đang mở chưa bị ngắt ngay khi logout.** Kết nối đó chỉ đóng khi access token hết hạn (tối đa 900 giây), nên client phải tự đóng socket khi đăng xuất.
-- **STOMP `CONNECT` bằng token đã logout trả `AUTH_TOKEN_INVALID`**, chưa đúng mã `SESSION_REVOKED` của contract. Cần sửa ở module `messaging`.
-- **Database lỗi lúc STOMP `CONNECT`:** client không nhận được frame `ERROR`, và access token có thể bị ghi vào log. Sẽ sửa ở task `messaging` riêng.
 - **Origin lạ nhận 403 dạng chữ `Invalid CORS request`**, không phải JSON `ORIGIN_NOT_ALLOWED`, vì bộ lọc CORS của Spring chặn trước.
 - Chưa có việc dọn phiên hết hạn, nên bảng `auth_sessions` lớn dần.
 - Tài khoản bị khóa thì `/users/me` từ chối ngay (403 `SESSION_UNAVAILABLE`).

@@ -169,11 +169,10 @@ class RealtimeWebSocketIntegrationTests {
 	}
 
 	/**
-	 * Sau logout, access token chưa hết hạn cũng không mở được kết nối mới. Contract muốn mã SESSION_REVOKED,
-	 * nhưng StompAuthChannelInterceptor hiện chỉ phân biệt "hết hạn" với "không hợp lệ".
+	 * Sau logout, access token chưa hết hạn cũng không mở được kết nối mới và phải trả mã SESSION_REVOKED.
 	 */
 	@Test
-	void connectWithTokenOfLoggedOutSessionIsRejected() throws Exception {
+	void connectWithTokenOfLoggedOutSessionIsRejectedWithSessionRevoked() throws Exception {
 		TestAccounts.Account account = TestAccounts.create(users, passwordEncoder, "STUDENT", "ACTIVE");
 		HttpResponse<String> login = postAuth("login", null, json.writeValueAsString(Map.of("identifier",
 				account.user().getUsername(), "password", account.password(), "rememberMe", false)));
@@ -188,7 +187,112 @@ class RealtimeWebSocketIntegrationTests {
 		client.stop();
 
 		assertThat(postAuth("logout", tokens.get("refreshToken").toString(), "").statusCode()).isEqualTo(204);
-		assertThat(connectErrorCode(accessToken)).isEqualTo("AUTH_TOKEN_INVALID");
+		assertThat(connectErrorCode(accessToken)).isEqualTo("SESSION_REVOKED");
+	}
+
+	@Test
+	void logoutDisconnectsOpenSocketsOfRevokedSessionAndKeepsOtherSessionAlive() throws Exception {
+		TestAccounts.Account account = TestAccounts.create(users, passwordEncoder, "STUDENT", "ACTIVE");
+		Map<String, Object> session1 = json.readValue(postAuth("login", null, json.writeValueAsString(Map.of(
+				"identifier", account.user().getUsername(), "password", account.password(), "rememberMe", false)))
+			.body(), new TypeReference<>() {
+		});
+		Map<String, Object> session2 = json.readValue(postAuth("login", null, json.writeValueAsString(Map.of(
+				"identifier", account.user().getUsername(), "password", account.password(), "rememberMe", false)))
+			.body(), new TypeReference<>() {
+		});
+
+		RawConnectedSocket tab1 = openRawConnectedSocket(session1.get("accessToken").toString());
+		RawConnectedSocket tab2 = openRawConnectedSocket(session1.get("accessToken").toString());
+		WebSocketStompClient otherClient = newStompClient();
+		BlockingQueue<Map<String, Object>> otherInbox = new LinkedBlockingQueue<>();
+		StompSession otherSession = connect(otherClient, session2.get("accessToken").toString());
+
+		try {
+			subscribe(otherSession, otherInbox);
+			TimeUnit.MILLISECONDS.sleep(200);
+
+			assertThat(postAuth("logout", session1.get("refreshToken").toString(), "").statusCode()).isEqualTo(204);
+
+			assertThat(tab1.errorFrame().await(5, TimeUnit.SECONDS)).isTrue();
+			assertThat(tab1.errorCode().get()).isEqualTo("SESSION_REVOKED");
+			assertThat(tab1.closed().await(5, TimeUnit.SECONDS)).isTrue();
+
+			assertThat(tab2.errorFrame().await(5, TimeUnit.SECONDS)).isTrue();
+			assertThat(tab2.errorCode().get()).isEqualTo("SESSION_REVOKED");
+			assertThat(tab2.closed().await(5, TimeUnit.SECONDS)).isTrue();
+
+			assertThat(otherSession.isConnected()).isTrue();
+			String pingReqId = UUID.randomUUID().toString();
+			sendJson(otherSession, "/app/realtime/ping", Map.of(
+					"protocolVersion", "1.0",
+					"type", "PING",
+					"requestId", pingReqId,
+					"conversationId", "_control",
+					"payload", Map.of()));
+			Map<String, Object> pong = await(otherInbox);
+			assertThat(pong).containsEntry("type", "PONG").containsEntry("requestId", pingReqId);
+		}
+		finally {
+			tab1.socket().abort();
+			tab2.socket().abort();
+			if (otherSession.isConnected()) {
+				otherSession.disconnect();
+			}
+			otherClient.stop();
+		}
+	}
+
+	private record RawConnectedSocket(WebSocket socket, CountDownLatch errorFrame, AtomicReference<String> errorCode,
+			CountDownLatch closed) {
+	}
+
+	private RawConnectedSocket openRawConnectedSocket(String token) throws Exception {
+		CountDownLatch connected = new CountDownLatch(1);
+		CountDownLatch errorFrame = new CountDownLatch(1);
+		CountDownLatch closed = new CountDownLatch(1);
+		AtomicReference<String> errorCode = new AtomicReference<>();
+		StringBuilder frame = new StringBuilder();
+		WebSocket socket = HttpClient.newHttpClient()
+			.newWebSocketBuilder()
+			.buildAsync(URI.create("ws://localhost:" + port + "/ws/v1/realtime"), new WebSocket.Listener() {
+				@Override
+				public void onOpen(WebSocket webSocket) {
+					webSocket.request(1);
+					webSocket.sendText("CONNECT\naccept-version:1.2\nhost:localhost\nAuthorization:Bearer " + token
+							+ "\n\n\0", true);
+				}
+
+				@Override
+				public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+					frame.append(data);
+					if (last) {
+						String text = frame.toString().replace("\r\n", "\n").replace('\r', '\n');
+						if (text.contains("\0")) {
+							for (String item : text.split("\0")) {
+								if (item.startsWith("CONNECTED\n")) {
+									connected.countDown();
+								}
+								else if (item.startsWith("ERROR\n")) {
+									parseErrorFrame(item + "\n", errorCode, errorFrame);
+								}
+							}
+							frame.setLength(0);
+						}
+					}
+					webSocket.request(1);
+					return null;
+				}
+
+				@Override
+				public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+					closed.countDown();
+					return null;
+				}
+			})
+			.join();
+		assertThat(connected.await(5, TimeUnit.SECONDS)).isTrue();
+		return new RawConnectedSocket(socket, errorFrame, errorCode, closed);
 	}
 
 	private HttpResponse<String> postAuth(String action, String bearer, String body) throws Exception {
