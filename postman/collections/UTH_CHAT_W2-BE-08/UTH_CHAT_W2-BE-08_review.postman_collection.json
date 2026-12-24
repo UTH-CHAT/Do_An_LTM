@@ -1,0 +1,1007 @@
+{
+  "info": {
+    "name": "UTH CHAT - W2-BE-08 (review revision)",
+    "description": "Postman tests against API Contract v0.4 draft. Generated from review comments; not runtime verified. Import matching environment, supply local fixture password, set baseUrl and allowed webOrigin. No live passwords/tokens included. TC15 needs genuine expired JWT.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "TC01 - Login Success Web",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "web",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-01 | RememberMe=false; use valid seed account. Token saved locally for TC03.",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \" {{studentId}} \",\n  \"password\": \"{{seedPassword}}\",\n  \"rememberMe\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.environment.unset(\"webAccessToken\"); pm.environment.unset(\"expectedUserId\");",
+              "const origin = pm.environment.get(\"webOrigin\"); if(origin) pm.request.headers.upsert({key:\"Origin\",value:origin});",
+              "if (!pm.environment.get(\"seedPassword\")) { throw new Error(\"Configure seedPassword locally in the selected environment before running.\"); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });",
+              "pm.test(\"Login has access token and Bearer type\", () => { const j=pm.response.json(); pm.expect(j.accessToken).to.be.a(\"string\").and.not.be.empty; pm.expect(j.tokenType).to.eql(\"Bearer\"); });",
+              "pm.test(\"Student identity and role from server\", () => { const u=pm.response.json().user; pm.expect(u.identifier).to.eql(pm.environment.get(\"studentId\")); pm.expect(u.roles).to.include(\"STUDENT\"); });",
+              "pm.test(\"Session metadata\", () => { const j=pm.response.json(); pm.expect(j.expiresIn).to.be.within(1,900); pm.expect(j.sessionScope).to.eql(\"standard\"); pm.expect(j.sessionExpiresAt).to.be.a(\"string\").and.not.be.empty; });",
+              "pm.test(\"Web: no refreshToken in JSON\", () => { pm.expect(pm.response.json()).not.to.have.property(\"refreshToken\"); });",
+              "pm.test(\"Web: refresh cookie attributes\", () => { const c=pm.response.headers.all().filter(h=>h.key.toLowerCase()===\"set-cookie\").map(h=>h.value).find(v=>v.startsWith(\"__Host-uth_refresh=\")) || \"\"; pm.expect(c).to.match(/;\\s*Secure(?:;|$)/i); pm.expect(c).to.match(/;\\s*HttpOnly(?:;|$)/i); pm.expect(c).to.match(/;\\s*SameSite=Lax(?:;|$)/i); pm.expect(c).to.match(/;\\s*Path=\\/(?:;|$)/i); pm.expect(c).not.to.match(/;\\s*(Domain|Max-Age)=/i); });",
+              "if (pm.response.code===200) { const j=pm.response.json(); if (j.accessToken && j.user && j.user.identifier===pm.environment.get(\"studentId\")) { pm.environment.set(\"webAccessToken\",j.accessToken); pm.environment.set(\"expectedUserId\",String(j.user.id)); } }"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC02 - Login Success Mobile",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "mobile",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-02 | Protocol simulation; not a device/SecureStore test.",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{studentId}}\",\n  \"password\": \"{{seedPassword}}\",\n  \"rememberMe\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get(\"seedPassword\")) { throw new Error(\"Configure seedPassword locally in the selected environment before running.\"); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });",
+              "pm.test(\"Login has access token and Bearer type\", () => { const j=pm.response.json(); pm.expect(j.accessToken).to.be.a(\"string\").and.not.be.empty; pm.expect(j.tokenType).to.eql(\"Bearer\"); });",
+              "pm.test(\"Student identity and role from server\", () => { const u=pm.response.json().user; pm.expect(u.identifier).to.eql(pm.environment.get(\"studentId\")); pm.expect(u.roles).to.include(\"STUDENT\"); });",
+              "pm.test(\"Session metadata\", () => { const j=pm.response.json(); pm.expect(j.expiresIn).to.be.within(1,900); pm.expect(j.sessionScope).to.eql(\"standard\"); pm.expect(j.sessionExpiresAt).to.be.a(\"string\").and.not.be.empty; });",
+              "pm.test(\"Mobile: refresh token in JSON\", () => { pm.expect(pm.response.json().refreshToken).to.be.a(\"string\").and.not.be.empty; });",
+              "pm.test(\"Mobile: no Set-Cookie\", () => { pm.expect(pm.response.headers.has(\"Set-Cookie\")).to.eql(false); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC03 - Get User Profile",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/users/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "users",
+            "me"
+          ]
+        },
+        "description": "AUTH-06 | Dependent on TC01.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{webAccessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get(\"webAccessToken\")) throw new Error(\"Run successful TC01 first.\");"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });",
+              "pm.test(\"Profile matches logged in account\", () => { const j=pm.response.json(); pm.expect(j.identifier).to.eql(pm.environment.get(\"studentId\")); pm.expect(String(j.id)).to.eql(pm.environment.get(\"expectedUserId\")); pm.expect(j.roles).to.include(\"STUDENT\"); pm.expect(j.displayName).to.be.a(\"string\"); });",
+              "pm.test(\"Only public profile fields\", () => { pm.expect(Object.keys(pm.response.json()).sort()).to.eql([\"displayName\",\"id\",\"identifier\",\"roles\"].sort()); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC04 - Wrong Password Web",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "web",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-03 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{studentId}}\",\n  \"password\": \"WrongPassword123!\",\n  \"rememberMe\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const origin = pm.environment.get(\"webOrigin\"); if(origin) pm.request.headers.upsert({key:\"Origin\",value:origin});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: INVALID_CREDENTIALS\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_CREDENTIALS\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC05 - Wrong Password Mobile",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "mobile",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-03 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{studentId}}\",\n  \"password\": \"WrongPassword123!\",\n  \"rememberMe\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: INVALID_CREDENTIALS\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_CREDENTIALS\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC06 - Nonexistent Account Web",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "web",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-03 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{nonexistentId}}\",\n  \"password\": \"seedPassword123!\",\n  \"rememberMe\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const origin = pm.environment.get(\"webOrigin\"); if(origin) pm.request.headers.upsert({key:\"Origin\",value:origin});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: INVALID_CREDENTIALS\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_CREDENTIALS\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC07 - Nonexistent Account Mobile",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "mobile",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-03 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{nonexistentId}}\",\n  \"password\": \"seedPassword123!\",\n  \"rememberMe\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: INVALID_CREDENTIALS\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_CREDENTIALS\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC08 - Locked Account Web",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "web",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-03 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{lockedId}}\",\n  \"password\": \"{{seedPassword}}\",\n  \"rememberMe\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const origin = pm.environment.get(\"webOrigin\"); if(origin) pm.request.headers.upsert({key:\"Origin\",value:origin});",
+              "if (!pm.environment.get(\"seedPassword\")) { throw new Error(\"Configure seedPassword locally in the selected environment before running.\"); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: INVALID_CREDENTIALS\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_CREDENTIALS\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC09 - Locked Account Mobile",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "mobile",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-03 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{lockedId}}\",\n  \"password\": \"{{seedPassword}}\",\n  \"rememberMe\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get(\"seedPassword\")) { throw new Error(\"Configure seedPassword locally in the selected environment before running.\"); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: INVALID_CREDENTIALS\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_CREDENTIALS\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC10 - Login With Extra Role",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "web",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-04 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{studentId}}\",\n  \"password\": \"{{seedPassword}}\",\n  \"rememberMe\": false,\n  \"role\": \"ADMIN\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const origin = pm.environment.get(\"webOrigin\"); if(origin) pm.request.headers.upsert({key:\"Origin\",value:origin});",
+              "if (!pm.environment.get(\"seedPassword\")) { throw new Error(\"Configure seedPassword locally in the selected environment before running.\"); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Error code: INVALID_REQUEST\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_REQUEST\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC11 - Missing rememberMe",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "web",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-04 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{studentId}}\",\n  \"password\": \"{{seedPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const origin = pm.environment.get(\"webOrigin\"); if(origin) pm.request.headers.upsert({key:\"Origin\",value:origin});",
+              "if (!pm.environment.get(\"seedPassword\")) { throw new Error(\"Configure seedPassword locally in the selected environment before running.\"); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Error code: INVALID_REQUEST\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_REQUEST\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC12 - Wrong Type rememberMe",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "X-Auth-Client",
+            "value": "web",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/auth/login",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "auth",
+            "login"
+          ]
+        },
+        "description": "AUTH-04 | ",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"identifier\": \"{{studentId}}\",\n  \"password\": \"{{seedPassword}}\",\n  \"rememberMe\": \"false\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const origin = pm.environment.get(\"webOrigin\"); if(origin) pm.request.headers.upsert({key:\"Origin\",value:origin});",
+              "if (!pm.environment.get(\"seedPassword\")) { throw new Error(\"Configure seedPassword locally in the selected environment before running.\"); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"Error code: INVALID_REQUEST\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"INVALID_REQUEST\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC13 - Missing Token",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/users/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "users",
+            "me"
+          ]
+        },
+        "description": "AUTH-07 | ",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: AUTH_TOKEN_INVALID\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"AUTH_TOKEN_INVALID\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Bearer challenge\", () => { pm.expect(pm.response.headers.get(\"WWW-Authenticate\")||\"\").to.match(/^Bearer(?:\\s|$)/i); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC14 - Invalid Token",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/users/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "users",
+            "me"
+          ]
+        },
+        "description": "AUTH-07 | ",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "invalid-token-123",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: AUTH_TOKEN_INVALID\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"AUTH_TOKEN_INVALID\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Bearer challenge\", () => { pm.expect(pm.response.headers.get(\"WWW-Authenticate\")||\"\").to.match(/^Bearer(?:\\s|$)/i); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC15 - Expired Token (manual fixture)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/users/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "users",
+            "me"
+          ]
+        },
+        "description": "AUTH-07 | Optional until a genuine expired access token is provided; example test expects AUTH_TOKEN_INVALID; OpenAPI also permits ACCESS_TOKEN_EXPIRED.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{expiredAccessToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "response": [],
+      "protocolProfileBehavior": {
+        "disableCookies": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.environment.get(\"expiredAccessToken\")) { console.warn(\"TC15 not executed: supply a genuine expired test JWT.\"); pm.execution.skipRequest(); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error code: AUTH_TOKEN_INVALID / ACCESS_TOKEN_EXPIRED\", () => { pm.expect(pm.response.json().code).to.be.oneOf([\"AUTH_TOKEN_INVALID\", \"ACCESS_TOKEN_EXPIRED\"]); });",
+              "pm.test(\"No credentials or profile in error\", () => { const b=pm.response.json(); [\"accessToken\",\"refreshToken\",\"user\",\"password\",\"password_hash\"].forEach(k=>pm.expect(b).not.to.have.property(k)); });",
+              "pm.test(\"Error message and requestId\", () => { const b=pm.response.json(); pm.expect(b.message).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.be.a(\"string\").and.not.be.empty; pm.expect(b.requestId).to.eql(pm.response.headers.get(\"X-Request-Id\")); });",
+              "pm.test(\"Bearer challenge\", () => { pm.expect(pm.response.headers.get(\"WWW-Authenticate\")||\"\").to.match(/^Bearer(?:\\s|$)/i); });",
+              "pm.test(\"Cache-Control: no-store\", () => { pm.expect(pm.response.headers.get(\"Cache-Control\") || \"\").to.include(\"no-store\"); });",
+              "pm.test(\"X-Request-Id exists\", () => { pm.expect(pm.response.headers.get(\"X-Request-Id\") || \"\").to.not.be.empty; });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
