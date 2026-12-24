@@ -93,6 +93,27 @@ class WebSocketSessionRegistry {
 		scheduler.schedule(() -> close(sessionId, reason), delay.toMillis(), TimeUnit.MILLISECONDS);
 	}
 
+	void sendStompError(String sessionId, String errorCode, String message) {
+		if (sessionId == null) {
+			return;
+		}
+		WebSocketSession session = sessions.get(sessionId);
+		if (session == null || !session.isOpen()) {
+			return;
+		}
+		String safeMessage = message == null ? "" : message.replace("\r", " ").replace("\n", " ");
+		String frame = "ERROR\n"
+				+ "x-uth-error-code:" + errorCode + "\n"
+				+ "message:" + safeMessage + "\n\n"
+				+ safeMessage + "\0";
+		try {
+			session.sendMessage(new org.springframework.web.socket.TextMessage(frame));
+		}
+		catch (IOException ex) {
+			log.debug("Failed to send STOMP ERROR to session {}: {}", sessionId, ex.getMessage());
+		}
+	}
+
 	boolean isUserActive(Long userId) {
 		Instant now = Instant.now();
 		for (var entry : authenticatedUsers.entrySet()) {

@@ -7,6 +7,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
@@ -15,6 +17,9 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicReference;
 
 import jakarta.websocket.ContainerProvider;
 import jakarta.websocket.WebSocketContainer;
@@ -110,6 +115,122 @@ class RealtimeWebSocketIntegrationTests {
 			.build();
 		HttpResponse<String> response = client.send(req, HttpResponse.BodyHandlers.ofString());
 		assertThat(response.statusCode()).isEqualTo(400);
+	}
+
+	@Test
+	void expiredConnectReturnsErrorFrameBeforeSessionClose() throws Exception {
+		CountDownLatch errorFrame = new CountDownLatch(1);
+		AtomicReference<String> errorCode = new AtomicReference<>();
+		StringBuilder frame = new StringBuilder();
+
+		WebSocket socket = HttpClient.newHttpClient()
+			.newWebSocketBuilder()
+			.buildAsync(URI.create("ws://localhost:" + port + "/ws/v1/realtime"), new WebSocket.Listener() {
+				@Override
+				public void onOpen(WebSocket webSocket) {
+					webSocket.request(1);
+					webSocket.sendText("CONNECT\n"
+							+ "accept-version:1.2\n"
+							+ "host:localhost\n"
+							+ "Authorization:Bearer "
+							+ tokenWithExpiry(userA, Instant.now().minusSeconds(1)) + "\n\n\0", true);
+				}
+
+				@Override
+				public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+					frame.append(data);
+					if (last) {
+						parseErrorFrame(frame.toString(), errorCode, errorFrame);
+						frame.setLength(0);
+					}
+					webSocket.request(1);
+					return null;
+				}
+
+				@Override
+				public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
+					byte[] bytes = new byte[data.remaining()];
+					data.get(bytes);
+					frame.append(new String(bytes, StandardCharsets.UTF_8));
+					if (last) {
+						parseErrorFrame(frame.toString(), errorCode, errorFrame);
+						frame.setLength(0);
+					}
+					webSocket.request(1);
+					return null;
+				}
+			})
+			.join();
+
+		assertThat(errorFrame.await(10, TimeUnit.SECONDS)).isTrue();
+		assertThat(errorCode.get()).isEqualTo("ACCESS_TOKEN_EXPIRED");
+		socket.sendClose(WebSocket.NORMAL_CLOSURE, "done");
+	}
+
+	private static void parseErrorFrame(String frame, AtomicReference<String> errorCode, CountDownLatch errorFrame) {
+		String text = frame.replace("\r\n", "\n").replace('\r', '\n');
+		if (!text.startsWith("ERROR\n")) {
+			return;
+		}
+		int headersEnd = text.indexOf("\n\n");
+		String headerBlock = headersEnd >= 0 ? text.substring(0, headersEnd) : text;
+		for (String line : headerBlock.split("\\R")) {
+			if (line.toLowerCase().startsWith(StompErrorHandler.ERROR_CODE_HEADER + ":")) {
+				errorCode.set(line.substring(line.indexOf(':') + 1).trim());
+				errorFrame.countDown();
+				return;
+			}
+		}
+	}
+
+	@Test
+	void forbiddenSubscribeReturnsErrorFrame() throws Exception {
+		CountDownLatch errorFrame = new CountDownLatch(1);
+		AtomicReference<String> errorCode = new AtomicReference<>();
+		StringBuilder frame = new StringBuilder();
+		AtomicReference<WebSocket> socketRef = new AtomicReference<>();
+
+		WebSocket socket = HttpClient.newHttpClient()
+			.newWebSocketBuilder()
+			.buildAsync(URI.create("ws://localhost:" + port + "/ws/v1/realtime"), new WebSocket.Listener() {
+				@Override
+				public void onOpen(WebSocket webSocket) {
+					socketRef.set(webSocket);
+					webSocket.request(1);
+					webSocket.sendText("CONNECT\n"
+							+ "accept-version:1.2\n"
+							+ "host:localhost\n"
+							+ "Authorization:Bearer " + validToken(userA) + "\n\n\0", true);
+				}
+
+				@Override
+				public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+					frame.append(data);
+					if (last) {
+						String text = frame.toString().replace("\r\n", "\n").replace('\r', '\n');
+						if (text.contains("\0")) {
+							String[] frames = text.split("\0");
+							for (String item : frames) {
+								if (item.startsWith("CONNECTED\n")) {
+									webSocket.sendText("SUBSCRIBE\nid:bad\n"
+											+ "destination:/queue/realtime\n\n\0", true);
+								}
+								else if (item.startsWith("ERROR\n")) {
+									parseErrorFrame(item + "\n", errorCode, errorFrame);
+								}
+							}
+							frame.setLength(0);
+						}
+					}
+					webSocket.request(1);
+					return null;
+				}
+			})
+			.join();
+
+		assertThat(errorFrame.await(10, TimeUnit.SECONDS)).isTrue();
+		assertThat(errorCode.get()).isEqualTo("ACCESS_DENIED");
+		socket.sendClose(WebSocket.NORMAL_CLOSURE, "done");
 	}
 
 	@Test

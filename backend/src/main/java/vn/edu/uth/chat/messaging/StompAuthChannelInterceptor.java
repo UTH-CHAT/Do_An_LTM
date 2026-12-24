@@ -56,12 +56,21 @@ class StompAuthChannelInterceptor implements ChannelInterceptor {
 		if (accessor == null || accessor.getCommand() == null) {
 			return message;
 		}
-		switch (accessor.getCommand()) {
-			case CONNECT -> handleConnect(accessor);
-			case SUBSCRIBE -> handleSubscribe(accessor);
-			case SEND -> handleSend(accessor);
-			default -> {
+		try {
+			switch (accessor.getCommand()) {
+				case CONNECT -> handleConnect(accessor);
+				case SUBSCRIBE -> handleSubscribe(accessor);
+				case SEND -> handleSend(accessor);
+				default -> {
+				}
 			}
+		}
+		catch (StompAuthException ex) {
+			sessions.sendStompError(accessor.getSessionId(), ex.getErrorCode(), ex.getMessage());
+			if (ex.shouldCloseSession()) {
+				sessions.closeAfter(accessor.getSessionId(), ex.getErrorCode(), java.time.Duration.ofMillis(250));
+			}
+			throw ex;
 		}
 		return message;
 	}
