@@ -4,6 +4,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import jakarta.servlet.ServletContext;
+import jakarta.websocket.server.ServerContainer;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -22,6 +28,8 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
+import org.springframework.web.socket.messaging.StompSubProtocolHandler;
+import org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -87,7 +95,57 @@ class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	@Override
 	public void configureClientInboundChannel(ChannelRegistration registration) {
 		registration.interceptors(authInterceptor);
-		registration.executor(new SessionOrderedExecutor(stompInboundTaskExecutor()));
+	}
+
+	@Bean
+	@ConditionalOnWebApplication(type = Type.SERVLET)
+	static ServletServerContainerFactoryBean servletServerContainerFactoryBean() {
+		ConditionalServletServerContainerFactoryBean container = new ConditionalServletServerContainerFactoryBean();
+		container.setMaxTextMessageBufferSize(MAX_FRAME_BYTES);
+		container.setMaxBinaryMessageBufferSize(MAX_FRAME_BYTES);
+		container.setMaxSessionIdleTimeout(60_000L);
+		return container;
+	}
+
+	static final class ConditionalServletServerContainerFactoryBean extends ServletServerContainerFactoryBean {
+
+		private ServletContext servletContext;
+
+		@Override
+		public void setServletContext(ServletContext servletContext) {
+			this.servletContext = servletContext;
+			super.setServletContext(servletContext);
+		}
+
+		@Override
+		public void afterPropertiesSet() {
+			if (servletContext != null
+					&& servletContext.getAttribute("jakarta.websocket.server.ServerContainer") != null) {
+				super.afterPropertiesSet();
+			}
+		}
+
+		@Override
+		public ServerContainer getObject() {
+			if (servletContext == null
+					|| servletContext.getAttribute("jakarta.websocket.server.ServerContainer") == null) {
+				return null;
+			}
+			return super.getObject();
+		}
+	}
+
+	@Bean
+	static BeanPostProcessor stompReceiveOrderBeanPostProcessor() {
+		return new BeanPostProcessor() {
+			@Override
+			public Object postProcessAfterInitialization(Object bean, String beanName) {
+				if (bean instanceof StompSubProtocolHandler handler) {
+					handler.setPreserveReceiveOrder(true);
+				}
+				return bean;
+			}
+		};
 	}
 
 	@Override

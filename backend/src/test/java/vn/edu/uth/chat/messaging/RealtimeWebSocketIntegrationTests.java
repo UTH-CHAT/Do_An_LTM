@@ -20,6 +20,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CompletionStage;
 
+import jakarta.websocket.ContainerProvider;
+import jakarta.websocket.WebSocketContainer;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +53,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.uth.chat.TestAccounts;
 import vn.edu.uth.chat.TestcontainersConfiguration;
+import vn.edu.uth.chat.conversation.ConversationService;
 import vn.edu.uth.chat.user.User;
 import vn.edu.uth.chat.user.UserRepository;
 
@@ -75,6 +79,12 @@ class RealtimeWebSocketIntegrationTests {
 
 	@Autowired
 	JsonMapper json;
+
+	@Autowired
+	WebSocketSessionRegistry sessions;
+
+	@Autowired
+	ConversationService conversations;
 
 	User userA;
 
@@ -190,6 +200,54 @@ class RealtimeWebSocketIntegrationTests {
 	}
 
 	@Test
+	void fourThousandEmojiMessageIsDeliveredWithinLargeFrameLimit() throws Exception {
+		WebSocketStompClient clientA = newStompClient();
+		WebSocketStompClient clientB = newStompClient();
+		BlockingQueue<Map<String, Object>> inboxA = new LinkedBlockingQueue<>();
+		BlockingQueue<Map<String, Object>> inboxB = new LinkedBlockingQueue<>();
+		StompSession sessionA = connect(clientA, validToken(userA));
+		StompSession sessionB = connect(clientB, validToken(userB));
+
+		try {
+			subscribe(sessionA, inboxA);
+			subscribe(sessionB, inboxB);
+			TimeUnit.MILLISECONDS.sleep(250);
+			assertThat(sessions.isUserActive(userB.getId())).isTrue();
+			assertThat(conversations.getMemberIds(101L)).contains(userA.getId(), userB.getId());
+			String text = "😀".repeat(4_000);
+			String requestId = UUID.randomUUID().toString();
+			String messageId = UUID.randomUUID().toString();
+			sendJson(sessionA, "/app/realtime/messages", Map.of(
+					"protocolVersion", "1.0",
+					"type", "MESSAGE",
+					"requestId", requestId,
+					"messageId", messageId,
+					"conversationId", "101",
+					"payload", Map.of("text", text)));
+
+			Map<String, Object> ack = await(inboxA);
+			assertThat(ack).containsEntry("type", "ACK_SERVER")
+				.containsEntry("messageId", messageId);
+			Map<String, Object> received = await(inboxB);
+			assertThat(received).containsEntry("type", "MESSAGE")
+				.containsEntry("messageId", messageId);
+			@SuppressWarnings("unchecked")
+			Map<String, Object> payload = (Map<String, Object>) received.get("payload");
+			assertThat(payload).containsEntry("text", text);
+		}
+		finally {
+			if (sessionA.isConnected()) {
+				sessionA.disconnect();
+			}
+			if (sessionB.isConnected()) {
+				sessionB.disconnect();
+			}
+			clientA.stop();
+			clientB.stop();
+		}
+	}
+
+	@Test
 	void pingPongAndVietnameseEmojiSavedToDbAndDeliveredToBAndRoom101DeniesC() throws Exception {
 		BlockingQueue<Map<String, Object>> inboxA = new LinkedBlockingQueue<>();
 		BlockingQueue<Map<String, Object>> inboxB = new LinkedBlockingQueue<>();
@@ -290,7 +348,10 @@ class RealtimeWebSocketIntegrationTests {
 	}
 
 	private WebSocketStompClient newStompClient() {
-		WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
+		WebSocketContainer container = ContainerProvider.getWebSocketContainer();
+		container.setDefaultMaxTextMessageBufferSize(256 * 1024);
+		container.setDefaultMaxBinaryMessageBufferSize(256 * 1024);
+		WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient(container));
 		ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
 		scheduler.initialize();
 		client.setTaskScheduler(scheduler);
@@ -341,8 +402,13 @@ class RealtimeWebSocketIntegrationTests {
 			@Override
 			public void handleFrame(StompHeaders headers, Object payload) {
 				byte[] bytes = (byte[]) payload;
-				inbox.add(json.readValue(new String(bytes, StandardCharsets.UTF_8), new TypeReference<>() {
-				}));
+				try {
+					inbox.add(json.readValue(new String(bytes, StandardCharsets.UTF_8), new TypeReference<>() {
+					}));
+				}
+				catch (RuntimeException ex) {
+					throw new AssertionError("Failed to decode realtime frame bytes=" + bytes.length, ex);
+				}
 			}
 		});
 	}

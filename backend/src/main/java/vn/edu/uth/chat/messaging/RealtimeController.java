@@ -1,6 +1,7 @@
 package vn.edu.uth.chat.messaging;
 
 import java.time.Instant;
+import java.time.Duration;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -118,7 +119,7 @@ class RealtimeController {
 			case SaveResult.SessionUnavailable unavailable -> {
 				publisher.sendErrorToSession(principal.getName(), sessionId, ok.requestId(),
 						RealtimeErrorCode.ACCESS_DENIED, unavailable.message());
-				sessions.close(sessionId, "Session unavailable");
+				sessions.closeAfter(sessionId, "Session unavailable", Duration.ofMillis(250));
 			}
 			case SaveResult.Replayed replayed -> {
 				vn.edu.uth.chat.messaging.Message msg = replayed.message();

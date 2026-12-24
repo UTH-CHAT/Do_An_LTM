@@ -67,7 +67,15 @@ class RealtimePublisher {
 	}
 
 	void fanoutMessage(List<Long> recipientIds, RealtimeEnvelope event, Long conversationId) {
-		byte[] bytes = json.writeValueAsBytes(event);
+		byte[] bytes;
+		try {
+			bytes = json.writeValueAsBytes(event);
+		}
+		catch (RuntimeException ex) {
+			log.error("Failed to serialize realtime messageId={} conversationId={}", event.messageId(), conversationId,
+					ex);
+			return;
+		}
 		for (Long recipientId : recipientIds) {
 			try {
 				if (!isRecipientAllowed(recipientId, conversationId)) {

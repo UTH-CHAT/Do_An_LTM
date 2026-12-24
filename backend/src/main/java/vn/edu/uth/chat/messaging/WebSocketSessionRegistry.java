@@ -89,6 +89,10 @@ class WebSocketSessionRegistry {
 		closeQuietly(session, CloseStatus.POLICY_VIOLATION.withReason(reason));
 	}
 
+	void closeAfter(String sessionId, String reason, Duration delay) {
+		scheduler.schedule(() -> close(sessionId, reason), delay.toMillis(), TimeUnit.MILLISECONDS);
+	}
+
 	boolean isUserActive(Long userId) {
 		Instant now = Instant.now();
 		for (var entry : authenticatedUsers.entrySet()) {
