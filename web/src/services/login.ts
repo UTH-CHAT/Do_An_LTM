@@ -78,7 +78,7 @@ async function authenticateDemo(
 
   return matches
     ? { ok: true, account: demo.account }
-    : { ok: false };
+    : { ok: false, reason: 'UNAUTHORIZED' };
 }
 
 async function authenticateApi(
@@ -152,6 +152,10 @@ export async function loginAdmin(
   const result = await authenticateApi(credentials);
 
   if (result.ok) {
+    return result;
+  }
+
+  if (result.reason === 'UNAUTHORIZED') {
     return result;
   }
 
