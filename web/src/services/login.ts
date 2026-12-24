@@ -1,3 +1,4 @@
+159
 export type AccountRole = 'student' | 'admin';
 
 interface LoginCredentials {
@@ -156,6 +157,4 @@ export async function loginAdmin(
   }
 
   return authenticateDemo(credentials, demoAdmin);
-}  }
-
-
+}
