@@ -41,6 +41,24 @@ backend/
         └── db/migration/        File SQL Flyway (V1__..., V2__...)
 ```
 
+### WebSocket STOMP realtime (W2-BE-06)
+
+- Endpoint: `/ws/v1/realtime` (STOMP 1.2, không SockJS).
+- Frame `CONNECT` phải gửi `Authorization: Bearer <accessToken>`; token được kiểm và phiên được đóng theo `expiresAt`.
+- Hỗ trợ `PING`/`PONG`, gửi tin qua `/app/realtime/messages` và nhận kết quả trên `/user/queue/realtime`.
+- Tin được kiểm hội thoại/thành viên, lưu DB và chỉ phát `ACK_SERVER`/`MESSAGE` sau commit thành công.
+- Lưu lỗi trả `TEMPORARY_FAILURE` và không phát tin; vi phạm quyền trả `ACCESS_DENIED`.
+- Giới hạn frame WebSocket 64 KiB và preserve receive order cho inbound STOMP.
+
+Các kịch bản đã test tích hợp:
+
+- PING/PONG.
+- A gửi tiếng Việt và emoji, lưu DB, A nhận ACK_SERVER, B nhận MESSAGE đúng nội dung.
+- C gửi vào phòng 101 bị từ chối và không lưu/broadcast.
+- A gửi nhiều tin liên tiếp, B nhận đủ và đúng thứ tự.
+- Tin 4.000 emoji nằm trong giới hạn frame.
+- Phiên listener hết hạn token bị đóng và không fanout.
+
 Những gì `common` đã làm sẵn:
 
 | Việc | Cách hoạt động |
