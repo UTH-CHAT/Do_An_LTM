@@ -12,7 +12,32 @@ Giao diện trò chuyện nội bộ **UTH CHAT** xây dựng bằng **React + T
 - **Node.js:** `20+` (đã kiểm tra trên `v24.21.0`)
 - **npm:** `10+` (đã kiểm tra trên `11.19.0`)
 
-## 3. Hướng dẫn chạy
+## 3. Cấu hình `.env` kết nối Backend (khi dev)
+
+Theo contract, Web gọi API cùng origin (`/api/v1/...`). Khi chạy `npm run dev`, Vite proxy sẽ chuyển tiếp `/api`, `/actuator` và `/ws` (WebSocket) tới `BACKEND_URL` với `changeOrigin: true` và `secure: true`.
+
+```powershell
+# Từ thư mục web/
+Copy-Item .env.example .env
+```
+
+Mở `web/.env` và điền link HTTPS do Backend Lead cấp qua kênh riêng:
+
+```env
+BACKEND_URL=https://<link-backend>
+```
+
+Lưu ý:
+- Không thêm tiền tố `VITE_` vào `BACKEND_URL` (chỉ Vite dev server đọc biến này).
+- **Không commit `web/.env`**, không ghi link thật vào `.env.example`, README hay code.
+- Nếu chưa có `web/.env` hoặc chưa điền `BACKEND_URL`, `npm run dev` vẫn chạy bình thường với dữ liệu mẫu và in cảnh báo.
+- `npm run build` không phụ thuộc vào `BACKEND_URL`.
+
+Kiểm tra nhanh sau khi chạy `npm run dev`:
+- `http://localhost:5173/actuator/health` → `{"status":"UP"}`
+- `http://localhost:5173/api/v1/users/me` → HTTP `401` kèm JSON `{"code":"AUTH_TOKEN_INVALID", ...}` (đúng vì chưa đăng nhập)
+
+## 4. Hướng dẫn chạy
 
 ```powershell
 # 1. Di chuyển vào thư mục web
@@ -27,7 +52,7 @@ npm run dev
 
 Mở trình duyệt tại địa chỉ **http://localhost:5173**.
 
-## 4. Các lệnh khác
+## 5. Các lệnh khác
 
 | Lệnh | Mục đích |
 | :--- | :--- |
@@ -37,14 +62,17 @@ Mở trình duyệt tại địa chỉ **http://localhost:5173**.
 | `npm run typecheck` | Kiểm tra kiểu TypeScript |
 | `npm run lint` | Kiểm tra chuẩn code bằng ESLint |
 
-## 5. Cấu trúc thư mục
+## 6. Cấu trúc thư mục
 
 ```text
 web/
+├── .env.example                  # Mẫu biến môi trường cho dev proxy
 ├── index.html
 ├── package.json
-├── vite.config.ts
+├── vite.config.ts                # Cấu hình proxy /api, /actuator, /ws khi dev
 └── src/
+    ├── api/
+    │   └── client.ts             # Hàm gọi API tương đối (/api/v1/...) (chưa gắn vào UI)
     ├── components/
     │   ├── Rail.tsx              # Thanh điều hướng trái UTH (#087b78) + nút Cài đặt
     │   ├── ConversationList.tsx  # Danh sách hội thoại, tìm kiếm, lọc
