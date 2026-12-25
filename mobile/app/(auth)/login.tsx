@@ -1,45 +1,82 @@
-import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Redirect, useRouter } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppButton } from '@/components';
-import { colors, spacing, typography } from '@/theme';
+import { LoginScreen, useAuth, type AuthSession } from '@/modules/auth';
+import { colors, radius, spacing, typography } from '@/theme';
 
 /**
- * Route placeholder cho luồng Đăng nhập (W2-AND-03 / W2-AND-04 — Nhóm 9).
- * Sau khi merge nhánh `origin/feat/W2-AND-03-login`, thay nội dung bằng:
- * `<LoginScreen onLoginSuccess={() => router.replace('/(app)/conversations')} />`
+ * Route màn hình Đăng nhập (W2-AND-03 / W2-AND-04 — Nhóm 9).
+ * Sau khi đăng nhập thành công, cập nhật AuthContext và chuyển sang `/(app)/conversations`.
  */
 export default function LoginRoute() {
   const router = useRouter();
+  const { isAuthenticated, logoutNotice, clearLogoutNotice, setSession } = useAuth();
+
+  if (isAuthenticated) {
+    return <Redirect href="/(app)/conversations" />;
+  }
+
+  function handleLoginSuccess(session: AuthSession) {
+    setSession(session);
+    router.replace('/(app)/conversations');
+  }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Đăng nhập (Placeholder)</Text>
-      <Text style={styles.description}>
-        Route sẵn sàng gắn `LoginScreen` từ `src/modules/auth` (nhánh `feat/W2-AND-03-login`).
-      </Text>
-      <AppButton title="Quay lại" variant="secondary" onPress={() => router.back()} />
-    </View>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
+      {logoutNotice ? (
+        <View testID="logout-notice-banner" style={styles.noticeBanner}>
+          <Text style={styles.noticeText}>{logoutNotice}</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={clearLogoutNotice}
+            style={styles.dismissButton}
+          >
+            <Text style={styles.dismissText}>Đóng</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      <View style={styles.content}>
+        <LoginScreen onLoginSuccess={handleLoginSuccess} />
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
+  },
+  content: {
+    flex: 1,
+  },
+  noticeBanner: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-    gap: spacing.md,
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    backgroundColor: '#FEF3C7',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FDE68A',
+    borderRadius: radius.sm,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  title: {
-    fontSize: typography.title,
+  noticeText: {
+    flex: 1,
+    fontSize: typography.caption,
+    color: colors.warning,
+  },
+  dismissButton: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: spacing.xs,
+  },
+  dismissText: {
+    fontSize: typography.caption,
     fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  description: {
-    fontSize: typography.body,
-    color: colors.textSecondary,
-    textAlign: 'center',
+    color: colors.warning,
   },
 });

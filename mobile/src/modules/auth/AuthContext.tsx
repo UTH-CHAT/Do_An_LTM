@@ -1,0 +1,156 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type PropsWithChildren,
+} from 'react';
+
+import { AppApiError } from '../../services/api/errors';
+import { getCurrentUser, logout as logoutRequest } from './authService';
+import {
+  getAccessToken,
+  getCurrentUserSnapshot,
+  getSessionGeneration,
+} from './tokenStorage';
+import type { AuthSession, CurrentUser } from './types';
+
+export interface AuthContextValue {
+  user: CurrentUser | null;
+  isAuthenticated: boolean;
+  isLoggingOut: boolean;
+  logoutNotice: string | null;
+  setSession: (session: AuthSession) => void;
+  refreshUser: () => Promise<void>;
+  logout: () => Promise<{ serverRevoked: boolean; secureStoreCleared: boolean }>;
+  clearLogoutNotice: () => void;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+/**
+ * Quản lý trạng thái phiên đăng nhập cho điều hướng (W2-AND-04).
+ * Nguồn sự thật về token vẫn nằm ở `tokenStorage` (RAM cho accessToken,
+ * RAM hoặc SecureStore cho refreshToken theo rememberMe của W2-AND-03).
+ */
+export function AuthProvider({ children }: PropsWithChildren) {
+  const [accessToken, setAccessToken] = useState<string | null>(() => getAccessToken());
+  const [user, setUser] = useState<CurrentUser | null>(() => getCurrentUserSnapshot());
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutNotice, setLogoutNotice] = useState<string | null>(null);
+  const logoutInFlightRef = useRef(false);
+
+  const syncFromStorage = useCallback(() => {
+    setAccessToken(getAccessToken());
+    setUser(getCurrentUserSnapshot());
+  }, []);
+
+  const setSession = useCallback((session: AuthSession) => {
+    const token = getAccessToken();
+    if (!token) {
+      setAccessToken(null);
+      setUser(null);
+      return;
+    }
+
+    setLogoutNotice(null);
+    setAccessToken(token);
+    setUser(getCurrentUserSnapshot() ?? session.user);
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const startGeneration = getSessionGeneration();
+    if (!getAccessToken()) {
+      return;
+    }
+
+    try {
+      const profile = await getCurrentUser();
+      if (getSessionGeneration() !== startGeneration || !getAccessToken()) {
+        return;
+      }
+      setUser(profile);
+    } catch (err) {
+      if (getSessionGeneration() !== startGeneration) {
+        // Phiên đã bị xóa bởi authService (SESSION_REVOKED / SESSION_UNAVAILABLE) hoặc logout.
+        syncFromStorage();
+        if (
+          err instanceof AppApiError &&
+          (err.code === 'SESSION_REVOKED' || err.code === 'SESSION_UNAVAILABLE')
+        ) {
+          setLogoutNotice('Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.');
+        }
+        return;
+      }
+
+      // Lỗi mạng/timeout/5xx: giữ nguyên phiên hiện tại theo API contract v0.4.
+    }
+  }, [syncFromStorage]);
+
+  const logout = useCallback(async () => {
+    if (logoutInFlightRef.current) {
+      return { serverRevoked: false, secureStoreCleared: false };
+    }
+
+    logoutInFlightRef.current = true;
+    setIsLoggingOut(true);
+
+    try {
+      // TODO (W2-IOS-04): ngắt kết nối WebSocket tại đây khi realtime client được nối vào app.
+      const result = await logoutRequest();
+      if (!result.secureStoreCleared) {
+        setLogoutNotice(
+          'Đã đăng xuất khỏi màn hình hiện tại, nhưng chưa thể xóa sạch dữ liệu lưu trên thiết bị.',
+        );
+      } else if (!result.serverRevoked) {
+        setLogoutNotice('Đã đăng xuất trên thiết bị. Chưa xác nhận thu hồi phiên trên máy chủ.');
+      } else {
+        setLogoutNotice(null);
+      }
+      return result;
+    } finally {
+      syncFromStorage();
+      setIsLoggingOut(false);
+      logoutInFlightRef.current = false;
+    }
+  }, [syncFromStorage]);
+
+  const clearLogoutNotice = useCallback(() => {
+    setLogoutNotice(null);
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      isAuthenticated: accessToken !== null,
+      isLoggingOut,
+      logoutNotice,
+      setSession,
+      refreshUser,
+      logout,
+      clearLogoutNotice,
+    }),
+    [
+      user,
+      accessToken,
+      isLoggingOut,
+      logoutNotice,
+      setSession,
+      refreshUser,
+      logout,
+      clearLogoutNotice,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const value = useContext(AuthContext);
+  if (!value) {
+    throw new Error('useAuth phải được sử dụng bên trong AuthProvider.');
+  }
+  return value;
+}

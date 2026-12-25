@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   FlatList,
   Image,
@@ -21,6 +21,8 @@ export interface ConversationListScreenProps {
   conversations: ConversationSummary[];
   onSelectConversation: (conversation: ConversationSummary) => void;
   onBack?: () => void;
+  subtitle?: string;
+  headerRight?: ReactNode;
 }
 
 /**
@@ -31,6 +33,8 @@ export function ConversationListScreen({
   conversations,
   onSelectConversation,
   onBack,
+  subtitle,
+  headerRight,
 }: ConversationListScreenProps) {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -127,9 +131,10 @@ export function ConversationListScreen({
                 Hội thoại
               </Text>
               <Text style={styles.headerSubtitle} numberOfLines={1}>
-                UTH CHAT · Phòng 101 &amp; 103
+                {subtitle ?? 'UTH CHAT · Phòng 101 & 103'}
               </Text>
             </View>
+            {headerRight}
           </View>
 
           <View style={styles.searchBar}>
