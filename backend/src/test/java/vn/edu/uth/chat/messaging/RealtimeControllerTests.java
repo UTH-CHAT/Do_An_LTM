@@ -156,7 +156,7 @@ class RealtimeControllerTests {
 	private static org.springframework.messaging.Message<byte[]> frame(byte[] body, String contentType, Long userId,
 			String sessionId) {
 		SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
-		accessor.setUser(new StompUserPrincipal(userId, Instant.now().plusSeconds(60)));
+		accessor.setUser(new StompUserPrincipal(userId, "sid-1", Instant.now().plusSeconds(60)));
 		accessor.setSessionId(sessionId);
 		accessor.setHeader(MessageHeaders.CONTENT_TYPE, contentType);
 		accessor.setLeaveMutable(true);

@@ -78,15 +78,20 @@ class RealtimePublisher {
 		}
 		for (Long recipientId : recipientIds) {
 			try {
-				if (!isRecipientAllowed(recipientId, conversationId)) {
+				List<String> activeSessions = getAllowedActiveSessions(recipientId, conversationId);
+				if (activeSessions.isEmpty()) {
 					continue;
 				}
 				String destination = userDestination(recipientId.toString());
-				SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
-				accessor.setDestination(destination);
-				accessor.setContentType(APPLICATION_JSON_UTF8);
-				accessor.setLeaveMutable(true);
-				messagingTemplate.send(destination, MessageBuilder.createMessage(bytes, accessor.getMessageHeaders()));
+				for (String sessionId : activeSessions) {
+					SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+					accessor.setSessionId(sessionId);
+					accessor.setDestination(destination);
+					accessor.setContentType(APPLICATION_JSON_UTF8);
+					accessor.setLeaveMutable(true);
+					messagingTemplate.send(destination,
+							MessageBuilder.createMessage(bytes, accessor.getMessageHeaders()));
+				}
 			}
 			catch (RuntimeException ex) {
 				// Commit DB đã xong; lỗi phát cho một người nhận không được làm mất ACK hoặc ảnh hưởng người khác.
@@ -96,13 +101,17 @@ class RealtimePublisher {
 		}
 	}
 
-	private boolean isRecipientAllowed(Long recipientId, Long conversationId) {
+	private List<String> getAllowedActiveSessions(Long recipientId, Long conversationId) {
 		try {
+			List<String> activeSessions = sessions.activeSessionIds(recipientId);
+			if (activeSessions.isEmpty()) {
+				return List.of();
+			}
 			users.getCurrentUser(recipientId.toString());
-			return sessions.isUserActive(recipientId) && conversations.isMember(conversationId, recipientId);
+			return conversations.isMember(conversationId, recipientId) ? activeSessions : List.of();
 		}
 		catch (ApiException ex) {
-			return false;
+			return List.of();
 		}
 	}
 

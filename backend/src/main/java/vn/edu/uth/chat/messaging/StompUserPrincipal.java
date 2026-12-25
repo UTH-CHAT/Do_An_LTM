@@ -11,10 +11,13 @@ public final class StompUserPrincipal implements Principal {
 
 	private final Long userId;
 
+	private final String authSessionId;
+
 	private final Instant expiresAt;
 
-	public StompUserPrincipal(Long userId, Instant expiresAt) {
+	public StompUserPrincipal(Long userId, String authSessionId, Instant expiresAt) {
 		this.userId = userId;
+		this.authSessionId = authSessionId;
 		this.expiresAt = expiresAt;
 	}
 
@@ -25,6 +28,10 @@ public final class StompUserPrincipal implements Principal {
 
 	public Long getUserId() {
 		return userId;
+	}
+
+	public String getAuthSessionId() {
+		return authSessionId;
 	}
 
 	public Instant getExpiresAt() {
