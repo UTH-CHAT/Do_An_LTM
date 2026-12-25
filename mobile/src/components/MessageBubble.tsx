@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, radius, spacing, typography } from '@/theme';
+import { colors, spacing, typography } from '@/theme';
 import type { MessageStatus } from '@/types/contracts';
 
 export interface MessageBubbleProps {
@@ -18,7 +18,8 @@ const STATUS_LABEL: Record<MessageStatus, string> = {
 };
 
 /**
- * Component dùng chung (W2-IOS-02 — Nhóm 11 phụ trách hoàn thiện giao diện).
+ * Component dùng chung (W2-IOS-02 – Nhóm 11 phụ trách hoàn thiện giao diện).
+ * Theme: Teal / Mint / Cream
  */
 export function MessageBubble({
   text,
@@ -27,15 +28,33 @@ export function MessageBubble({
   status,
   senderName,
 }: MessageBubbleProps) {
+  const isError = isOwn && status === 'ERROR';
+
   return (
     <View style={[styles.container, isOwn ? styles.alignRight : styles.alignLeft]}>
-      {!isOwn && senderName ? <Text style={styles.sender}>{senderName}</Text> : null}
-      <View style={[styles.bubble, isOwn ? styles.ownBubble : styles.otherBubble]}>
-        <Text style={[styles.text, isOwn ? styles.ownText : styles.otherText]}>{text}</Text>
+      {!isOwn && senderName ? (
+        <Text style={styles.sender}>{senderName}</Text>
+      ) : null}
+
+      <View
+        style={[
+          styles.bubble,
+          isOwn ? styles.ownBubble : styles.otherBubble,
+          isError ? styles.errorBubble : null,
+        ]}
+      >
+        <Text style={[styles.text, isOwn ? styles.ownText : styles.otherText]}>
+          {text}
+        </Text>
       </View>
+
       <View style={styles.metaRow}>
         {sentAtLabel ? <Text style={styles.meta}>{sentAtLabel}</Text> : null}
-        {isOwn && status ? <Text style={styles.meta}>{STATUS_LABEL[status]}</Text> : null}
+        {isOwn && status ? (
+          <Text style={[styles.meta, isError ? styles.errorMeta : null]}>
+            {STATUS_LABEL[status]}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -56,38 +75,49 @@ const styles = StyleSheet.create({
   },
   sender: {
     fontSize: typography.caption,
-    color: colors.textSecondary,
-    marginBottom: 2,
+    color: '#637375',
+    marginBottom: 4,
+    marginLeft: 4,
   },
   bubble: {
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   ownBubble: {
-    backgroundColor: colors.bubbleOwn,
+    backgroundColor: '#24615F',
+    borderBottomRightRadius: 4,
   },
   otherBubble: {
-    backgroundColor: colors.bubbleOther,
+    backgroundColor: '#EBF3F2',
+    borderBottomLeftRadius: 4,
+  },
+  errorBubble: {
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.danger,
   },
   text: {
     fontSize: typography.body,
+    lineHeight: 20,
   },
   ownText: {
-    color: colors.textInverse,
+    color: '#FFFFFF',
   },
   otherText: {
-    color: colors.textPrimary,
+    color: '#2D3739',
   },
   metaRow: {
     flexDirection: 'row',
     gap: spacing.sm,
-    marginTop: 2,
+    marginTop: 4,
+    paddingHorizontal: 4,
   },
   meta: {
-    fontSize: typography.caption,
-    color: colors.textSecondary,
+    fontSize: 11,
+    color: '#829395',
+  },
+  errorMeta: {
+    color: colors.danger,
+    fontWeight: '600',
   },
 });
