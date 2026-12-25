@@ -1,16 +1,18 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components';
 import {
   ChatScreen,
+  UTH_ROBOT_LOGO,
+  chatPalette,
   markConversationRead,
   sendMockMessage,
   useMockChatStore,
 } from '@/modules/chat';
-import { colors, spacing, typography } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /**
  * Route màn hình chat mẫu theo ID phòng (W2-IOS-03 — Nhóm 11).
@@ -34,6 +36,7 @@ export default function ChatRoomRoute() {
     return (
       <SafeAreaView style={styles.notFoundSafe} edges={['top', 'right', 'bottom', 'left']}>
         <View style={styles.notFoundContainer}>
+          <Image source={UTH_ROBOT_LOGO} style={styles.notFoundLogo} resizeMode="contain" />
           <Text style={styles.notFoundTitle}>Không tìm thấy hội thoại</Text>
           <Text style={styles.notFoundSubtitle}>
             Mã phòng &ldquo;{conversationId ?? ''}&rdquo; chưa có trong dữ liệu mẫu Tuần 2 (101, 103).
@@ -61,7 +64,7 @@ export default function ChatRoomRoute() {
 const styles = StyleSheet.create({
   notFoundSafe: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: chatPalette.canvas,
   },
   notFoundContainer: {
     flex: 1,
@@ -70,14 +73,18 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.md,
   },
+  notFoundLogo: {
+    width: 84,
+    height: 77,
+  },
   notFoundTitle: {
     fontSize: typography.heading,
     fontWeight: '700',
-    color: colors.textPrimary,
+    color: chatPalette.ink,
   },
   notFoundSubtitle: {
     fontSize: typography.body,
-    color: colors.textSecondary,
+    color: chatPalette.inkSecondary,
     textAlign: 'center',
   },
 });
