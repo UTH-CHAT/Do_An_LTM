@@ -9,12 +9,15 @@ import { ChatPanel, type ChatScrollPosition } from './ChatPanel';
 import { ConversationList, type FilterMode } from './ConversationList';
 import { GroupDetails } from './GroupDetails';
 import { Icon } from './Icons';
+import { Button } from './ui/button';
 import { Rail, type NavTab } from './Rail';
 import { AvatarBadge } from './AvatarBadge';
 import { SettingsModal, type UserProfile } from './SettingsModal';
 import { AvatarUploadDialog } from './profile/AvatarUploadDialog';
 import { ProfilePage } from './profile/ProfilePage';
 import { SecurityPage } from './security/SecurityPage';
+import { isRealtimeRoom } from '@/data/realtimeRooms';
+import { useRealtimeChat } from '@/hooks/useRealtimeChat';
 import type { AuthenticatedAccount } from '@/services/login';
 import {
   AVATAR_ACCEPT,
@@ -167,6 +170,10 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   const [workspace, setWorkspace] = useState(loadWorkspace);
   const latestWorkspace = useRef(workspace);
   const { conversations, messagesByConv, membersByConv, filesByConv, selectedId } = workspace;
+  // Phòng thật tách hẳn khỏi `workspace`: không lưu localStorage, không đồng bộ giữa các tab.
+  const realtime = useRealtimeChat(account);
+  const realtimeRoom = realtime.selectedRoom;
+  const sessionExpired = realtime.status === 'auth-required';
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -436,9 +443,15 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     [workspace.blockedConvIdsByUser],
   );
 
+  /** Chỉ dùng cho danh sách bên trái. Chuyển tiếp, lịch, nhóm vẫn dùng `conversations` (phòng giả). */
+  const listedConversations = useMemo(
+    () => [...realtime.rooms, ...conversations],
+    [realtime.rooms, conversations],
+  );
+
   const visibleConversations = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const filtered = conversations.filter((conv) => {
+    const filtered = listedConversations.filter((conv) => {
       if (filter === 'group' && !conv.isGroup) return false;
       if (filter === 'direct' && conv.isGroup) return false;
       if (!q) return true;
@@ -449,10 +462,10 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
       const bPinned = pinnedConvIds.has(b.id) ? 1 : 0;
       return bPinned - aPinned;
     });
-  }, [conversations, search, filter, pinnedConvIds]);
+  }, [listedConversations, search, filter, pinnedConvIds]);
 
   const selectedConversation =
-    conversations.find((c) => c.id === selectedId) ?? conversations[0] ?? null;
+    realtimeRoom ?? conversations.find((c) => c.id === selectedId) ?? conversations[0] ?? null;
   const currentMembers = selectedConversation
     ? membersByConv[selectedConversation.id] ?? EMPTY_MEMBERS
     : EMPTY_MEMBERS;
@@ -475,6 +488,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     && !profileOpen
     && !securityOpen
     && !showingConversationList
+    && !realtimeRoom
     && (compactLayout ? mobileDetailsOpen : panelOpen);
 
   function commitWorkspace(next: PersistedWorkspace, requireStorage = false): boolean {
@@ -489,6 +503,14 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   }
 
   function selectConversation(id: string) {
+    if (isRealtimeRoom(id)) {
+      realtime.select(id);
+      setGroupManagerState(null);
+      setMobileListOpen(false);
+      setMobileDetailsOpen(false);
+      return;
+    }
+    realtime.select(null);
     const current = latestWorkspace.current;
     commitWorkspace({
       ...current,
@@ -525,7 +547,8 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     text: string,
     attachment?: AttachmentItem,
     replyTo?: MessageReplyRef,
-  ) {
+  ): string | null {
+    if (realtimeRoom) return realtime.send(realtimeRoom.id, text);
     const current = latestWorkspace.current;
     const conversationId = selectedConversation.id;
     const time = getCurrentTime();
@@ -572,6 +595,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
       ),
       filesByConv: nextFilesByConv,
     });
+    return null;
   }
 
   function handleTogglePinConversation(conversationId: string) {
@@ -794,6 +818,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
       messagesByConv: { ...current.messagesByConv, [newId]: [] },
       filesByConv: { ...current.filesByConv, [newId]: [] },
     });
+    realtime.select(null);
     if (filter === 'group') setFilter('all');
     setSearch('');
     setMobileListOpen(false);
@@ -836,6 +861,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
       messagesByConv: { ...current.messagesByConv, [newId]: [] },
       filesByConv: { ...current.filesByConv, [newId]: [] },
     });
+    realtime.select(null);
     if (filter === 'direct') setFilter('all');
     setActiveTab('chat');
     setGroupManagerState(null);
@@ -1081,6 +1107,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
       occurredAt: new Date().toISOString(),
     }], true);
     if (!joined) return false;
+    realtime.select(null);
     setFilter('all');
     setSearch('');
     setMobileListOpen(false);
@@ -1523,8 +1550,27 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   }
 
   return (
+    <>
+    {sessionExpired && (
+      <div
+        role="alert"
+        className="flex h-11 items-center justify-center gap-3 bg-amber-100 px-4 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+      >
+        <span className="truncate">Phiên đăng nhập đã hết hạn hoặc không còn hợp lệ.</span>
+        <Button
+          type="button"
+          size="sm"
+          onClick={handleLogoutRequest}
+          className="h-7 shrink-0 bg-uth-deep text-xs font-semibold text-white hover:bg-uth-deeper"
+        >
+          Đăng nhập lại
+        </Button>
+      </div>
+    )}
     <main
       ref={workspaceRef}
+      // Nhường chỗ cho thanh báo hết phiên (h-11) để ô nhập không bị đẩy khỏi màn hình.
+      style={sessionExpired ? { height: 'calc(var(--chat-viewport-height, 100dvh) - 2.75rem)' } : undefined}
       className={`app${showingDetails ? '' : ' closed'}`}
       data-chat-view={showingConversationList ? 'list' : 'thread'}
       data-active-tab={activeTab}
@@ -1577,8 +1623,8 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
         <>
           <ConversationList
             conversations={visibleConversations}
-            allConversations={conversations}
-            draftsByConv={draftsByConv}
+            allConversations={listedConversations}
+            draftsByConv={{ ...draftsByConv, ...realtime.drafts }}
             pinnedConvIds={pinnedConvIds}
             selectedId={selectedConversation?.id ?? ''}
             search={search}
@@ -1596,8 +1642,13 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
               <ChatPanel
                 conversation={selectedConversation}
                 allConversations={conversations}
-                messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
-                eventCards={selectedConversation.isGroup ? visibleEvents.filter((event) => event.groupId === selectedConversation.id).map((event) => (
+                messages={(realtimeRoom ? realtime.messagesByRoom : messagesByConv)[selectedConversation.id] ?? EMPTY_MESSAGES}
+                realtime={realtimeRoom ? {
+                  status: realtime.status,
+                  onRetryMessage: (messageId) => realtime.retry(realtimeRoom.id, messageId),
+                  onReconnect: realtime.reconnect,
+                } : undefined}
+                eventCards={!realtimeRoom && selectedConversation.isGroup ? visibleEvents.filter((event) => event.groupId === selectedConversation.id).map((event) => (
                   <CalendarEventCard key={event.id} event={event} groupName={selectedConversation.name} now={meetingNow}
                     mine={event.organizerId === CURRENT_USER_ID} onOpen={() => openCalendarDialog({ id: event.id })} />
                 )) : undefined}
@@ -1607,8 +1658,10 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
                   setOpen((open) => !open);
                 }}
                 onSendMessage={handleSendMessage}
-                draft={draftsByConv[selectedConversation.id] ?? ''}
-                onDraftChange={(value) => handleDraftChange(selectedConversation.id, value)}
+                draft={(realtimeRoom ? realtime.drafts : draftsByConv)[selectedConversation.id] ?? ''}
+                onDraftChange={(value) => realtimeRoom
+                  ? realtime.setDraft(realtimeRoom.id, value)
+                  : handleDraftChange(selectedConversation.id, value)}
                 onToggleReaction={(messageId, emoji) =>
                   handleToggleReaction(selectedConversation.id, messageId, emoji)
                 }
@@ -1917,5 +1970,6 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
         </div>
       )}
     </main>
+    </>
   );
 }

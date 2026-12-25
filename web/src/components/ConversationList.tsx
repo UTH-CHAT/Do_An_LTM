@@ -7,6 +7,7 @@ import {
   type ConversationItem,
   type DirectoryUser,
 } from '@/data/mockChat';
+import { isRealtimeRoom } from '@/data/realtimeRooms';
 import { cn } from '@/lib/utils';
 import { AvatarBadge } from './AvatarBadge';
 import { Icon } from './Icons';
@@ -176,16 +177,19 @@ export function ConversationList({
   }
 
   function handlePickConversation(item: ConversationItem) {
-    pushRecent({
-      key: `conv:${item.id}`,
-      kind: 'conversation',
-      targetId: item.id,
-      name: item.name,
-      subtitle: item.isGroup ? `Nhóm · ${item.memberCount ?? 0} thành viên` : 'Trò chuyện cá nhân',
-      avatarKind: item.avatarKind,
-      initials: item.initials,
-      avatarUrl: item.avatarUrl,
-    });
+    // Tìm kiếm gần đây nằm trong localStorage dùng chung, nên không ghi phòng thật vào đó.
+    if (!isRealtimeRoom(item.id)) {
+      pushRecent({
+        key: `conv:${item.id}`,
+        kind: 'conversation',
+        targetId: item.id,
+        name: item.name,
+        subtitle: item.isGroup ? `Nhóm · ${item.memberCount ?? 0} thành viên` : 'Trò chuyện cá nhân',
+        avatarKind: item.avatarKind,
+        initials: item.initials,
+        avatarUrl: item.avatarUrl,
+      });
+    }
     onSelect(item.id);
     exitSearchMode();
   }
@@ -602,7 +606,7 @@ export function ConversationList({
               <span className="convmeta">
                 <small>{item.time}</small>
                 <div className="flex items-center gap-1">
-                  <button
+                  {!isRealtimeRoom(item.id) && <button
                     type="button"
                     aria-label={isPinned ? `Gỡ ghim ${item.name}` : `Ghim ${item.name} lên đầu`}
                     title={isPinned ? 'Gỡ ghim hội thoại' : 'Ghim lên đầu danh sách'}
@@ -622,7 +626,7 @@ export function ConversationList({
                     ) : (
                       <Pin className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                  </button>
+                  </button>}
                   {isPinned && <Icon name="pin" size={14} />}
                   {item.unread ? <b>{item.unread}</b> : null}
                 </div>

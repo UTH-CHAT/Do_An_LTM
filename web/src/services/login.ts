@@ -7,6 +7,8 @@ interface LoginCredentials {
 }
 
 export interface AuthenticatedAccount {
+  /** Id người dùng do backend cấp. Tài khoản demo không có trường này. */
+  id?: string;
   role: AccountRole;
   roles?: readonly string[];
   identifier: string;
@@ -28,6 +30,7 @@ type LoginResult =
 interface LoginApiResponse {
   accessToken: string;
   user: {
+    id: string;
     identifier: string;
     displayName: string;
     roles: string[];
@@ -38,6 +41,10 @@ let accessToken: string | null = null;
 
 export function getAccessToken(): string | null {
   return accessToken;
+}
+
+export function clearAccessToken(): void {
+  accessToken = null;
 }
 
 interface DemoAccount {
@@ -97,6 +104,8 @@ async function loginWithDemo(
 async function authenticateApi(
   credentials: LoginCredentials,
 ): Promise<LoginResult> {
+  // Không để token của phiên trước còn sót khi chuyển sang tài khoản khác hoặc tài khoản demo.
+  clearAccessToken();
   try {
     const response = await fetch('/api/v1/auth/login', {
       method: 'POST',
@@ -128,6 +137,7 @@ async function authenticateApi(
     return {
       ok: true,
       account: {
+        id: data.user.id,
         identifier: data.user.identifier,
         displayName: data.user.displayName,
         roles: data.user.roles,

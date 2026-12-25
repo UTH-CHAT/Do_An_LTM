@@ -3,7 +3,7 @@ import { Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 're
 import { App as ChatWorkspace } from '@/components/ChatWorkspace';
 import { LoginPage } from '@/components/LoginPage';
 import { AdminLayout } from '@/layouts/AdminLayout';
-import { canAccessAdmin, type AuthenticatedAccount } from '@/services/login';
+import { canAccessAdmin, clearAccessToken, type AuthenticatedAccount } from '@/services/login';
 import '@/styles/app.css';
 
 type PortalContext = { account: AuthenticatedAccount; onLogout: () => void };
@@ -61,6 +61,7 @@ export function LoginPortalPage() {
   }
 
   function handleLogout() {
+    clearAccessToken();
     setFriendEmail(undefined);
     setAccount(null);
     navigate('/login', { replace: true });
@@ -72,5 +73,5 @@ export function LoginPortalPage() {
   }
   if (canAccessAdmin(account)) return <Navigate to="/admin" replace />;
   if (location.pathname === '/groups') return <Navigate to="/chat?filter=group" replace />;
-  return <ChatWorkspace account={account} initialFriendEmail={friendEmail} onLogout={handleLogout} />;
+  return <ChatWorkspace key={account.id ?? account.identifier} account={account} initialFriendEmail={friendEmail} onLogout={handleLogout} />;
 }
