@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppInput, Avatar } from '@/components';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -88,7 +88,7 @@ export function ConversationListScreen({
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
       <View style={styles.container}>
         <View style={styles.header}>
           <View style={styles.headerTop}>
@@ -124,6 +124,7 @@ export function ConversationListScreen({
           testID="conversations-list"
           data={filteredConversations}
           keyExtractor={(item) => item.id}
+          keyboardShouldPersistTaps="handled"
           renderItem={renderConversationItem}
           contentContainerStyle={
             filteredConversations.length === 0 ? styles.emptyContainer : styles.listContent
@@ -146,10 +147,11 @@ export function ConversationListScreen({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
   },
   container: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: colors.background,
   },
   header: {

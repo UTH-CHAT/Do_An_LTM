@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect } from 'react';
-import { SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components';
 import {
@@ -31,7 +32,7 @@ export default function ChatRoomRoute() {
 
   if (!conversation) {
     return (
-      <SafeAreaView style={styles.notFoundSafe}>
+      <SafeAreaView style={styles.notFoundSafe} edges={['top', 'right', 'bottom', 'left']}>
         <View style={styles.notFoundContainer}>
           <Text style={styles.notFoundTitle}>Không tìm thấy hội thoại</Text>
           <Text style={styles.notFoundSubtitle}>
