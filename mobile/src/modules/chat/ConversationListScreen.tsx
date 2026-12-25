@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   FlatList,
   Pressable,
@@ -18,6 +18,8 @@ export interface ConversationListScreenProps {
   conversations: ConversationSummary[];
   onSelectConversation: (conversation: ConversationSummary) => void;
   onBack?: () => void;
+  subtitle?: string;
+  headerRight?: ReactNode;
 }
 
 /**
@@ -28,6 +30,8 @@ export function ConversationListScreen({
   conversations,
   onSelectConversation,
   onBack,
+  subtitle,
+  headerRight,
 }: ConversationListScreenProps) {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -104,10 +108,11 @@ export function ConversationListScreen({
             ) : null}
             <View style={styles.headerTitleWrap}>
               <Text style={styles.headerTitle}>Hội thoại</Text>
-              <Text style={styles.headerSubtitle}>
-                Dữ liệu mẫu Tuần 2 · Phòng 101 &amp; 103
+              <Text style={styles.headerSubtitle} numberOfLines={1}>
+                {subtitle ?? 'Dữ liệu mẫu Tuần 2 · Phòng 101 & 103'}
               </Text>
             </View>
+            {headerRight}
           </View>
 
           <AppInput

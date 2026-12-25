@@ -1,3 +1,4 @@
+export { AuthProvider, useAuth, type AuthContextValue } from './AuthContext';
 export { LoginScreen, type LoginScreenProps } from './LoginScreen';
 export {
   getCurrentUser,
