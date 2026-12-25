@@ -81,6 +81,19 @@ async function authenticateDemo(
     : { ok: false, reason: 'UNAUTHORIZED' };
 }
 
+async function loginWithDemo(
+  credentials: LoginCredentials,
+  demo: DemoAccount,
+): Promise<LoginResult> {
+  const result = await authenticateDemo(credentials, demo);
+
+  if (!result.ok) {
+    throw new Error('Không thể đăng nhập lúc này');
+  }
+
+  return result;
+}
+
 async function authenticateApi(
   credentials: LoginCredentials,
 ): Promise<LoginResult> {
@@ -143,7 +156,7 @@ export async function loginStudent(
     return result;
   }
 
-  return authenticateDemo(credentials, demoStudent);
+  return loginWithDemo(credentials, demoStudent);
 }
 
 export async function loginAdmin(
@@ -159,5 +172,5 @@ export async function loginAdmin(
     return result;
   }
 
-  return authenticateDemo(credentials, demoAdmin);
+  return loginWithDemo(credentials, demoAdmin);
 }
