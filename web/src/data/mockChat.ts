@@ -77,6 +77,12 @@ export interface MessageReplyRef {
   attachmentName?: string;
 }
 
+/** Trạng thái gửi của tin trong phòng thật. Phòng giả không dùng. */
+export type MessageDelivery =
+  | { state: 'sending' }
+  | { state: 'sent' }
+  | { state: 'failed'; reason: string; retryable: boolean };
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
@@ -87,6 +93,7 @@ export interface ChatMessage {
   time: string;
   text: string;
   seen?: boolean;
+  delivery?: MessageDelivery;
   attachment?: AttachmentItem;
   reactions?: string[];
   reactionDetails?: MessageReaction[];

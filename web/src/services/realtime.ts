@@ -1,0 +1,310 @@
+import { Client, Versions, type IFrame, type IMessage } from '@stomp/stompjs';
+import { getAccessToken } from './login';
+
+/** Kết nối STOMP tới `/ws/v1/realtime` theo docs/contracts/realtime-protocol.md. */
+
+const QUEUE_DESTINATION = '/user/queue/realtime';
+const PING_DESTINATION = '/app/realtime/ping';
+const MESSAGES_DESTINATION = '/app/realtime/messages';
+const PROTOCOL_VERSION = '1.0';
+const CONTROL_CONVERSATION = '_control';
+
+const HEARTBEAT_MS = 10_000;
+/** Thời gian chờ cho từng chặng: mở socket → CONNECTED, rồi CONNECTED → PONG. */
+const STAGE_TIMEOUT_MS = 10_000;
+const PING_INTERVAL_MS = 1_000;
+const MAX_RECONNECT_ATTEMPTS = 5;
+const RECONNECT_BASE_MS = 1_000;
+
+const MAX_TEXT_CODE_POINTS = 4_000;
+const MAX_BODY_BYTES = 32 * 1024;
+
+const AUTH_ERROR_CODES = [
+  'SESSION_REVOKED',
+  'SESSION_UNAVAILABLE',
+  'AUTH_TOKEN_INVALID',
+  'ACCESS_TOKEN_EXPIRED',
+];
+
+export type RealtimeStatus =
+  | 'connecting'
+  | 'ready'
+  | 'reconnecting'
+  /** Hết lượt tự kết nối lại, chờ người dùng bấm. */
+  | 'failed'
+  /** Phiên không còn dùng được, phải đăng nhập lại. */
+  | 'auth-required';
+
+export interface IncomingMessage {
+  messageId: string;
+  conversationId: string;
+  senderId: string;
+  text: string;
+  sentAt: string;
+}
+
+export interface RealtimeError {
+  requestId: string;
+  message: string;
+  retryable: boolean;
+}
+
+interface RealtimeHandlers {
+  onStatus: (status: RealtimeStatus) => void;
+  onMessage: (message: IncomingMessage) => void;
+  onAck: (messageId: string, conversationId: string) => void;
+  onError: (error: RealtimeError) => void;
+}
+
+export interface OutgoingMessage {
+  requestId: string;
+  messageId: string;
+  conversationId: string;
+  text: string;
+}
+
+export interface RealtimeConnection {
+  /** Chỉ gửi khi đã nhận PONG. Trả về false nếu frame chưa được đưa vào socket. */
+  send: (message: OutgoingMessage) => boolean;
+  /** Bắt đầu đợt kết nối mới sau khi đã hết lượt tự động. */
+  reconnect: () => void;
+  stop: () => void;
+}
+
+/** UUID v4. Không dùng crypto.randomUUID vì hàm này không có khi mở web bằng http://<IP LAN>. */
+export function createUuid(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function encodeMessage({ requestId, messageId, conversationId, text }: OutgoingMessage): string {
+  return JSON.stringify({
+    protocolVersion: PROTOCOL_VERSION,
+    type: 'MESSAGE',
+    requestId,
+    messageId,
+    conversationId,
+    payload: { text },
+  });
+}
+
+/** Trả về lý do nếu nội dung vượt giới hạn của contract, ngược lại trả về null. */
+export function validateRealtimeText(text: string): string | null {
+  if (Array.from(text).length > MAX_TEXT_CODE_POINTS) {
+    return 'Tin nhắn tối đa 4.000 ký tự.';
+  }
+  const sample = encodeMessage({
+    requestId: createUuid(),
+    messageId: createUuid(),
+    conversationId: '9'.repeat(19),
+    text,
+  });
+  return new TextEncoder().encode(sample).length > MAX_BODY_BYTES
+    ? 'Tin nhắn vượt quá dung lượng cho phép.'
+    : null;
+}
+
+function realtimeUrl(): string {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws/v1/realtime`;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+}
+
+function parseEnvelope(body: string) {
+  try {
+    const root = asRecord(JSON.parse(body));
+    const payload = asRecord(root?.payload);
+    if (!root || !payload || root.protocolVersion !== PROTOCOL_VERSION) return null;
+    const { type, requestId, messageId, conversationId } = root;
+    if (typeof requestId !== 'string' || typeof conversationId !== 'string') return null;
+    return {
+      type,
+      requestId,
+      conversationId,
+      messageId: typeof messageId === 'string' ? messageId : null,
+      payload,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConnection {
+  /** Client đang dùng. Mọi callback của client khác đều bị bỏ qua. */
+  let current: Client | null = null;
+  let ready = false;
+  let stopped = false;
+  let attempts = 0;
+  let stageTimer: number | undefined;
+  let pingTimer: number | undefined;
+  let reconnectTimer: number | undefined;
+
+  function clearTimers() {
+    window.clearTimeout(stageTimer);
+    window.clearInterval(pingTimer);
+    window.clearTimeout(reconnectTimer);
+  }
+
+  /** Đóng socket ngay và cắt mọi callback của client hiện tại. */
+  function dropClient() {
+    const client = current;
+    current = null;
+    ready = false;
+    clearTimers();
+    if (client) void client.deactivate({ force: true });
+  }
+
+  function halt(status: 'failed' | 'auth-required') {
+    dropClient();
+    handlers.onStatus(status);
+  }
+
+  function scheduleReconnect() {
+    dropClient();
+    if (attempts >= MAX_RECONNECT_ATTEMPTS) {
+      handlers.onStatus('failed');
+      return;
+    }
+    const delay = RECONNECT_BASE_MS * 2 ** attempts;
+    attempts += 1;
+    handlers.onStatus('reconnecting');
+    reconnectTimer = window.setTimeout(connect, delay + Math.random() * delay * 0.25);
+  }
+
+  function startStage() {
+    window.clearTimeout(stageTimer);
+    stageTimer = window.setTimeout(scheduleReconnect, STAGE_TIMEOUT_MS);
+  }
+
+  function connect() {
+    if (stopped || current) return;
+    const token = getAccessToken();
+    if (!token) {
+      halt('auth-required');
+      return;
+    }
+
+    const pingIds = new Set<string>();
+    // Không gán `debug`: thư viện ghi cả header CONNECT (chứa token) vào đó.
+    const client = new Client({
+      brokerURL: realtimeUrl(),
+      stompVersions: new Versions(['1.2']),
+      connectHeaders: { host: window.location.hostname, Authorization: `Bearer ${token}` },
+      heartbeatIncoming: HEARTBEAT_MS,
+      heartbeatOutgoing: HEARTBEAT_MS,
+      reconnectDelay: 0,
+    });
+    current = client;
+
+    function ping() {
+      if (current !== client || !client.connected) return;
+      const requestId = createUuid();
+      pingIds.add(requestId);
+      client.publish({
+        destination: PING_DESTINATION,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          protocolVersion: PROTOCOL_VERSION,
+          type: 'PING',
+          requestId,
+          conversationId: CONTROL_CONVERSATION,
+          payload: {},
+        }),
+      });
+    }
+
+    function handleFrame(frame: IMessage) {
+      if (current !== client) return;
+      const envelope = parseEnvelope(frame.body);
+      if (!envelope) return;
+      const { type, requestId, messageId, conversationId, payload } = envelope;
+
+      if (type === 'PONG') {
+        if (ready || !pingIds.has(requestId)) return;
+        window.clearTimeout(stageTimer);
+        window.clearInterval(pingTimer);
+        ready = true;
+        attempts = 0;
+        handlers.onStatus('ready');
+      } else if (type === 'ACK_SERVER') {
+        if (messageId) handlers.onAck(messageId, conversationId);
+      } else if (type === 'ERROR') {
+        handlers.onError({
+          requestId,
+          message: typeof payload.message === 'string' ? payload.message : 'Không gửi được tin nhắn.',
+          retryable: payload.retryable === true,
+        });
+      } else if (type === 'MESSAGE') {
+        const { text, senderId, sentAt } = payload;
+        if (
+          messageId &&
+          typeof text === 'string' &&
+          typeof senderId === 'string' &&
+          typeof sentAt === 'string'
+        ) {
+          handlers.onMessage({ messageId, conversationId, senderId, text, sentAt });
+        }
+      }
+    }
+
+    client.onConnect = () => {
+      if (current !== client) return;
+      startStage();
+      client.subscribe(QUEUE_DESTINATION, handleFrame, { id: 'realtime-1', ack: 'auto' });
+      ping();
+      pingTimer = window.setInterval(ping, PING_INTERVAL_MS);
+    };
+    client.onStompError = (frame: IFrame) => {
+      if (current !== client) return;
+      const code = frame.headers['x-uth-error-code'];
+      if (AUTH_ERROR_CODES.includes(code)) halt('auth-required');
+      else if (code === 'ACCESS_DENIED') halt('failed');
+      else scheduleReconnect();
+    };
+    client.onWebSocketClose = (event: CloseEvent) => {
+      if (current !== client) return;
+      // Khi token hết hạn, backend chỉ đóng socket kèm lý do chứ không gửi STOMP ERROR.
+      if (AUTH_ERROR_CODES.includes(event.reason)) halt('auth-required');
+      else scheduleReconnect();
+    };
+
+    startStage();
+    client.activate();
+  }
+
+  handlers.onStatus('connecting');
+  connect();
+
+  return {
+    send(message) {
+      if (!ready || !current?.connected) return false;
+      try {
+        current.publish({
+          destination: MESSAGES_DESTINATION,
+          headers: { 'content-type': 'application/json' },
+          body: encodeMessage(message),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    reconnect() {
+      if (stopped || current) return;
+      clearTimers();
+      attempts = 0;
+      handlers.onStatus('connecting');
+      connect();
+    },
+    stop() {
+      stopped = true;
+      dropClient();
+    },
+  };
+}

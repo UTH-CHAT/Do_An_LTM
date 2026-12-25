@@ -37,9 +37,11 @@ import {
   type AttachmentItem,
   type ChatMessage,
   type ConversationItem,
+  type MessageDelivery,
   type MessageReaction,
   type MessageReplyRef,
 } from '../data/mockChat';
+import type { RealtimeStatus } from '@/services/realtime';
 import { cn } from '@/lib/utils';
 import { AvatarBadge } from './AvatarBadge';
 import {
@@ -317,18 +319,90 @@ function handleScreenshotFilename(file: File): string {
   return `Anh_chup_man_hinh_${stamp}.${ext}`;
 }
 
+const LOCKED_TITLE = 'Phòng này chưa hỗ trợ chức năng này';
+
+const REALTIME_STATUS_TEXT: Record<Exclude<RealtimeStatus, 'ready' | 'auth-required'>, string> = {
+  connecting: 'Đang kết nối tới máy chủ...',
+  reconnecting: 'Mất kết nối. Đang kết nối lại...',
+  failed: 'Không kết nối được tới máy chủ.',
+};
+
+/** Có giá trị khi đang mở phòng thật. Các chức năng backend chưa có sẽ bị khóa. */
+export interface RealtimePanelState {
+  status: RealtimeStatus;
+  onRetryMessage: (messageId: string) => void;
+  onReconnect: () => void;
+}
+
+function RealtimeStatusBar({ status, onReconnect }: RealtimePanelState) {
+  // Hết phiên thì ChatWorkspace hiện thanh báo chung cho mọi tab.
+  if (status === 'ready' || status === 'auth-required') return null;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-amber-100 px-4 py-2 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+    >
+      <span>{REALTIME_STATUS_TEXT[status]}</span>
+      {status === 'failed' && (
+        <Button
+          type="button"
+          size="sm"
+          onClick={onReconnect}
+          className="h-7 shrink-0 bg-uth-deep text-xs font-semibold text-white hover:bg-uth-deeper"
+        >
+          Kết nối lại
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function DeliveryStatus({
+  delivery,
+  canRetry,
+  onRetry,
+}: {
+  delivery: MessageDelivery;
+  canRetry: boolean;
+  onRetry: () => void;
+}) {
+  if (delivery.state === 'sending') return <span>· Đang gửi</span>;
+  if (delivery.state === 'sent') return <span>· Đã gửi</span>;
+  return (
+    <span role="alert" className="inline-flex flex-wrap items-center gap-1 text-destructive">
+      · Lỗi gửi: {delivery.reason}
+      {delivery.retryable && (
+        <button
+          type="button"
+          disabled={!canRetry}
+          title={canRetry ? 'Gửi lại tin này' : 'Chờ kết nối lại để thử lại'}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRetry();
+          }}
+          className="cursor-pointer font-semibold underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Thử lại
+        </button>
+      )}
+    </span>
+  );
+}
+
 interface ChatPanelProps {
   conversation: ConversationItem;
   allConversations: ConversationItem[];
   messages: ChatMessage[];
   eventCards?: React.ReactNode;
+  realtime?: RealtimePanelState;
   panelOpen: boolean;
   onTogglePanel: () => void;
+  /** Trả về lý do nếu tin chưa được gửi, khi đó ô nhập giữ nguyên nội dung. */
   onSendMessage: (
     text: string,
     attachment?: AttachmentItem,
     replyTo?: MessageReplyRef,
-  ) => void;
+  ) => string | null;
   draft: string;
   onDraftChange: (value: string) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
@@ -349,6 +423,7 @@ export function ChatPanel({
   allConversations,
   messages,
   eventCards,
+  realtime,
   panelOpen,
   onTogglePanel,
   onSendMessage,
@@ -394,7 +469,10 @@ export function ChatPanel({
     activeIndex: number;
   } | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [uploadError, setUploadError] = useState<string>('');
+  const [composerError, setComposerError] = useState<{
+    conversationId: string;
+    text: string;
+  } | null>(null);
   const [lightboxImage, setLightboxImage] = useState<AttachmentItem | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const messageContentRef = useRef<HTMLDivElement>(null);
@@ -403,6 +481,10 @@ export function ChatPanel({
   const msgSearchInputRef = useRef<HTMLInputElement>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const conversationId = conversation.id;
+  // Lỗi chỉ hiện ở phòng phát sinh, không theo người dùng sang phòng khác.
+  const uploadError = composerError?.conversationId === conversationId ? composerError.text : '';
+  const setUploadError = (text: string) => setComposerError(text ? { conversationId, text } : null);
+  const sendDisabled = Boolean(realtime && realtime.status !== 'ready');
 
   const visibleMessages = messages.filter(
     (msg) => !msg.deletedForUserIds?.includes(CURRENT_USER_ID),
@@ -655,6 +737,10 @@ export function ChatPanel({
     if (!pastedFile) return;
 
     event.preventDefault();
+    if (realtime) {
+      setUploadError('Phòng này chưa hỗ trợ gửi tệp.');
+      return;
+    }
     if (pastedFile.size > MAX_FILE_SIZE_BYTES) {
       setUploadError(`Ảnh vượt quá giới hạn tối đa ${MAX_FILE_SIZE_MB} MB.`);
       return;
@@ -706,15 +792,19 @@ export function ChatPanel({
     const text = draft.trim();
     if (!text && activeAttachments.length === 0) return;
 
-    scrollToLatest();
     if (activeAttachments.length === 0) {
-      onSendMessage(text, undefined, activeReply ?? undefined);
+      const rejected = onSendMessage(text, undefined, activeReply ?? undefined);
+      if (rejected) {
+        setUploadError(rejected);
+        return;
+      }
     } else {
       activeAttachments.forEach((item, index) => {
         onSendMessage(index === 0 ? text : '', item, index === 0 ? (activeReply ?? undefined) : undefined);
       });
     }
 
+    scrollToLatest();
     onDraftChange('');
     setPendingAttachments(null);
     setReplyState(null);
@@ -754,9 +844,9 @@ export function ChatPanel({
           <button
             type="button"
             className="icon cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-            title={isBlocked ? 'Không thể gọi khi đã chặn' : 'Gọi video'}
+            title={realtime ? LOCKED_TITLE : isBlocked ? 'Không thể gọi khi đã chặn' : 'Gọi video'}
             aria-label="Gọi video"
-            disabled={isBlocked}
+            disabled={isBlocked || Boolean(realtime)}
             onClick={() => onStartCall('video')}
           >
             <Icon name="video" />
@@ -764,9 +854,9 @@ export function ChatPanel({
           <button
             type="button"
             className="icon cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-            title={isBlocked ? 'Không thể gọi khi đã chặn' : 'Gọi thoại'}
+            title={realtime ? LOCKED_TITLE : isBlocked ? 'Không thể gọi khi đã chặn' : 'Gọi thoại'}
             aria-label="Gọi thoại"
-            disabled={isBlocked}
+            disabled={isBlocked || Boolean(realtime)}
             onClick={() => onStartCall('audio')}
           >
             <Icon name="phone" />
@@ -783,8 +873,9 @@ export function ChatPanel({
           </button>
           <button
             type="button"
-            className={`icon${panelOpen ? ' active' : ''}`}
-            title={panelOpen ? 'Ẩn thông tin nhóm' : 'Hiện thông tin nhóm'}
+            className={`icon disabled:cursor-not-allowed disabled:opacity-40${panelOpen ? ' active' : ''}`}
+            title={realtime ? LOCKED_TITLE : panelOpen ? 'Ẩn thông tin nhóm' : 'Hiện thông tin nhóm'}
+            disabled={Boolean(realtime)}
             aria-label="Ẩn/hiện thông tin nhóm"
             aria-expanded={panelOpen}
             onClick={onTogglePanel}
@@ -793,6 +884,8 @@ export function ChatPanel({
           </button>
         </div>
       </header>
+
+      {realtime && <RealtimeStatusBar {...realtime} />}
 
       {/* Thanh tìm kiếm tin nhắn trong hội thoại */}
       {isMsgSearchOpen && (
@@ -1046,7 +1139,7 @@ export function ChatPanel({
                   {forwardedLabel}
                   {replyQuoteBlock}
                   <div className="flex items-center justify-end gap-1.5">
-                    <MessageActionToolbar
+                    {!realtime && <MessageActionToolbar
                       message={msg}
                       reactions={reactions}
                       align="right"
@@ -1059,7 +1152,7 @@ export function ChatPanel({
                       onRequestDeleteForMe={() =>
                         setConfirmAction({ type: 'delete-self', message: msg })
                       }
-                    />
+                    />}
                     <div className="flex flex-col items-end gap-1.5">
                       {msg.recalled ? (
                         <div className="rounded-2xl border border-border bg-muted/60 px-3.5 py-2 text-sm italic text-muted-foreground">
@@ -1107,7 +1200,13 @@ export function ChatPanel({
                       </span>
                     )}
                     <span>{msg.time}</span>
-                    {!msg.recalled && (msg.seen ? (
+                    {msg.delivery ? (
+                      <DeliveryStatus
+                        delivery={msg.delivery}
+                        canRetry={realtime?.status === 'ready'}
+                        onRetry={() => realtime?.onRetryMessage(msg.id)}
+                      />
+                    ) : !msg.recalled && (msg.seen ? (
                       <span className="seen-icon" title="Đã xem">
                         <Icon name="checkDouble" size={15} />
                         Đã xem
@@ -1175,7 +1274,7 @@ export function ChatPanel({
                         </>
                       )}
                     </div>
-                    <MessageActionToolbar
+                    {!realtime && <MessageActionToolbar
                       message={msg}
                       reactions={reactions}
                       align="left"
@@ -1188,7 +1287,7 @@ export function ChatPanel({
                       onRequestDeleteForMe={() =>
                         setConfirmAction({ type: 'delete-self', message: msg })
                       }
-                    />
+                    />}
                   </div>
                   {!msg.recalled && (
                     <MessageReactionBar
@@ -1276,11 +1375,23 @@ export function ChatPanel({
         </div>
       ) : (
         <form className="composer" onSubmit={handleSubmit}>
-          <AttachmentMenu
-            currentImageCount={currentImageCount}
-            onSelectAttachments={appendAttachments}
-            onValidationError={setUploadError}
-          />
+          {realtime ? (
+            <button
+              type="button"
+              disabled
+              title={LOCKED_TITLE}
+              aria-label="Đính kèm (chưa hỗ trợ ở phòng này)"
+              className="inline-flex h-10 w-10 cursor-not-allowed items-center justify-center rounded-full text-foreground opacity-40"
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+            </button>
+          ) : (
+            <AttachmentMenu
+              currentImageCount={currentImageCount}
+              onSelectAttachments={appendAttachments}
+              onValidationError={setUploadError}
+            />
+          )}
           <div className="field">
             <input
               ref={composerInputRef}
@@ -1298,7 +1409,8 @@ export function ChatPanel({
             <button
               key="send-btn"
               type="submit"
-              className="send send-active"
+              disabled={sendDisabled}
+              className="send send-active disabled:cursor-not-allowed disabled:opacity-40"
               aria-label="Gửi tin nhắn"
               title="Gửi tin nhắn"
             >
@@ -1308,12 +1420,17 @@ export function ChatPanel({
             <button
               key="like-btn"
               type="button"
-              className="send send-like"
+              disabled={sendDisabled}
+              className="send send-like disabled:cursor-not-allowed disabled:opacity-40"
               aria-label="Gửi nhanh biểu cảm thích"
               title="Gửi 👍"
               onClick={() => {
+                const rejected = onSendMessage('👍', undefined, activeReply ?? undefined);
+                if (rejected) {
+                  setUploadError(rejected);
+                  return;
+                }
                 scrollToLatest();
-                onSendMessage('👍', undefined, activeReply ?? undefined);
                 setReplyState(null);
               }}
             >
