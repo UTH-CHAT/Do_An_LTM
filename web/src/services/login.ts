@@ -143,7 +143,13 @@ export async function loginStudent(
     return result;
   }
 
-  return authenticateDemo(credentials, demoStudent);
+    const demoResult = await authenticateDemo(credentials, demoStudent);
+
+  if (demoResult.ok) {
+    return demoResult;
+  }
+
+  throw new Error('Không thể đăng nhập lúc này');
 }
 
 export async function loginAdmin(
@@ -159,5 +165,12 @@ export async function loginAdmin(
     return result;
   }
 
-  return authenticateDemo(credentials, demoAdmin);
+  const demoResult = await authenticateDemo(credentials, demoAdmin);
+
+  if (demoResult.ok) {
+    return demoResult;
+  }
+
+ 
+ throw new Error('Không thể đăng nhập lúc này');
 }
