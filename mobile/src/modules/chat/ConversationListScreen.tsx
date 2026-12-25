@@ -1,6 +1,8 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import {
   FlatList,
+  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -8,10 +10,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppInput, Avatar } from '@/components';
-import { colors, radius, spacing, typography } from '@/theme';
+import { AppButton, AppInput, Avatar } from '@/components';
+import { radius, spacing, typography } from '@/theme';
 import type { ConversationSummary } from '@/types/contracts';
 
+import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
 import { formatMessageTime, getConversationSubtitle } from './mockData';
 
 export interface ConversationListScreenProps {
@@ -22,7 +25,7 @@ export interface ConversationListScreenProps {
 
 /**
  * Màn hình danh sách hội thoại mẫu (W2-IOS-03 — Nhóm 11).
- * Hiển thị phòng 101 (1–1 giữa A và B) và phòng 103 (nhóm A, B, C) dùng component chung từ `@/components`.
+ * Đồng bộ bảng màu Teal / Mint và logo robot UTH từ `dev/web` cùng component chung `W2-IOS-02`.
  */
 export function ConversationListScreen({
   conversations,
@@ -45,15 +48,16 @@ export function ConversationListScreen({
 
   function renderConversationItem({ item }: { item: ConversationSummary }) {
     const unreadCount = item.unreadCount ?? 0;
+    const hasUnread = unreadCount > 0;
 
     return (
       <Pressable
         testID={`conversation-item-${item.id}`}
         accessibilityRole="button"
         onPress={() => onSelectConversation(item)}
-        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
       >
-        <Avatar name={item.name} size={48} />
+        <Avatar name={item.name} size={50} isOnline={!item.isGroup} />
 
         <View style={styles.rowBody}>
           <View style={styles.rowTop}>
@@ -62,19 +66,31 @@ export function ConversationListScreen({
                 {item.name}
               </Text>
               <View style={[styles.typeBadge, item.isGroup ? styles.groupBadge : styles.directBadge]}>
-                <Text style={styles.typeBadgeText}>{item.isGroup ? 'Nhóm' : '1–1'}</Text>
+                <Text
+                  style={[
+                    styles.typeBadgeText,
+                    item.isGroup ? styles.groupBadgeText : styles.directBadgeText,
+                  ]}
+                >
+                  {item.isGroup ? 'Nhóm' : '1–1'}
+                </Text>
               </View>
             </View>
-            <Text style={styles.timeText}>{formatMessageTime(item.lastMessageAt)}</Text>
+            <Text style={[styles.timeText, hasUnread && styles.timeTextUnread]}>
+              {formatMessageTime(item.lastMessageAt)}
+            </Text>
           </View>
 
           <Text style={styles.roomMeta}>{getConversationSubtitle(item)}</Text>
 
           <View style={styles.rowBottom}>
-            <Text style={styles.previewText} numberOfLines={1}>
+            <Text
+              style={[styles.previewText, hasUnread && styles.previewTextUnread]}
+              numberOfLines={1}
+            >
               {item.lastMessagePreview ?? 'Chưa có tin nhắn'}
             </Text>
-            {unreadCount > 0 ? (
+            {hasUnread ? (
               <View style={styles.unreadBadge}>
                 <Text style={styles.unreadText}>
                   {unreadCount > 99 ? '99+' : String(unreadCount)}
@@ -96,49 +112,90 @@ export function ConversationListScreen({
               <Pressable
                 testID="conversations-back-button"
                 accessibilityRole="button"
+                accessibilityLabel="Quay lại"
                 onPress={onBack}
-                style={({ pressed }) => [styles.backButton, pressed && styles.rowPressed]}
+                style={({ pressed }) => [styles.backButton, pressed && styles.buttonPressed]}
               >
-                <Text style={styles.backText}>←</Text>
+                <Ionicons name="chevron-back" size={22} color={chatPalette.ink} />
               </Pressable>
             ) : null}
+
+            <Image source={UTH_ROBOT_LOGO} style={styles.brandLogo} resizeMode="contain" />
+
             <View style={styles.headerTitleWrap}>
-              <Text style={styles.headerTitle}>Hội thoại</Text>
-              <Text style={styles.headerSubtitle}>
-                Dữ liệu mẫu Tuần 2 · Phòng 101 &amp; 103
+              <Text style={styles.headerTitle} numberOfLines={1}>
+                Hội thoại
+              </Text>
+              <Text style={styles.headerSubtitle} numberOfLines={1}>
+                UTH CHAT · Phòng 101 &amp; 103
               </Text>
             </View>
           </View>
 
-          <AppInput
-            testID="conversations-search-input"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Tìm theo tên phòng hoặc mã (101, 103)..."
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+          <View style={styles.searchBar}>
+            <Ionicons name="search" size={18} color={chatPalette.inkSecondary} />
+            <View style={styles.searchInputWrap}>
+              <AppInput
+                testID="conversations-search-input"
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Tìm theo tên hoặc mã (101, 103)..."
+                placeholderTextColor={chatPalette.inkMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={styles.searchInput}
+              />
+            </View>
+            {searchQuery.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Xóa tìm kiếm"
+                onPress={() => setSearchQuery('')}
+                hitSlop={8}
+                style={({ pressed }) => [pressed && styles.buttonPressed]}
+              >
+                <Ionicons name="close-circle" size={18} color={chatPalette.inkMuted} />
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
-        <FlatList
-          testID="conversations-list"
-          data={filteredConversations}
-          keyExtractor={(item) => item.id}
-          keyboardShouldPersistTaps="handled"
-          renderItem={renderConversationItem}
-          contentContainerStyle={
-            filteredConversations.length === 0 ? styles.emptyContainer : styles.listContent
-          }
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
-          ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyTitle}>Không tìm thấy hội thoại</Text>
-              <Text style={styles.emptySubtitle}>
-                Thử tìm với từ khóa &ldquo;101&rdquo; hoặc &ldquo;103&rdquo;.
-              </Text>
-            </View>
-          }
-        />
+        <View style={styles.listArea}>
+          <View pointerEvents="none" style={styles.watermarkLayer}>
+            <Image source={UTH_ROBOT_LOGO} style={styles.watermarkImage} resizeMode="contain" />
+          </View>
+
+          <FlatList
+            testID="conversations-list"
+            style={styles.list}
+            data={filteredConversations}
+            keyExtractor={(item) => item.id}
+            keyboardShouldPersistTaps="handled"
+            renderItem={renderConversationItem}
+            contentContainerStyle={
+              filteredConversations.length === 0 ? styles.emptyContainer : styles.listContent
+            }
+            ItemSeparatorComponent={() => <View style={styles.cardGap} />}
+            ListEmptyComponent={
+              <View style={styles.emptyBox}>
+                <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
+                <Text style={styles.emptyTitle}>Không tìm thấy hội thoại</Text>
+                <Text style={styles.emptySubtitle}>
+                  Thử tìm với từ khóa &ldquo;101&rdquo; hoặc &ldquo;103&rdquo;.
+                </Text>
+                {searchQuery.trim().length > 0 ? (
+                  <View style={styles.emptyAction}>
+                    <AppButton
+                      title="Xóa tìm kiếm"
+                      variant="secondary"
+                      onPress={() => setSearchQuery('')}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            }
+          />
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -147,20 +204,21 @@ export function ConversationListScreen({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.surface,
+    backgroundColor: chatPalette.surface,
   },
   container: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: colors.background,
+    backgroundColor: chatPalette.canvas,
   },
   header: {
-    backgroundColor: colors.surface,
+    flexShrink: 0,
+    backgroundColor: chatPalette.surface,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     paddingBottom: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: chatPalette.border,
     gap: spacing.md,
   },
   headerTop: {
@@ -169,47 +227,106 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   backButton: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: chatPalette.surfaceTint,
   },
-  backText: {
-    fontSize: typography.title,
-    color: colors.textPrimary,
-    fontWeight: '600',
+  buttonPressed: {
+    opacity: 0.72,
+  },
+  brandLogo: {
+    width: 34,
+    height: 31,
   },
   headerTitleWrap: {
     flex: 1,
+    minWidth: 0,
   },
   headerTitle: {
-    fontSize: typography.title,
+    fontSize: 21,
     fontWeight: '700',
-    color: colors.textPrimary,
+    color: chatPalette.ink,
   },
   headerSubtitle: {
     fontSize: typography.caption,
-    color: colors.textSecondary,
-    marginTop: 2,
+    color: chatPalette.inkSecondary,
+    marginTop: 1,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: chatPalette.canvas,
+    borderWidth: 1,
+    borderColor: chatPalette.border,
+    borderRadius: 14,
+    paddingHorizontal: spacing.md,
+  },
+  searchInputWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  searchInput: {
+    minHeight: 42,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    paddingHorizontal: spacing.xs,
+    color: chatPalette.ink,
+    fontSize: typography.body,
+  },
+  listArea: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: chatPalette.canvas,
+    position: 'relative',
+  },
+  watermarkLayer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  watermarkImage: {
+    width: 164,
+    height: 150,
+    opacity: 0.08,
+  },
+  list: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: 'transparent',
   },
   listContent: {
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.md,
   },
-  row: {
+  card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    backgroundColor: chatPalette.surface,
+    marginHorizontal: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: chatPalette.border,
   },
-  rowPressed: {
-    backgroundColor: colors.surfaceMuted,
+  cardPressed: {
+    backgroundColor: chatPalette.surfaceTint,
+    borderColor: chatPalette.borderStrong,
+  },
+  cardGap: {
+    height: 10,
   },
   rowBody: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   rowTop: {
@@ -223,11 +340,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     flex: 1,
+    minWidth: 0,
   },
   conversationName: {
     fontSize: typography.heading,
     fontWeight: '700',
-    color: colors.textPrimary,
+    color: chatPalette.ink,
     flexShrink: 1,
   },
   typeBadge: {
@@ -237,25 +355,35 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   groupBadge: {
-    backgroundColor: '#EEF2FF',
-    borderColor: '#C7D2FE',
+    backgroundColor: chatPalette.groupBg,
+    borderColor: chatPalette.groupBorder,
   },
   directBadge: {
-    backgroundColor: colors.surfaceMuted,
-    borderColor: colors.border,
+    backgroundColor: chatPalette.directBg,
+    borderColor: chatPalette.directBorder,
   },
   typeBadgeText: {
-    fontSize: typography.caption,
+    fontSize: 11,
     fontWeight: '600',
-    color: colors.primary,
+  },
+  groupBadgeText: {
+    color: chatPalette.groupText,
+  },
+  directBadgeText: {
+    color: chatPalette.directText,
   },
   timeText: {
     fontSize: typography.caption,
-    color: colors.textSecondary,
+    color: chatPalette.inkMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  timeTextUnread: {
+    color: chatPalette.primary,
+    fontWeight: '600',
   },
   roomMeta: {
     fontSize: typography.caption,
-    color: colors.textSecondary,
+    color: chatPalette.inkSecondary,
   },
   rowBottom: {
     flexDirection: 'row',
@@ -266,14 +394,18 @@ const styles = StyleSheet.create({
   },
   previewText: {
     flex: 1,
-    fontSize: typography.body,
-    color: colors.textSecondary,
+    fontSize: 14,
+    color: chatPalette.inkSecondary,
+  },
+  previewTextUnread: {
+    color: chatPalette.ink,
+    fontWeight: '500',
   },
   unreadBadge: {
     minWidth: 22,
     height: 22,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: chatPalette.primary,
     paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -281,12 +413,8 @@ const styles = StyleSheet.create({
   unreadText: {
     fontSize: typography.caption,
     fontWeight: '700',
-    color: colors.textInverse,
-  },
-  separator: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginLeft: 76,
+    color: chatPalette.textInverse,
+    fontVariant: ['tabular-nums'],
   },
   emptyContainer: {
     flexGrow: 1,
@@ -295,16 +423,26 @@ const styles = StyleSheet.create({
   },
   emptyBox: {
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: spacing.sm,
+  },
+  emptyLogo: {
+    width: 72,
+    height: 66,
+    opacity: 0.75,
+    marginBottom: spacing.xs,
   },
   emptyTitle: {
     fontSize: typography.heading,
-    fontWeight: '600',
-    color: colors.textPrimary,
+    fontWeight: '700',
+    color: chatPalette.ink,
   },
   emptySubtitle: {
-    fontSize: typography.body,
-    color: colors.textSecondary,
+    fontSize: 14,
+    color: chatPalette.inkSecondary,
     textAlign: 'center',
+  },
+  emptyAction: {
+    marginTop: spacing.xs,
+    minWidth: 160,
   },
 });

@@ -3,6 +3,7 @@ export {
   ConversationListScreen,
   type ConversationListScreenProps,
 } from './ConversationListScreen';
+export { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
 export {
   MOCK_CONVERSATIONS,
   MOCK_CURRENT_USER,

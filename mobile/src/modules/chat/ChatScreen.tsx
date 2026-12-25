@@ -1,6 +1,8 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlatList,
+  Image,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -13,10 +15,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppButton, AppInput, Avatar, MessageBubble } from '@/components';
-import { colors, radius, spacing, typography } from '@/theme';
+import { AppInput, Avatar, MessageBubble } from '@/components';
+import { radius, spacing, typography } from '@/theme';
 import type { ChatMessageItem, ConversationSummary } from '@/types/contracts';
 
+import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
 import { formatMessageTime, getConversationSubtitle } from './mockData';
 
 export interface ChatScreenProps {
@@ -179,59 +182,74 @@ export function ChatScreen({
           <Pressable
             testID="chat-back-button"
             accessibilityRole="button"
+            accessibilityLabel="Quay lại danh sách hội thoại"
             onPress={onBack}
             style={({ pressed }) => [styles.backButton, pressed && styles.backPressed]}
           >
-            <Text style={styles.backText}>←</Text>
+            <Ionicons name="chevron-back" size={22} color={chatPalette.ink} />
           </Pressable>
 
-          <Avatar name={conversation.name} size={40} />
+          <Avatar name={conversation.name} size={42} isOnline={!conversation.isGroup} />
 
           <View style={styles.headerMeta}>
             <Text style={styles.headerTitle} numberOfLines={1}>
               {conversation.name}
             </Text>
-            <Text style={styles.headerSubtitle}>{getConversationSubtitle(conversation)}</Text>
+            <View style={styles.statusRow}>
+              {!conversation.isGroup ? <View style={styles.onlineDot} /> : null}
+              <Text style={styles.headerSubtitle} numberOfLines={1}>
+                {conversation.isGroup
+                  ? `${getConversationSubtitle(conversation)} · 3 thành viên`
+                  : `Phòng ${conversation.id} · Đang hoạt động`}
+              </Text>
+            </View>
           </View>
         </View>
 
         <View style={styles.mockNotice}>
           <Text style={styles.mockNoticeText}>
-            Chế độ dữ liệu mẫu · Tin gửi chỉ lưu cục bộ (chưa nối WebSocket W2-IOS-04)
+            Dữ liệu mẫu Tuần 2 · Tin gửi lưu cục bộ (chưa nối WebSocket)
           </Text>
         </View>
 
-        <FlatList
-          ref={listRef}
-          testID="chat-messages-list"
-          style={styles.messageList}
-          data={messages}
-          keyExtractor={(item) => item.messageId}
-          keyboardShouldPersistTaps="handled"
-          scrollEventThrottle={16}
-          contentContainerStyle={
-            messages.length === 0 ? styles.emptyContainer : styles.messagesContent
-          }
-          onLayout={handleListLayout}
-          onContentSizeChange={handleContentSizeChange}
-          onScroll={handleScroll}
-          onScrollBeginDrag={handleScrollBeginDrag}
-          ListFooterComponent={messages.length > 0 ? <View style={styles.listFooter} /> : undefined}
-          renderItem={({ item }) => (
-            <MessageBubble
-              text={item.text}
-              isOwn={item.isOwn}
-              senderName={conversation.isGroup ? item.senderName : undefined}
-              sentAtLabel={formatMessageTime(item.sentAt)}
-              status={item.isOwn ? item.status : undefined}
-            />
-          )}
-          ListEmptyComponent={
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>Chưa có tin nhắn trong phòng {conversation.id}.</Text>
-            </View>
-          }
-        />
+        <View style={styles.chatBody}>
+          <View pointerEvents="none" style={styles.watermarkLayer}>
+            <Image source={UTH_ROBOT_LOGO} style={styles.watermarkImage} resizeMode="contain" />
+          </View>
+
+          <FlatList
+            ref={listRef}
+            testID="chat-messages-list"
+            style={styles.messageList}
+            data={messages}
+            keyExtractor={(item) => item.messageId}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={16}
+            contentContainerStyle={
+              messages.length === 0 ? styles.emptyContainer : styles.messagesContent
+            }
+            onLayout={handleListLayout}
+            onContentSizeChange={handleContentSizeChange}
+            onScroll={handleScroll}
+            onScrollBeginDrag={handleScrollBeginDrag}
+            ListFooterComponent={messages.length > 0 ? <View style={styles.listFooter} /> : undefined}
+            renderItem={({ item }) => (
+              <MessageBubble
+                text={item.text}
+                isOwn={item.isOwn}
+                senderName={conversation.isGroup ? item.senderName : undefined}
+                sentAtLabel={formatMessageTime(item.sentAt)}
+                status={item.isOwn ? item.status : undefined}
+              />
+            )}
+            ListEmptyComponent={
+              <View style={styles.emptyBox}>
+                <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
+                <Text style={styles.emptyText}>Chưa có tin nhắn trong phòng {conversation.id}.</Text>
+              </View>
+            }
+          />
+        </View>
 
         <View style={styles.composer}>
           <View style={styles.inputWrap}>
@@ -240,19 +258,32 @@ export function ChatScreen({
               value={draft}
               onChangeText={setDraft}
               placeholder="Nhập tin nhắn tiếng Việt hoặc emoji..."
+              placeholderTextColor={chatPalette.inkMuted}
               returnKeyType="send"
               onSubmitEditing={handleSend}
               blurOnSubmit={false}
+              style={styles.composerInput}
             />
           </View>
-          <View style={styles.sendWrap}>
-            <AppButton
-              testID="chat-send-button"
-              title="Gửi"
-              onPress={handleSend}
-              disabled={!canSend}
+          <Pressable
+            testID="chat-send-button"
+            accessibilityRole="button"
+            accessibilityLabel="Gửi tin nhắn"
+            disabled={!canSend}
+            onPress={handleSend}
+            style={({ pressed }) => [
+              styles.sendButton,
+              !canSend && styles.sendButtonDisabled,
+              pressed && canSend && styles.sendButtonPressed,
+            ]}
+          >
+            <Ionicons
+              name="send"
+              size={18}
+              color={chatPalette.textInverse}
+              style={styles.sendIcon}
             />
-          </View>
+          </Pressable>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -262,68 +293,97 @@ export function ChatScreen({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.surface,
+    backgroundColor: chatPalette.surface,
   },
   flex: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: colors.background,
+    backgroundColor: chatPalette.canvas,
+  },
+  chatBody: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: chatPalette.canvas,
+    position: 'relative',
+  },
+  watermarkLayer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  watermarkImage: {
+    width: 184,
+    height: 168,
+    opacity: 0.09,
   },
   messageList: {
     flex: 1,
     minHeight: 0,
+    backgroundColor: 'transparent',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
     flexShrink: 0,
-    backgroundColor: colors.surface,
+    backgroundColor: chatPalette.surface,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: chatPalette.border,
   },
   backButton: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: chatPalette.surfaceTint,
   },
   backPressed: {
-    opacity: 0.75,
-  },
-  backText: {
-    fontSize: typography.title,
-    color: colors.textPrimary,
-    fontWeight: '600',
+    opacity: 0.72,
   },
   headerMeta: {
     flex: 1,
+    minWidth: 0,
   },
   headerTitle: {
     fontSize: typography.heading,
     fontWeight: '700',
-    color: colors.textPrimary,
+    color: chatPalette.ink,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  onlineDot: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: chatPalette.online,
   },
   headerSubtitle: {
     fontSize: typography.caption,
-    color: colors.textSecondary,
-    marginTop: 2,
+    color: chatPalette.inkSecondary,
+    flexShrink: 1,
   },
   mockNotice: {
     flexShrink: 0,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: chatPalette.surfaceTint,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingVertical: 6,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: chatPalette.border,
   },
   mockNoticeText: {
     fontSize: typography.caption,
-    color: colors.textSecondary,
+    color: chatPalette.directText,
     textAlign: 'center',
   },
   messagesContent: {
@@ -341,26 +401,56 @@ const styles = StyleSheet.create({
   },
   emptyBox: {
     alignItems: 'center',
+    gap: spacing.sm,
+  },
+  emptyLogo: {
+    width: 72,
+    height: 66,
+    opacity: 0.7,
   },
   emptyText: {
     fontSize: typography.body,
-    color: colors.textSecondary,
+    color: chatPalette.inkSecondary,
+    textAlign: 'center',
   },
   composer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     flexShrink: 0,
-    backgroundColor: colors.surface,
+    backgroundColor: chatPalette.surface,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopColor: chatPalette.border,
   },
   inputWrap: {
     flex: 1,
+    minWidth: 0,
   },
-  sendWrap: {
-    minWidth: 72,
+  composerInput: {
+    minHeight: 44,
+    borderRadius: 22,
+    backgroundColor: chatPalette.canvas,
+    borderColor: chatPalette.border,
+    paddingHorizontal: spacing.lg,
+    color: chatPalette.ink,
+  },
+  sendButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    backgroundColor: chatPalette.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendButtonDisabled: {
+    backgroundColor: chatPalette.primaryDisabled,
+  },
+  sendButtonPressed: {
+    backgroundColor: chatPalette.primaryDeep,
+  },
+  sendIcon: {
+    marginLeft: 2,
   },
 });
