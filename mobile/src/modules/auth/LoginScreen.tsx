@@ -29,7 +29,7 @@ export interface LoginScreenProps {
   onLoginSuccess: (session: AuthSession) => void;
 }
 
-const ROBOT_LOGO = require('../../../assets/favicon.png');
+const ROBOT_LOGO = require('../chat/assets/uth-robot-logo.png');
 
 const COLORS = {
   primary: '#266263',
