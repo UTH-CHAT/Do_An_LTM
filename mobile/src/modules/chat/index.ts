@@ -3,7 +3,14 @@ export {
   ConversationListScreen,
   type ConversationListScreenProps,
 } from './ConversationListScreen';
+export {
+  RealtimeChatProvider,
+  useRealtimeChat,
+  type MessageSendError,
+  type RealtimeChatContextValue,
+} from './RealtimeChatContext';
 export { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
+export { getRealtimeConversations, resolveSenderName } from './realtimeRooms';
 export {
   MOCK_CONVERSATIONS,
   MOCK_CURRENT_USER,
@@ -16,3 +23,4 @@ export {
   sendMockMessage,
   useMockChatStore,
 } from './mockChatStore';
+export type { RealtimeStatus } from '@/services/websocket';
