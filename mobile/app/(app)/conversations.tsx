@@ -5,20 +5,25 @@ import { AppButton } from '@/components';
 import { useAuth } from '@/modules/auth';
 import {
   ConversationListScreen,
-  markConversationRead,
-  useMockChatStore,
+  useRealtimeChat,
 } from '@/modules/chat';
 
 /**
- * Route màn hình chính / danh sách hội thoại (W2-AND-04 / W2-IOS-03).
+ * Route màn hình chính / danh sách hội thoại (W2-AND-04 / W2-IOS-03 / W2-IOS-04).
  * - Hiển thị tên người dùng đang đăng nhập (xác nhận lại qua `GET /api/v1/users/me`).
- * - Nút Đăng xuất xóa sạch token (RAM + SecureStore), gọi `/auth/logout` và quay về `/(auth)/login`.
- * - Hiển thị phòng 101 (1–1 giữa A và B) và phòng 103 (nhóm A, B, C).
+ * - Nút Đăng xuất xóa sạch token (RAM + SecureStore), ngắt WebSocket và quay về `/(auth)/login`.
+ * - Hiển thị phòng 101 (1–1 giữa A và B) và phòng 103 (nhóm A, B, C) nối WebSocket thật.
  */
 export default function ConversationsRoute() {
   const router = useRouter();
   const { user, isLoggingOut, logout, refreshUser } = useAuth();
-  const { conversations } = useMockChatStore();
+  const {
+    status,
+    statusError,
+    conversations,
+    markConversationRead,
+    reconnect,
+  } = useRealtimeChat();
 
   useEffect(() => {
     void refreshUser();
@@ -31,12 +36,15 @@ export default function ConversationsRoute() {
 
   const subtitle = user
     ? `${user.displayName} (${user.identifier})`
-    : 'Dữ liệu mẫu Tuần 2 · Phòng 101 & 103';
+    : 'UTH CHAT · Phòng 101 & 103';
 
   return (
     <ConversationListScreen
       conversations={conversations}
       subtitle={subtitle}
+      realtimeStatus={status}
+      realtimeError={statusError}
+      onReconnect={reconnect}
       headerRight={
         <AppButton
           testID="logout-button"

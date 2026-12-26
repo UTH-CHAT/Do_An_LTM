@@ -21,26 +21,46 @@ import type { ChatMessageItem, ConversationSummary } from '@/types/contracts';
 
 import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
 import { formatMessageTime, getConversationSubtitle } from './mockData';
+import type { MessageSendError } from './RealtimeChatContext';
+import type { RealtimeStatus } from '@/services/websocket';
 
 export interface ChatScreenProps {
   conversation: ConversationSummary;
   messages: ChatMessageItem[];
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string) => string | null | void;
   onBack: () => void;
+  realtimeStatus?: RealtimeStatus;
+  realtimeError?: string | null;
+  messageErrors?: Record<string, MessageSendError>;
+  onRetryMessage?: (messageId: string) => void;
+  onReconnect?: () => void;
 }
 
+const CHAT_STATUS_TEXT: Record<RealtimeStatus, string> = {
+  ready: 'Đã kết nối máy chủ · Gửi nhận tin trực tiếp',
+  connecting: 'Đang kết nối tới máy chủ...',
+  reconnecting: 'Mất kết nối. Đang kết nối lại...',
+  failed: 'Không kết nối được tới máy chủ.',
+  'auth-required': 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.',
+};
+
 /**
- * Màn hình chat mẫu (W2-IOS-03 — Nhóm 11).
- * Sử dụng `Avatar`, `MessageBubble`, `AppInput`, `AppButton` từ `@/components` (W2-IOS-02).
- * Hiện gửi tin ở dữ liệu mẫu (local state) để demo giao diện trước khi nối WebSocket (`W2-IOS-04`).
+ * Màn hình chat (W2-IOS-03 / W2-IOS-04).
+ * Hỗ trợ gửi nhận realtime STOMP 1.2 khi truyền `realtimeStatus` hoặc chạy dữ liệu mẫu cục bộ.
  */
 export function ChatScreen({
   conversation,
   messages,
   onSendMessage,
   onBack,
+  realtimeStatus,
+  realtimeError,
+  messageErrors,
+  onRetryMessage,
+  onReconnect,
 }: ChatScreenProps) {
   const [draft, setDraft] = useState('');
+  const [composerError, setComposerError] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatMessageItem>>(null);
   const listHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
@@ -50,7 +70,8 @@ export function ChatScreen({
   const prevMessageCountRef = useRef(messages.length);
   const scrollFrameRef = useRef<number | null>(null);
 
-  const canSend = draft.trim().length > 0;
+  const isRealtimeDisconnected = realtimeStatus !== undefined && realtimeStatus !== 'ready';
+  const canSend = draft.trim().length > 0 && !isRealtimeDisconnected;
 
   const scrollToBottom = useCallback((animated: boolean) => {
     const list = listRef.current;
@@ -113,10 +134,19 @@ export function ChatScreen({
   function handleSend() {
     const text = draft.trim();
     if (!text) return;
+    if (isRealtimeDisconnected) {
+      setComposerError('Chưa kết nối được tới máy chủ. Tin nhắn chưa được gửi.');
+      return;
+    }
     shouldStickToBottomRef.current = true;
     forceBottomOnNextResizeRef.current = true;
+    const sendError = onSendMessage(text);
+    if (typeof sendError === 'string' && sendError.length > 0) {
+      setComposerError(sendError);
+      return;
+    }
+    setComposerError(null);
     setDraft('');
-    onSendMessage(text);
   }
 
   function handleListLayout(event: LayoutChangeEvent) {
@@ -206,10 +236,46 @@ export function ChatScreen({
           </View>
         </View>
 
-        <View style={styles.mockNotice}>
-          <Text style={styles.mockNoticeText}>
-            Dữ liệu mẫu Tuần 2 · Tin gửi lưu cục bộ (chưa nối WebSocket)
-          </Text>
+        <View
+          testID="chat-realtime-status"
+          style={[
+            styles.mockNotice,
+            realtimeStatus === undefined || realtimeStatus === 'ready'
+              ? styles.statusReady
+              : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
+                ? styles.statusError
+                : styles.statusWarning,
+          ]}
+        >
+          <View style={styles.noticeRow}>
+            {realtimeStatus === 'ready' ? <View style={styles.readyDot} /> : null}
+            <Text
+              style={[
+                styles.mockNoticeText,
+                realtimeStatus === undefined || realtimeStatus === 'ready'
+                  ? styles.statusTextReady
+                  : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
+                    ? styles.statusTextError
+                    : styles.statusTextWarning,
+              ]}
+            >
+              {realtimeStatus === undefined
+                ? 'Dữ liệu mẫu Tuần 2 · Tin gửi lưu cục bộ (chưa nối WebSocket)'
+                : realtimeStatus === 'failed' && realtimeError
+                  ? realtimeError
+                  : CHAT_STATUS_TEXT[realtimeStatus]}
+            </Text>
+            {realtimeStatus === 'failed' && onReconnect ? (
+              <Pressable
+                testID="chat-reconnect-button"
+                accessibilityRole="button"
+                onPress={onReconnect}
+                style={({ pressed }) => [styles.reconnectBtn, pressed && styles.backPressed]}
+              >
+                <Text style={styles.reconnectText}>Kết nối lại</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
         <View style={styles.chatBody}>
@@ -233,15 +299,39 @@ export function ChatScreen({
             onScroll={handleScroll}
             onScrollBeginDrag={handleScrollBeginDrag}
             ListFooterComponent={messages.length > 0 ? <View style={styles.listFooter} /> : undefined}
-            renderItem={({ item }) => (
-              <MessageBubble
-                text={item.text}
-                isOwn={item.isOwn}
-                senderName={conversation.isGroup ? item.senderName : undefined}
-                sentAtLabel={formatMessageTime(item.sentAt)}
-                status={item.isOwn ? item.status : undefined}
-              />
-            )}
+            renderItem={({ item }) => {
+              const sendError = item.isOwn && item.status === 'ERROR'
+                ? messageErrors?.[item.messageId]
+                : undefined;
+              const canRetry = Boolean(
+                sendError?.retryable && onRetryMessage && realtimeStatus === 'ready',
+              );
+
+              return (
+                <View>
+                  <MessageBubble
+                    text={item.text}
+                    isOwn={item.isOwn}
+                    senderName={conversation.isGroup ? item.senderName : undefined}
+                    sentAtLabel={formatMessageTime(item.sentAt)}
+                    status={item.isOwn ? item.status : undefined}
+                  />
+                  {sendError ? (
+                    <View style={styles.msgErrorRow}>
+                      <Text style={styles.msgErrorText}>{sendError.reason}</Text>
+                      {canRetry ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => onRetryMessage?.(item.messageId)}
+                        >
+                          <Text style={styles.retryLink}>Thử lại</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            }}
             ListEmptyComponent={
               <View style={styles.emptyBox}>
                 <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
@@ -251,12 +341,29 @@ export function ChatScreen({
           />
         </View>
 
+        {composerError ? (
+          <View testID="chat-composer-error" style={styles.composerErrorBar}>
+            <Text style={styles.composerErrorText}>{composerError}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đóng thông báo lỗi"
+              onPress={() => setComposerError(null)}
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={16} color="#991B1B" />
+            </Pressable>
+          </View>
+        ) : null}
+
         <View style={styles.composer}>
           <View style={styles.inputWrap}>
             <AppInput
               testID="chat-message-input"
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={(value) => {
+                setDraft(value);
+                if (composerError) setComposerError(null);
+              }}
               placeholder="Nhập tin nhắn tiếng Việt hoặc emoji..."
               placeholderTextColor={chatPalette.inkMuted}
               returnKeyType="send"
@@ -381,10 +488,90 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: chatPalette.border,
   },
+  statusReady: {
+    backgroundColor: chatPalette.surfaceTint,
+  },
+  statusWarning: {
+    backgroundColor: '#FEF3C7',
+    borderBottomColor: '#FDE68A',
+  },
+  statusError: {
+    backgroundColor: '#FEE2E2',
+    borderBottomColor: '#FECACA',
+  },
+  noticeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  readyDot: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: chatPalette.online,
+  },
   mockNoticeText: {
     fontSize: typography.caption,
     color: chatPalette.directText,
     textAlign: 'center',
+    flexShrink: 1,
+  },
+  statusTextReady: {
+    color: chatPalette.directText,
+  },
+  statusTextWarning: {
+    color: '#92400E',
+  },
+  statusTextError: {
+    color: '#991B1B',
+  },
+  reconnectBtn: {
+    backgroundColor: chatPalette.primary,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radius.sm,
+  },
+  reconnectText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: chatPalette.textInverse,
+  },
+  msgErrorRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: 4,
+    marginBottom: 4,
+  },
+  msgErrorText: {
+    fontSize: 11,
+    color: '#B91C1C',
+  },
+  retryLink: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: chatPalette.primary,
+    textDecorationLine: 'underline',
+  },
+  composerErrorBar: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    backgroundColor: '#FEE2E2',
+    borderTopWidth: 1,
+    borderTopColor: '#FECACA',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  composerErrorText: {
+    flex: 1,
+    fontSize: typography.caption,
+    color: '#991B1B',
   },
   messagesContent: {
     paddingHorizontal: spacing.md,

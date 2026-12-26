@@ -16,6 +16,7 @@ import type { ConversationSummary } from '@/types/contracts';
 
 import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
 import { formatMessageTime, getConversationSubtitle } from './mockData';
+import type { RealtimeStatus } from '@/services/websocket';
 
 export interface ConversationListScreenProps {
   conversations: ConversationSummary[];
@@ -23,10 +24,21 @@ export interface ConversationListScreenProps {
   onBack?: () => void;
   subtitle?: string;
   headerRight?: ReactNode;
+  realtimeStatus?: RealtimeStatus;
+  realtimeError?: string | null;
+  onReconnect?: () => void;
 }
 
+const LIST_STATUS_TEXT: Record<RealtimeStatus, string> = {
+  ready: 'Đã kết nối máy chủ chat',
+  connecting: 'Đang kết nối tới máy chủ...',
+  reconnecting: 'Mất kết nối. Đang kết nối lại...',
+  failed: 'Không kết nối được tới máy chủ.',
+  'auth-required': 'Phiên đăng nhập đã hết hiệu lực.',
+};
+
 /**
- * Màn hình danh sách hội thoại mẫu (W2-IOS-03 — Nhóm 11).
+ * Màn hình danh sách hội thoại (W2-IOS-03 / W2-IOS-04).
  * Đồng bộ bảng màu Teal / Mint và logo robot UTH từ `dev/web` cùng component chung `W2-IOS-02`.
  */
 export function ConversationListScreen({
@@ -35,6 +47,9 @@ export function ConversationListScreen({
   onBack,
   subtitle,
   headerRight,
+  realtimeStatus,
+  realtimeError,
+  onReconnect,
 }: ConversationListScreenProps) {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -164,6 +179,59 @@ export function ConversationListScreen({
             ) : null}
           </View>
         </View>
+
+        {realtimeStatus ? (
+          <View
+            testID="conversations-realtime-status"
+            accessibilityRole="text"
+            style={[
+              styles.statusBar,
+              realtimeStatus === 'ready'
+                ? styles.statusReady
+                : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
+                  ? styles.statusError
+                  : styles.statusWarning,
+            ]}
+          >
+            <View style={styles.statusLeft}>
+              <View
+                style={[
+                  styles.statusDot,
+                  realtimeStatus === 'ready'
+                    ? styles.dotReady
+                    : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
+                      ? styles.dotError
+                      : styles.dotWarning,
+                ]}
+              />
+              <Text
+                style={[
+                  styles.statusText,
+                  realtimeStatus === 'ready'
+                    ? styles.statusTextReady
+                    : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
+                      ? styles.statusTextError
+                      : styles.statusTextWarning,
+                ]}
+                numberOfLines={2}
+              >
+                {realtimeStatus === 'failed' && realtimeError
+                  ? realtimeError
+                  : LIST_STATUS_TEXT[realtimeStatus]}
+              </Text>
+            </View>
+            {realtimeStatus === 'failed' && onReconnect ? (
+              <Pressable
+                testID="conversations-reconnect-button"
+                accessibilityRole="button"
+                onPress={onReconnect}
+                style={({ pressed }) => [styles.reconnectBtn, pressed && styles.buttonPressed]}
+              >
+                <Text style={styles.reconnectText}>Kết nối lại</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
 
         <View style={styles.listArea}>
           <View pointerEvents="none" style={styles.watermarkLayer}>
@@ -449,5 +517,72 @@ const styles = StyleSheet.create({
   emptyAction: {
     marginTop: spacing.xs,
     minWidth: 160,
+  },
+  statusBar: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: chatPalette.border,
+  },
+  statusReady: {
+    backgroundColor: chatPalette.surfaceTint,
+  },
+  statusWarning: {
+    backgroundColor: '#FEF3C7',
+    borderBottomColor: '#FDE68A',
+  },
+  statusError: {
+    backgroundColor: '#FEE2E2',
+    borderBottomColor: '#FECACA',
+  },
+  statusLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radius.pill,
+  },
+  dotReady: {
+    backgroundColor: chatPalette.online,
+  },
+  dotWarning: {
+    backgroundColor: '#D97706',
+  },
+  dotError: {
+    backgroundColor: '#DC2626',
+  },
+  statusText: {
+    flex: 1,
+    fontSize: typography.caption,
+    fontWeight: '500',
+  },
+  statusTextReady: {
+    color: chatPalette.directText,
+  },
+  statusTextWarning: {
+    color: '#92400E',
+  },
+  statusTextError: {
+    color: '#991B1B',
+  },
+  reconnectBtn: {
+    backgroundColor: chatPalette.primary,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+  },
+  reconnectText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: chatPalette.textInverse,
   },
 });

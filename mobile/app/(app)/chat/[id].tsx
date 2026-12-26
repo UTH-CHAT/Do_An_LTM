@@ -8,29 +8,43 @@ import {
   ChatScreen,
   UTH_ROBOT_LOGO,
   chatPalette,
-  markConversationRead,
-  sendMockMessage,
-  useMockChatStore,
+  useRealtimeChat,
 } from '@/modules/chat';
 import { spacing, typography } from '@/theme';
 
 /**
- * Route màn hình chat mẫu theo ID phòng (W2-IOS-03 — Nhóm 11).
- * Hỗ trợ phòng 101 (1–1) và phòng 103 (nhóm A, B, C) với dữ liệu mẫu.
+ * Route màn hình chat realtime theo ID phòng (W2-IOS-03 / W2-IOS-04).
+ * Hỗ trợ phòng 101 (1–1) và phòng 103 (nhóm A, B, C) qua WebSocket STOMP 1.2.
  */
 export default function ChatRoomRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const conversationId = Array.isArray(params.id) ? params.id[0] : params.id;
 
-  const { conversations, messagesByConversation } = useMockChatStore();
+  const {
+    status,
+    statusError,
+    conversations,
+    messagesByConversation,
+    messageErrors,
+    sendMessage,
+    retryMessage,
+    markConversationRead,
+    setActiveConversation,
+    reconnect,
+  } = useRealtimeChat();
+
   const conversation = conversations.find((item) => item.id === conversationId);
 
   useEffect(() => {
+    setActiveConversation(conversationId ?? null);
     if (conversationId) {
       markConversationRead(conversationId);
     }
-  }, [conversationId]);
+    return () => {
+      setActiveConversation(null);
+    };
+  }, [conversationId, markConversationRead, setActiveConversation]);
 
   if (!conversation) {
     return (
@@ -39,7 +53,7 @@ export default function ChatRoomRoute() {
           <Image source={UTH_ROBOT_LOGO} style={styles.notFoundLogo} resizeMode="contain" />
           <Text style={styles.notFoundTitle}>Không tìm thấy hội thoại</Text>
           <Text style={styles.notFoundSubtitle}>
-            Mã phòng &ldquo;{conversationId ?? ''}&rdquo; chưa có trong dữ liệu mẫu Tuần 2 (101, 103).
+            Mã phòng &ldquo;{conversationId ?? ''}&rdquo; không thuộc danh sách phòng hiện có (101, 103).
           </Text>
           <AppButton
             title="Quay lại danh sách"
@@ -55,8 +69,13 @@ export default function ChatRoomRoute() {
     <ChatScreen
       conversation={conversation}
       messages={messagesByConversation[conversation.id] ?? []}
+      realtimeStatus={status}
+      realtimeError={statusError}
+      messageErrors={messageErrors}
       onBack={() => router.back()}
-      onSendMessage={(text) => sendMockMessage(conversation.id, text)}
+      onSendMessage={(text) => sendMessage(conversation.id, text)}
+      onRetryMessage={(messageId) => retryMessage(conversation.id, messageId)}
+      onReconnect={reconnect}
     />
   );
 }
