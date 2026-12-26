@@ -1,5 +1,8 @@
 package vn.edu.uth.chat.user;
 
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.http.HttpStatus;
@@ -46,6 +49,18 @@ public class UserService {
 	/** Tài khoản có tồn tại và đang được phép dùng hệ thống không. Luôn đọc DB. */
 	public boolean isActive(Long userId) {
 		return users.findById(userId).filter(User::isActive).isPresent();
+	}
+
+	/** Tra cứu hàng loạt người dùng theo danh sách id (dùng để ghép thành viên và tên người gửi). */
+	public Map<Long, User> findMapByIds(Collection<Long> ids) {
+		if (ids == null || ids.isEmpty()) {
+			return Map.of();
+		}
+		Map<Long, User> result = new HashMap<>();
+		for (User user : users.findAllById(ids)) {
+			result.put(user.getId(), user);
+		}
+		return result;
 	}
 
 	private static Optional<Long> parseId(String subject) {

@@ -14,6 +14,8 @@ tags:
     description: Đăng nhập, làm mới và thu hồi phiên.
   - name: Users
     description: Hồ sơ của người dùng đang đăng nhập.
+  - name: Conversations
+    description: Danh sách phòng chat của người dùng đang đăng nhập.
 paths:
   /api/v1/auth/login:
     post:
@@ -513,6 +515,79 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/conversations:
+    get:
+      operationId: listConversations
+      tags:
+        - Conversations
+      summary: Lấy danh sách phòng chat của người dùng đang đăng nhập
+      description: >-
+        [DRAFT - W3-BE-01, chờ PM, Huy (W3-WEB-02) và Trường (W3-IOS-02) chốt tên trường]
+        Trả về các hội thoại mà người dùng hiện tại là thành viên (ví dụ A thấy phòng 101 và 103, C chỉ
+        thấy 103, người không thuộc phòng nào nhận items rỗng). Backend xác định user từ access JWT, luôn
+        kiểm trạng thái tài khoản hiện hành trong DB. Mỗi mục gồm id, name, type, danh sách members và
+        lastMessage (null nếu phòng chưa có tin nhắn). Sắp xếp phòng có tin mới nhất lên trước theo
+        (sentAt giảm dần, id bản ghi tin giảm dần); các phòng chưa có tin xếp sau theo id hội thoại tăng dần.
+        Tất cả ID serialize dạng chuỗi thập phân; thời gian theo chuẩn ISO-8601 UTC kết thúc bằng Z.
+      x-priority: M
+      x-requirements:
+        - W3-BE-01
+      x-milestone: tuần 3
+      x-implementation-status: DRAFT
+      security:
+        - AccessBearer: []
+      responses:
+        "200":
+          description: Danh sách phòng chat của người dùng đang đăng nhập (mảng items rỗng nếu chưa tham gia phòng nào).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationListResponse"
+              example:
+                items:
+                  - id: "101"
+                    name: Phòng 101 (A-B)
+                    type: DIRECT
+                    members:
+                      - id: "1"
+                        identifier: "0000000001"
+                        displayName: Sinh viên A
+                      - id: "2"
+                        identifier: "0000000002"
+                        displayName: Sinh viên B
+                    lastMessage:
+                      messageId: 550e8400-e29b-41d4-a716-446655440000
+                      senderId: "1"
+                      senderDisplayName: Sinh viên A
+                      text: Chào bạn!
+                      sentAt: "2026-12-26T10:30:00Z"
+                  - id: "103"
+                    name: Nhóm 103 (A-B-C)
+                    type: GROUP
+                    members:
+                      - id: "1"
+                        identifier: "0000000001"
+                        displayName: Sinh viên A
+                      - id: "2"
+                        identifier: "0000000002"
+                        displayName: Sinh viên B
+                      - id: "3"
+                        identifier: "0000000003"
+                        displayName: Sinh viên C
+                    lastMessage: null
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProfileForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
   /api/v1/conversations/{conversationId}/messages:
     get:
       operationId: listConversationMessages
@@ -1822,3 +1897,105 @@ components:
       required:
         - items
         - nextCursor
+    ConversationMemberSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - identifier
+        - displayName
+      properties:
+        id:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: Định danh user dạng chuỗi thập phân (khớp CurrentUser.id).
+        identifier:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: Username/MSSV của thành viên, giữ nguyên số 0 đầu.
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Tên hiển thị của thành viên; nếu thiếu thì dùng username.
+    ConversationLastMessage:
+      type: object
+      additionalProperties: false
+      required:
+        - messageId
+        - senderId
+        - senderDisplayName
+        - text
+        - sentAt
+      properties:
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Định danh tin nhắn ổn định (client_msg_id trong DB, khớp ConversationMessage.messageId).
+        senderId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: Định danh người gửi dạng chuỗi thập phân.
+        senderDisplayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Tên hiển thị của người gửi; nếu thiếu thì dùng username hoặc senderId.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: Nội dung tin nhắn cuối.
+        sentAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Thời điểm gửi theo ISO-8601 UTC kết thúc bằng Z.
+    ConversationSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - type
+        - members
+        - lastMessage
+      properties:
+        id:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: Định danh hội thoại dạng chuỗi thập phân (ví dụ "101", "103").
+        name:
+          type:
+            - string
+            - "null"
+          maxLength: 100
+          description: Tên phòng chat (có thể null trong DB).
+        type:
+          type: string
+          enum:
+            - DIRECT
+            - GROUP
+          description: Loại hội thoại theo schema DB.
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationMemberSummary"
+          description: Danh sách thành viên hiện hành trong phòng, sắp theo id tăng dần.
+        lastMessage:
+          oneOf:
+            - $ref: "#/components/schemas/ConversationLastMessage"
+            - type: "null"
+          description: Tin nhắn cuối cùng trong phòng, hoặc null nếu phòng chưa có tin nhắn.
+    ConversationListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationSummary"

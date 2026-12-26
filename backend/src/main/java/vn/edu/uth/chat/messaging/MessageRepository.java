@@ -1,11 +1,35 @@
 package vn.edu.uth.chat.messaging;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /** Truy vấn bảng {@code messages}. */
 public interface MessageRepository extends JpaRepository<Message, Long> {
 
 	Optional<Message> findByClientMsgId(String clientMsgId);
+
+	/**
+	 * Lấy đúng một tin nhắn cuối cùng cho mỗi hội thoại theo thứ tự {@code (createdAt DESC, id DESC)}.
+	 * Xử lý an toàn cả khi {@code createdAt} trùng giây hoặc null.
+	 */
+	@Query("""
+			SELECT m FROM Message m
+			WHERE m.conversationId IN :conversationIds
+			AND NOT EXISTS (
+				SELECT 1 FROM Message m2
+				WHERE m2.conversationId = m.conversationId
+				AND (
+					m2.createdAt > m.createdAt
+					OR (m2.createdAt = m.createdAt AND m2.id > m.id)
+					OR (m.createdAt IS NULL AND m2.createdAt IS NOT NULL)
+					OR (m.createdAt IS NULL AND m2.createdAt IS NULL AND m2.id > m.id)
+				)
+			)
+			""")
+	List<Message> findLatestByConversationIds(@Param("conversationIds") Collection<Long> conversationIds);
 }
