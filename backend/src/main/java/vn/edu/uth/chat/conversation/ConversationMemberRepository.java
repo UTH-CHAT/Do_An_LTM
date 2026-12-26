@@ -1,5 +1,6 @@
 package vn.edu.uth.chat.conversation;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -13,4 +14,14 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
 
 	@Query("SELECT m.userId FROM ConversationMember m WHERE m.conversationId = :conversationId ORDER BY m.userId")
 	List<Long> findUserIdsByConversationId(@Param("conversationId") Long conversationId);
+
+	@Query("SELECT m.conversationId FROM ConversationMember m WHERE m.userId = :userId ORDER BY m.conversationId")
+	List<Long> findConversationIdsByUserId(@Param("userId") Long userId);
+
+	@Query("""
+			SELECT m FROM ConversationMember m
+			WHERE m.conversationId IN :conversationIds
+			ORDER BY m.conversationId, m.userId
+			""")
+	List<ConversationMember> findByConversationIds(@Param("conversationIds") Collection<Long> conversationIds);
 }
