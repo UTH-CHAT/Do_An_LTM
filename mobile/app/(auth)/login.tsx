@@ -23,7 +23,7 @@ export default function LoginRoute() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
+    <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
       {logoutNotice ? (
         <View testID="logout-notice-banner" style={styles.noticeBanner}>
           <Text style={styles.noticeText}>{logoutNotice}</Text>

@@ -1,15 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 
 import { AppApiError } from '../../services/api/errors';
@@ -26,7 +29,29 @@ export interface LoginScreenProps {
   onLoginSuccess: (session: AuthSession) => void;
 }
 
+const ROBOT_LOGO = require('../chat/assets/uth-robot-logo.png');
+
+const COLORS = {
+  primary: '#266263',
+  primaryPressed: '#1E4F50',
+  surface: '#ECF4F3',
+  surfaceBorder: '#D5E5E3',
+  checkboxBorder: '#B9D0CD',
+  white: '#FFFFFF',
+  text: '#243131',
+  textMuted: '#687979',
+  error: '#B91C1C',
+  errorBg: '#FEF2F2',
+  errorBorder: '#FECACA',
+} as const;
+
+const ARC_DEPTH = 44;
+const LOGO_SIZE = 96;
+
 export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
+  const { width, height } = useWindowDimensions();
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
@@ -55,6 +80,16 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   }, [retryCountdown]);
 
   const isDisabled = submitting || retryCountdown > 0;
+  const isCompact = height < 760;
+
+  const topInset =
+    Platform.OS === 'android' ? Math.max(StatusBar.currentHeight ?? 24, 24) : 48;
+  const headerHeight = Math.round(
+    isCompact
+      ? Math.max(170 + topInset, height * 0.27)
+      : Math.max(185 + topInset, Math.min(height * 0.32, 300))
+  );
+  const arcRadius = (width * width) / (8 * ARC_DEPTH) + ARC_DEPTH / 2;
 
   async function handleSubmit() {
     if (isDisabled) return;
@@ -97,198 +132,413 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     }
   }
 
+  function handleForgotPassword() {
+    Alert.alert(
+      'Quên mật khẩu',
+      'Vui lòng liên hệ quản trị viên hoặc phòng Đào tạo để được cấp lại mật khẩu.'
+    );
+  }
+
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>UTH CHAT</Text>
-        <Text style={styles.subtitle}>Đăng nhập bằng tài khoản được cấp</Text>
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
 
-        <View style={styles.field}>
-          <Text style={styles.label}>MSSV / Tên đăng nhập</Text>
-          <TextInput
-            testID="login-identifier-input"
-            accessibilityLabel="MSSV hoặc tên đăng nhập"
-            style={styles.input}
-            value={identifier}
-            onChangeText={setIdentifier}
-            placeholder="Ví dụ: 067206000001"
-            placeholderTextColor="#94a3b8"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="username"
-            keyboardType="default"
-            editable={!submitting}
-            returnKeyType="next"
-          />
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Mật khẩu</Text>
-          <View style={styles.passwordRow}>
-            <TextInput
-              testID="login-password-input"
-              accessibilityLabel="Mật khẩu"
-              style={[styles.input, styles.passwordInput]}
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Nhập mật khẩu"
-              placeholderTextColor="#94a3b8"
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="password"
-              editable={!submitting}
-              returnKeyType="done"
-              onSubmitEditing={handleSubmit}
-            />
-            <Pressable
-              testID="login-toggle-password"
-              accessibilityRole="button"
-              style={styles.toggleButton}
-              onPress={() => setShowPassword((prev) => !prev)}
-              disabled={submitting}
-            >
-              <Text style={styles.toggleText}>{showPassword ? 'Ẩn' : 'Hiện'}</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.rememberRow}>
-          <Text style={styles.rememberLabel}>Ghi nhớ đăng nhập</Text>
-          <Switch
-            testID="login-remember-switch"
-            accessibilityLabel="Ghi nhớ đăng nhập"
-            value={rememberMe}
-            onValueChange={setRememberMe}
-            disabled={submitting}
-          />
-        </View>
-
-        {errorMessage ? (
-          <View testID="login-error-box" accessibilityRole="alert" style={styles.errorBox}>
-            <Text style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        ) : null}
-
-        <Pressable
-          testID="login-submit-button"
-          accessibilityRole="button"
-          style={[styles.submitButton, isDisabled && styles.submitButtonDisabled]}
-          onPress={handleSubmit}
-          disabled={isDisabled}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          bounces={false}
+          showsVerticalScrollIndicator={false}
         >
-          {submitting ? (
-            <ActivityIndicator color="#ffffff" />
-          ) : (
-            <Text style={styles.submitText}>
-              {retryCountdown > 0 ? `Thử lại sau ${retryCountdown} giây` : 'Đăng nhập'}
-            </Text>
-          )}
-        </Pressable>
-      </ScrollView>
-    </KeyboardAvoidingView>
+          <View style={[styles.headerBox, { height: headerHeight }]}>
+            <View
+              style={{
+                position: 'absolute',
+                top: headerHeight - ARC_DEPTH,
+                left: (width - arcRadius * 2) / 2,
+                width: arcRadius * 2,
+                height: arcRadius + 8,
+                borderTopLeftRadius: arcRadius,
+                borderTopRightRadius: arcRadius,
+                backgroundColor: COLORS.white,
+              }}
+            />
+          </View>
+
+          <View style={styles.body}>
+            <View style={styles.logoWrap}>
+              <Image
+                testID="login-brand-logo"
+                accessibilityLabel="Logo UTH CHAT"
+                source={ROBOT_LOGO}
+                style={styles.logo}
+                resizeMode="contain"
+              />
+            </View>
+
+            <View style={[styles.titleBlock, isCompact && styles.titleBlockCompact]}>
+              <Text style={styles.brand}>UTH CHAT</Text>
+              <Text style={styles.heading}>Chào mừng trở lại</Text>
+              <Text style={styles.subtitle}>Đăng nhập để kết nối</Text>
+            </View>
+
+            <View style={[styles.form, isCompact && styles.formCompact]}>
+              <View style={[styles.inputWrap, isCompact && styles.inputWrapCompact]}>
+                <View style={styles.userIconCircle}>
+                  <View style={styles.userIconHead} />
+                  <View style={styles.userIconBody} />
+                </View>
+                <TextInput
+                  testID="login-identifier-input"
+                  accessibilityLabel="MSSV hoặc tên đăng nhập"
+                  style={styles.input}
+                  value={identifier}
+                  onChangeText={setIdentifier}
+                  placeholder="Tài khoản"
+                  placeholderTextColor={COLORS.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="username"
+                  keyboardType="default"
+                  editable={!submitting}
+                  returnKeyType="next"
+                  onSubmitEditing={() => passwordRef.current?.focus()}
+                />
+              </View>
+
+              <View style={[styles.inputWrap, isCompact && styles.inputWrapCompact]}>
+                <TextInput
+                  ref={passwordRef}
+                  testID="login-password-input"
+                  accessibilityLabel="Mật khẩu"
+                  style={[styles.input, styles.passwordInput]}
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Mật khẩu"
+                  placeholderTextColor={COLORS.textMuted}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="password"
+                  editable={!submitting}
+                  returnKeyType="done"
+                  onSubmitEditing={handleSubmit}
+                />
+                <Pressable
+                  testID="login-toggle-password"
+                  accessibilityRole="button"
+                  hitSlop={10}
+                  style={styles.toggleButton}
+                  onPress={() => setShowPassword((prev) => !prev)}
+                  disabled={submitting}
+                >
+                  <Text style={styles.toggleText}>{showPassword ? 'Ẩn' : 'Hiện'}</Text>
+                </Pressable>
+              </View>
+
+              <View style={[styles.optionsRow, isCompact && styles.optionsRowCompact]}>
+                <Pressable
+                  testID="login-remember-switch"
+                  accessibilityRole="checkbox"
+                  accessibilityLabel="Ghi nhớ đăng nhập"
+                  accessibilityState={{ checked: rememberMe, disabled: submitting }}
+                  hitSlop={8}
+                  style={[styles.rememberBtn, submitting && styles.controlDisabled]}
+                  onPress={() => setRememberMe((prev) => !prev)}
+                  disabled={submitting}
+                >
+                  <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
+                    {rememberMe ? <Text style={styles.checkmark}>✓</Text> : null}
+                  </View>
+                  <Text style={styles.rememberLabel}>Ghi nhớ đăng nhập</Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={handleForgotPassword}
+                  disabled={submitting}
+                >
+                  <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+                </Pressable>
+              </View>
+
+              {errorMessage ? (
+                <View testID="login-error-box" accessibilityRole="alert" style={styles.errorBox}>
+                  <Text style={styles.errorText}>{errorMessage}</Text>
+                </View>
+              ) : null}
+
+              <View style={[styles.submitShadow, isDisabled && styles.submitButtonDisabled]}>
+                <View style={styles.submitClip}>
+                  <Pressable
+                    testID="login-submit-button"
+                    accessibilityRole="button"
+                    android_ripple={{ color: 'rgba(255,255,255,0.22)' }}
+                    style={({ pressed }) => [
+                      styles.submitButton,
+                      pressed &&
+                        Platform.OS === 'ios' && { backgroundColor: COLORS.primaryPressed },
+                    ]}
+                    onPress={handleSubmit}
+                    disabled={isDisabled}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator color={COLORS.white} />
+                    ) : (
+                      <Text style={styles.submitText}>
+                        {retryCountdown > 0 ? `Thử lại sau ${retryCountdown} giây` : 'Đăng nhập'}
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.spacer} />
+            <Text style={styles.footer}>UTH</Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+  },
   flex: {
     flex: 1,
-    backgroundColor: '#ffffff',
   },
-  container: {
+  scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-    paddingVertical: 32,
   },
-  title: {
+  headerBox: {
+    width: '100%',
+    backgroundColor: COLORS.primary,
+    overflow: 'hidden',
+  },
+  body: {
+    flex: 1,
+    marginTop: -1,
+    backgroundColor: COLORS.white,
+  },
+  logoWrap: {
+    alignSelf: 'center',
+    marginTop: -(LOGO_SIZE / 2 + ARC_DEPTH),
+    zIndex: 10,
+  },
+  logo: {
+    width: LOGO_SIZE,
+    height: LOGO_SIZE,
+  },
+  titleBlock: {
+    alignItems: 'center',
+    marginTop: 28,
+    paddingHorizontal: 24,
+  },
+  titleBlockCompact: {
+    marginTop: 20,
+  },
+  brand: {
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: 1,
+    color: COLORS.primary,
+    includeFontPadding: false,
+  },
+  heading: {
     fontSize: 28,
     fontWeight: '700',
-    color: '#0f172a',
-    textAlign: 'center',
+    color: COLORS.text,
+    marginTop: 18,
+    includeFontPadding: false,
   },
   subtitle: {
-    fontSize: 14,
-    color: '#475569',
-    textAlign: 'center',
-    marginTop: 6,
-    marginBottom: 28,
-  },
-  field: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1e293b',
-    marginBottom: 6,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
     fontSize: 15,
-    color: '#0f172a',
-    backgroundColor: '#f8fafc',
+    color: COLORS.textMuted,
+    marginTop: 8,
+    includeFontPadding: false,
   },
-  passwordRow: {
+  form: {
+    marginTop: 40,
+    paddingHorizontal: 24,
+  },
+  formCompact: {
+    marginTop: 26,
+  },
+  inputWrap: {
+    height: 56,
+    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceBorder,
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: 16,
+    marginBottom: 18,
+  },
+  inputWrapCompact: {
+    height: 52,
+    marginBottom: 14,
+  },
+  userIconCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: COLORS.text,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+    marginRight: 12,
+  },
+  userIconHead: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: COLORS.text,
+    marginBottom: 1.5,
+  },
+  userIconBody: {
+    width: 14,
+    height: 7,
+    borderTopLeftRadius: 7,
+    borderTopRightRadius: 7,
+    backgroundColor: COLORS.text,
+  },
+  input: {
+    flex: 1,
+    height: '100%',
+    fontSize: 15,
+    color: COLORS.text,
+    paddingVertical: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
   },
   passwordInput: {
-    flex: 1,
-    paddingRight: 56,
+    paddingLeft: 2,
   },
   toggleButton: {
-    position: 'absolute',
-    right: 12,
+    paddingLeft: 10,
     paddingVertical: 6,
-    paddingHorizontal: 4,
+    justifyContent: 'center',
   },
   toggleText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#0284c7',
+    color: COLORS.primary,
+    includeFontPadding: false,
   },
-  rememberRow: {
+  optionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginTop: 4,
+    marginBottom: 28,
+  },
+  optionsRowCompact: {
     marginBottom: 20,
   },
+  rememberBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  controlDisabled: {
+    opacity: 0.6,
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: COLORS.checkboxBorder,
+    backgroundColor: COLORS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  checkboxChecked: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  checkmark: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '700',
+    includeFontPadding: false,
+  },
   rememberLabel: {
-    fontSize: 14,
-    color: '#334155',
+    fontSize: 13,
+    color: COLORS.text,
+    includeFontPadding: false,
+  },
+  forgotText: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    includeFontPadding: false,
   },
   errorBox: {
-    backgroundColor: '#fef2f2',
+    backgroundColor: COLORS.errorBg,
     borderWidth: 1,
-    borderColor: '#fecaca',
-    borderRadius: 8,
+    borderColor: COLORS.errorBorder,
+    borderRadius: 10,
     padding: 12,
-    marginBottom: 16,
+    marginBottom: 18,
   },
   errorText: {
-    fontSize: 14,
-    color: '#b91c1c',
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.error,
+    includeFontPadding: false,
+  },
+  submitShadow: {
+    borderRadius: 14,
+    backgroundColor: COLORS.primary,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.14,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  submitClip: {
+    borderRadius: 14,
+    overflow: 'hidden',
   },
   submitButton: {
-    backgroundColor: '#0284c7',
-    borderRadius: 8,
-    paddingVertical: 14,
+    height: 54,
+    backgroundColor: COLORS.primary,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   submitButtonDisabled: {
     opacity: 0.6,
+    elevation: 0,
+    shadowOpacity: 0,
   },
   submitText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '600',
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '700',
+    includeFontPadding: false,
+  },
+  spacer: {
+    flex: 1,
+    minHeight: 32,
+  },
+  footer: {
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+    color: COLORS.primary,
+    paddingBottom: Platform.OS === 'ios' ? 32 : 38,
+    includeFontPadding: false,
   },
 });
