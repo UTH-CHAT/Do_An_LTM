@@ -177,12 +177,32 @@ export interface ResolvedRealtimeConfig {
   stompHost: string;
 }
 
+function tryGetApiBaseUrl(): string | null {
+  try {
+    return getApiBaseUrl();
+  } catch {
+    return null;
+  }
+}
+
+function isQuickTunnelHost(host: string): boolean {
+  return host.toLowerCase().endsWith('.trycloudflare.com');
+}
+
+function ensureRealtimePath(wssUrl: string): string {
+  const normalized = wssUrl.replace(/\/+$/, '');
+  return /^wss:\/\/[^/\s?#]+$/i.test(normalized)
+    ? `${normalized}/ws/v1/realtime`
+    : normalized;
+}
+
 export function resolveRealtimeConfig(): ResolvedRealtimeConfig {
+  const apiBaseUrl = tryGetApiBaseUrl();
   const envWsRaw = process.env.EXPO_PUBLIC_WS_URL?.trim();
   let wssUrl: string;
 
   if (envWsRaw && !PLACEHOLDER_HOST_PATTERN.test(envWsRaw)) {
-    const normalized = envWsRaw.replace(/\/+$/, '');
+    const normalized = envWsRaw.replace(/\/+$/, '').replace(/^https:\/\//i, 'wss://');
     if (!WSS_URL_PATTERN.test(normalized)) {
       throw new Error('EXPO_PUBLIC_WS_URL phải là địa chỉ wss:// hợp lệ.');
     }
@@ -190,17 +210,36 @@ export function resolveRealtimeConfig(): ResolvedRealtimeConfig {
     if (LOCAL_HOSTS.has(wsHostname)) {
       throw new Error('Mobile không dùng localhost cho WebSocket; vui lòng điền link wss:// của Backend.');
     }
-    wssUrl = normalized;
+
+    const apiHostname = apiBaseUrl ? extractHostname(apiBaseUrl) : null;
+    if (
+      apiBaseUrl &&
+      apiHostname &&
+      isQuickTunnelHost(wsHostname) &&
+      isQuickTunnelHost(apiHostname) &&
+      wsHostname !== apiHostname
+    ) {
+      // Bỏ qua link Cloudflare quick tunnel cũ còn sót trong EXPO_PUBLIC_WS_URL.
+      wssUrl = `${apiBaseUrl.replace(/^https:\/\//i, 'wss://')}/ws/v1/realtime`;
+    } else {
+      wssUrl = ensureRealtimePath(normalized);
+    }
   } else {
-    const apiBaseUrl = getApiBaseUrl();
-    wssUrl = `${apiBaseUrl.replace(/^https:\/\//i, 'wss://')}/ws/v1/realtime`;
+    const resolvedApiBaseUrl = apiBaseUrl ?? getApiBaseUrl();
+    wssUrl = `${resolvedApiBaseUrl.replace(/^https:\/\//i, 'wss://')}/ws/v1/realtime`;
   }
 
+  const wsHost = extractHostname(wssUrl);
   const envHostRaw = process.env.EXPO_PUBLIC_STOMP_HOST?.trim();
+  const isStaleQuickTunnelHost =
+    Boolean(envHostRaw) &&
+    isQuickTunnelHost(envHostRaw!.toLowerCase()) &&
+    isQuickTunnelHost(wsHost) &&
+    envHostRaw!.toLowerCase() !== wsHost;
   const stompHost =
-    envHostRaw && !PLACEHOLDER_HOST_PATTERN.test(envHostRaw)
+    envHostRaw && !PLACEHOLDER_HOST_PATTERN.test(envHostRaw) && !isStaleQuickTunnelHost
       ? envHostRaw
-      : extractHostname(wssUrl);
+      : wsHost;
 
   return { wssUrl, stompHost };
 }
