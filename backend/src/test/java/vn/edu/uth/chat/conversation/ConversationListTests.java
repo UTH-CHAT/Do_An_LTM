@@ -234,7 +234,9 @@ class ConversationListTests extends IntegrationTest {
 
 	private String insertMessage(long conversationId, long senderId, String content, Instant createdAt) {
 		String clientMsgId = UUID.randomUUID().toString();
-		messages.saveAndFlush(new Message(clientMsgId, conversationId, senderId, content, createdAt));
+		Long seq = jdbc.queryForObject("SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation_id = ?",
+				Long.class, conversationId);
+		messages.saveAndFlush(new Message(clientMsgId, conversationId, senderId, content, createdAt, seq));
 		return clientMsgId;
 	}
 

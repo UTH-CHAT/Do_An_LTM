@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,6 +13,9 @@ import org.springframework.data.repository.query.Param;
 public interface MessageRepository extends JpaRepository<Message, Long> {
 
 	Optional<Message> findByClientMsgId(String clientMsgId);
+
+	/** Các tin của một hội thoại có seq nhỏ hơn {@code beforeSeq}, mới nhất trước. */
+	List<Message> findByConversationIdAndSeqLessThanOrderBySeqDesc(Long conversationId, Long beforeSeq, Limit limit);
 
 	/**
 	 * Lấy đúng một tin nhắn cuối cùng cho mỗi hội thoại theo thứ tự {@code (createdAt DESC, id DESC)}.

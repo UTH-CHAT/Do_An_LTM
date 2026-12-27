@@ -522,7 +522,6 @@ paths:
         - Conversations
       summary: Lấy danh sách phòng chat của người dùng đang đăng nhập
       description: >-
-        [DRAFT - W3-BE-01, chờ PM, Huy (W3-WEB-02) và Trường (W3-IOS-02) chốt tên trường]
         Trả về các hội thoại mà người dùng hiện tại là thành viên (ví dụ A thấy phòng 101 và 103, C chỉ
         thấy 103, người không thuộc phòng nào nhận items rỗng). Backend xác định user từ access JWT, luôn
         kiểm trạng thái tài khoản hiện hành trong DB. Mỗi mục gồm id, name, type, danh sách members và
@@ -533,7 +532,7 @@ paths:
       x-requirements:
         - W3-BE-01
       x-milestone: tuần 3
-      x-implementation-status: DRAFT
+      x-implementation-status: IMPLEMENTED
       security:
         - AccessBearer: []
       responses:
@@ -624,7 +623,7 @@ paths:
             minLength: 1
             maxLength: 2048
           description: Cursor phân trang lịch sử.
-      x-implementation-status: NOT IMPLEMENTED
+      x-implementation-status: IMPLEMENTED
       x-milestone: sau tuần 2, trước nghiệm thu lịch sử
       responses:
         "200":
