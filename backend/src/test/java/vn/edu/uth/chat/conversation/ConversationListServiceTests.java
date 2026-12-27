@@ -154,7 +154,7 @@ class ConversationListServiceTests {
 
 	private static Message message(Long id, String clientMsgId, Long conversationId, Long senderId, String content,
 			Instant createdAt) {
-		Message msg = new Message(clientMsgId, conversationId, senderId, content, createdAt);
+		Message msg = new Message(clientMsgId, conversationId, senderId, content, createdAt, id);
 		ReflectionTestUtils.setField(msg, "id", id);
 		return msg;
 	}

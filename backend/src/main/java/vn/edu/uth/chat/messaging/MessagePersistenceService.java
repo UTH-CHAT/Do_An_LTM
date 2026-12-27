@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,7 +23,7 @@ import vn.edu.uth.chat.user.UserService;
  * sau khi transaction ghi MySQL đã commit thành công.
  * <p>
  * Thứ tự bắt buộc trong transaction: kiểm trạng thái người dùng → kiểm hội thoại và quyền thành viên
- * → kiểm trùng {@code client_msg_id} → ghi DB → commit.
+ * → kiểm trùng {@code client_msg_id} → cấp seq (khóa dòng hội thoại) → ghi DB → commit.
  */
 @Service
 class MessagePersistenceService {
@@ -107,8 +108,15 @@ class MessagePersistenceService {
 			return evaluateExisting(existing.get(), senderId, conversationId, text);
 		}
 
+		OptionalLong seq = conversations.allocateNextSeq(conversationId);
+		if (seq.isEmpty()) {
+			return new SaveResult.AccessDenied();
+		}
+
+		// Lấy giờ sau khi đã giữ khóa, để thứ tự thời gian khớp thứ tự seq.
 		Instant storedAt = clock.instant().truncatedTo(ChronoUnit.SECONDS);
-		Message saved = messages.saveAndFlush(new Message(clientMsgId, conversationId, senderId, text, storedAt));
+		Message saved = messages
+			.saveAndFlush(new Message(clientMsgId, conversationId, senderId, text, storedAt, seq.getAsLong()));
 
 		List<Long> recipients = conversations.getMemberIds(conversationId)
 			.stream()

@@ -9,7 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** Một dòng trong bảng {@code messages} (xem V1__init_schema.sql). */
+/** Một dòng trong bảng {@code messages} (xem V1__init_schema.sql và V6__add_message_seq.sql). */
 @Entity
 @Table(name = "messages")
 public class Message {
@@ -34,16 +34,22 @@ public class Message {
 	@Column(name = "created_at")
 	private Instant createdAt;
 
+	/** Số thứ tự trong hội thoại, do {@code ConversationService.allocateNextSeq} cấp. */
+	@Column(nullable = false, updatable = false)
+	private Long seq;
+
 	protected Message() {
 		// JPA cần constructor rỗng.
 	}
 
-	public Message(String clientMsgId, Long conversationId, Long senderId, String content, Instant createdAt) {
+	public Message(String clientMsgId, Long conversationId, Long senderId, String content, Instant createdAt,
+			Long seq) {
 		this.clientMsgId = clientMsgId;
 		this.conversationId = conversationId;
 		this.senderId = senderId;
 		this.content = content;
 		this.createdAt = createdAt;
+		this.seq = seq;
 	}
 
 	public Long getId() {
@@ -68,5 +74,9 @@ public class Message {
 
 	public Instant getCreatedAt() {
 		return createdAt;
+	}
+
+	public Long getSeq() {
+		return seq;
 	}
 }
