@@ -22,6 +22,7 @@ jobs:
     outputs:
       backend: ${{ steps.detect.outputs.backend }}
       web: ${{ steps.detect.outputs.web }}
+      mobile: ${{ steps.detect.outputs.mobile }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,6 +42,7 @@ jobs:
           }
           echo "backend=$(need backend backend/pom.xml)" >> "$GITHUB_OUTPUT"
           echo "web=$(need web web/package.json)" >> "$GITHUB_OUTPUT"
+          echo "mobile=$(need mobile mobile/package.json)" >> "$GITHUB_OUTPUT"
 
   backend:
     needs: changes
@@ -82,9 +84,27 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
+  mobile:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+
   # Check duy nhất cần bắt buộc trong ruleset. Phần không đụng tới được bỏ qua và vẫn tính là đạt.
   ci-result:
-    needs: [changes, backend, web]
+    needs: [changes, backend, web, mobile]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -93,9 +113,10 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           BACKEND: ${{ needs.backend.result }}
           WEB: ${{ needs.web.result }}
+          MOBILE: ${{ needs.mobile.result }}
         run: |
-          echo "changes=$CHANGES backend=$BACKEND web=$WEB"
+          echo "changes=$CHANGES backend=$BACKEND web=$WEB mobile=$MOBILE"
           [ "$CHANGES" = "success" ] || exit 1
-          for r in "$BACKEND" "$WEB"; do
+          for r in "$BACKEND" "$WEB" "$MOBILE"; do
             [ "$r" = "success" ] || [ "$r" = "skipped" ] || exit 1
           done
