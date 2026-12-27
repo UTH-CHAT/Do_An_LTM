@@ -15,7 +15,7 @@
  * Bảo mật: không ghi mật khẩu, OTP hay Reset Token vào log/localStorage. Reset Token chỉ giữ trong
  * bộ nhớ của luồng khôi phục và bị bỏ khi luồng kết thúc.
  */
-import { loginStudent } from './login';
+import { checkPassword } from './login';
 
 /* ===== Chính sách ===== */
 
@@ -302,10 +302,8 @@ const fixtureApi: PasswordSecurityApi = {
   async changePassword(input) {
     await fixtureRoundTrip();
     // Không giữ mật khẩu riêng: kiểm bằng chính mock đăng nhập hiện có.
-    const result = fixtureIdentifier
-      ? await loginStudent({ identifier: fixtureIdentifier, password: input.currentPassword, rememberMe: false })
-      : { ok: false as const };
-    if (!result.ok) throw apiError('CURRENT_PASSWORD_INVALID');
+    const valid = fixtureIdentifier !== null && (await checkPassword(fixtureIdentifier, input.currentPassword));
+    if (!valid) throw apiError('CURRENT_PASSWORD_INVALID');
     fixtureCheckNewPassword(input);
   },
   async requestRecoveryOtp(email) {

@@ -85,8 +85,6 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [historyByRoom, setHistoryByRoom] = useState<Record<string, RoomHistoryState>>({});
-  /** API lịch sử trả 401. Giữ tới lần đăng nhập sau, kể cả khi socket vẫn báo sẵn sàng. */
-  const [sessionExpired, setSessionExpired] = useState(false);
 
   const connectionRef = useRef<RealtimeConnection | null>(null);
   const historyRef = useRef<MessageHistory | null>(null);
@@ -142,11 +140,8 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           setMessagesByRoom((all) => ({ ...all, [roomId]: [] }));
           setUnread((all) => ({ ...all, [roomId]: 0 }));
         },
-        // Nơi duy nhất xử lý 401 của lịch sử. W3-WEB-05 sẽ thử đổi token ở đây trước khi kết thúc phiên.
-        onAuthRequired() {
-          connection.stop();
-          setSessionExpired(true);
-        },
+        // LoginPortalPage nhận cùng sự kiện này từ session.ts và gỡ cả khung chat.
+        onAuthRequired: () => connection.stop(),
       },
     );
     historyRef.current = history;
@@ -316,7 +311,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   );
 
   return {
-    status: sessionExpired ? ('auth-required' as const) : status,
+    status,
     rooms,
     selectedRoom: rooms.find((room) => room.id === selectedId) ?? null,
     messagesByRoom,

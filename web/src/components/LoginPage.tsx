@@ -5,6 +5,7 @@ import {
   type AccountRole,
   type AuthenticatedAccount,
 } from '../services/login';
+import { signOut } from '../services/session';
 import { Icon } from './Icons';
 import { LoginSuccess } from './LoginSuccess';
 import '../styles/login.css';
@@ -50,10 +51,12 @@ type LoginSuccessState = { account: AuthenticatedAccount; cardHeight?: number };
 
 interface LoginPageProps {
   initialRole?: AccountRole;
+  /** Lý do phải đăng nhập lại, ví dụ phiên đã hết hạn. */
+  notice?: string;
   onSuccess: (account: AuthenticatedAccount) => void;
 }
 
-export function LoginPage({ onSuccess, initialRole = 'student' }: LoginPageProps) {
+export function LoginPage({ onSuccess, initialRole = 'student', notice }: LoginPageProps) {
   const [role, setRole] = useState<AccountRole>(initialRole);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -163,6 +166,8 @@ export function LoginPage({ onSuccess, initialRole = 'student' }: LoginPageProps
 
   function returnToLogin() {
     redirectCanceled.current = true;
+    // Backend đã mở phiên: không kết thúc thì F5 sẽ tự vào lại.
+    signOut();
     clearForm();
     setFormPresent(true);
     setReturning(true);
@@ -296,7 +301,7 @@ export function LoginPage({ onSuccess, initialRole = 'student' }: LoginPageProps
                       {error && <p className="login-error" key={error.attempt}>{errorMessage}</p>}
                     </div>
                     <div role="status" className="login-recovery-notice">
-                      {showRecoveryNotice && 'Chức năng khôi phục mật khẩu chưa khả dụng.'}
+                      {showRecoveryNotice ? 'Chức năng khôi phục mật khẩu chưa khả dụng.' : !error && notice}
                     </div>
                   </div>
 

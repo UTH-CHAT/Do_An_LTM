@@ -9,7 +9,6 @@ import { ChatPanel, type ChatScrollPosition } from './ChatPanel';
 import { ConversationList, type FilterMode } from './ConversationList';
 import { GroupDetails } from './GroupDetails';
 import { Icon } from './Icons';
-import { Button } from './ui/button';
 import { Rail, type NavTab } from './Rail';
 import { AvatarBadge } from './AvatarBadge';
 import { SettingsModal, type UserProfile } from './SettingsModal';
@@ -174,7 +173,6 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   // Phòng thật tách hẳn khỏi `workspace`: không lưu localStorage, không đồng bộ giữa các tab.
   const realtime = useRealtimeChat(account);
   const realtimeRoom = realtime.selectedRoom;
-  const sessionExpired = realtime.status === 'auth-required';
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -1552,26 +1550,8 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
 
   return (
     <>
-    {sessionExpired && (
-      <div
-        role="alert"
-        className="flex h-11 items-center justify-center gap-3 bg-amber-100 px-4 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-100"
-      >
-        <span className="truncate">Phiên đăng nhập đã hết hạn hoặc không còn hợp lệ.</span>
-        <Button
-          type="button"
-          size="sm"
-          onClick={handleLogoutRequest}
-          className="h-7 shrink-0 bg-uth-deep text-xs font-semibold text-white hover:bg-uth-deeper"
-        >
-          Đăng nhập lại
-        </Button>
-      </div>
-    )}
     <main
       ref={workspaceRef}
-      // Nhường chỗ cho thanh báo hết phiên (h-11) để ô nhập không bị đẩy khỏi màn hình.
-      style={sessionExpired ? { height: 'calc(var(--chat-viewport-height, 100dvh) - 2.75rem)' } : undefined}
       className={`app${showingDetails ? '' : ' closed'}`}
       data-chat-view={showingConversationList ? 'list' : 'thread'}
       data-active-tab={activeTab}

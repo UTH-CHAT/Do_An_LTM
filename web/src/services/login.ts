@@ -1,3 +1,5 @@
+import { openDemoSession, openSession, toAccount, toGrant, withSessionLock } from './session';
+
 export type AccountRole = 'student' | 'admin';
 
 interface LoginCredentials {
@@ -27,25 +29,8 @@ type LoginResult =
   | { ok: true; account: AuthenticatedAccount }
   | { ok: false; reason?: 'UNAUTHORIZED' | 'SERVER_ERROR' };
 
-interface LoginApiResponse {
-  accessToken: string;
-  user: {
-    id: string;
-    identifier: string;
-    displayName: string;
-    roles: string[];
-  };
-}
-
-let accessToken: string | null = null;
-
-export function getAccessToken(): string | null {
-  return accessToken;
-}
-
-export function clearAccessToken(): void {
-  accessToken = null;
-}
+/** Đăng nhập giữ khóa phiên nên phải có hạn, nếu không các tab khác không đổi được token. */
+const LOGIN_TIMEOUT_MS = 30_000;
 
 interface DemoAccount {
   account: AuthenticatedAccount;
@@ -98,59 +83,63 @@ async function loginWithDemo(
     throw new Error('Không thể đăng nhập lúc này');
   }
 
+  openDemoSession();
   return result;
+}
+
+function postLogin(
+  credentials: LoginCredentials,
+  cookies: RequestCredentials,
+): Promise<Response> {
+  return fetch('/api/v1/auth/login', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Auth-Client': 'web',
+    },
+    body: JSON.stringify(credentials),
+    credentials: cookies,
+    signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
+  });
+}
+
+async function openApiSession(
+  credentials: LoginCredentials,
+): Promise<LoginResult> {
+  const requestedAt = Date.now();
+  const response = await postLogin(credentials, 'same-origin');
+
+  if (response.status === 401) {
+    return { ok: false, reason: 'UNAUTHORIZED' };
+  }
+
+  if (!response.ok) {
+    return { ok: false, reason: 'SERVER_ERROR' };
+  }
+
+  const data = (await response.json()) as { user?: unknown };
+  return { ok: true, account: openSession(toAccount(data.user), toGrant(data, requestedAt)) };
 }
 
 async function authenticateApi(
   credentials: LoginCredentials,
 ): Promise<LoginResult> {
-  // Không để token của phiên trước còn sót khi chuyển sang tài khoản khác hoặc tài khoản demo.
-  clearAccessToken();
   try {
-    const response = await fetch('/api/v1/auth/login', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Auth-Client': 'web',
-      },
-      body: JSON.stringify(credentials),
-    });
-
-    if (response.status === 401) {
-      return {
-        ok: false,
-        reason: 'UNAUTHORIZED',
-      };
-    }
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        reason: 'SERVER_ERROR',
-      };
-    }
-
-    const data = (await response.json()) as LoginApiResponse;
-
-    accessToken = data.accessToken;
-
-    return {
-      ok: true,
-      account: {
-        id: data.user.id,
-        identifier: data.user.identifier,
-        displayName: data.user.displayName,
-        roles: data.user.roles,
-        role:
-          data.user.roles.includes('ADMIN') ||
-          data.user.roles.includes('SYSTEM_ADMIN')
-            ? 'admin'
-            : 'student',
-      },
-    };
+    return await withSessionLock(() => openApiSession(credentials));
   } catch {
     throw new Error('Không thể đăng nhập lúc này');
   }
+}
+
+/**
+ * Chỉ kiểm mật khẩu, không đụng phiên đang dùng: `omit` để trình duyệt không lưu cookie trong phản hồi.
+ * Backend vẫn tạo một phiên thừa, nên chỉ dùng cho fixture đổi mật khẩu ở bản DEV.
+ */
+export async function checkPassword(identifier: string, password: string): Promise<boolean> {
+  const credentials = { identifier, password, rememberMe: false };
+  const response = await postLogin(credentials, 'omit');
+  if (response.ok || response.status === 401) return response.ok;
+  return (await authenticateDemo(credentials, demoStudent)).ok;
 }
 
 export async function loginStudent(
