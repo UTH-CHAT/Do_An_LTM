@@ -640,6 +640,107 @@ class RealtimeWebSocketIntegrationTests {
 		}
 	}
 
+	@Test
+	void senderOtherTabAndOtherDeviceReceiveMessageWithoutDuplicateOnSendingTab() throws Exception {
+		String sharedTokenA = validToken(userA);
+		String otherDeviceTokenA = validToken(userA);
+		String tokenB = validToken(userB);
+
+		WebSocketStompClient tab1Client = newStompClient();
+		WebSocketStompClient tab2Client = newStompClient();
+		WebSocketStompClient mobileAClient = newStompClient();
+		WebSocketStompClient clientB = newStompClient();
+
+		BlockingQueue<Map<String, Object>> inboxTab1 = new LinkedBlockingQueue<>();
+		BlockingQueue<Map<String, Object>> inboxTab2 = new LinkedBlockingQueue<>();
+		BlockingQueue<Map<String, Object>> inboxMobileA = new LinkedBlockingQueue<>();
+		BlockingQueue<Map<String, Object>> inboxB = new LinkedBlockingQueue<>();
+
+		StompSession tab1 = connect(tab1Client, sharedTokenA);
+		StompSession tab2 = connect(tab2Client, sharedTokenA);
+		StompSession mobileA = connect(mobileAClient, otherDeviceTokenA);
+		StompSession sessionB = connect(clientB, tokenB);
+
+		try {
+			subscribe(tab1, inboxTab1);
+			subscribe(tab2, inboxTab2);
+			subscribe(mobileA, inboxMobileA);
+			subscribe(sessionB, inboxB);
+			TimeUnit.MILLISECONDS.sleep(250);
+
+			String reqId = UUID.randomUUID().toString();
+			String msgId = UUID.randomUUID().toString();
+			String text = "Đồng bộ giữa các tab của A 🚀";
+
+			sendJson(tab1, "/app/realtime/messages", Map.of(
+					"protocolVersion", "1.0",
+					"type", "MESSAGE",
+					"requestId", reqId,
+					"messageId", msgId,
+					"conversationId", "101",
+					"payload", Map.of("text", text)));
+
+			Map<String, Object> ack = await(inboxTab1);
+			assertThat(ack).containsEntry("type", "ACK_SERVER")
+				.containsEntry("requestId", reqId)
+				.containsEntry("messageId", msgId)
+				.containsEntry("conversationId", "101");
+
+			Map<String, Object> receivedTab2 = await(inboxTab2);
+			assertThat(receivedTab2).containsEntry("type", "MESSAGE")
+				.containsEntry("messageId", msgId)
+				.containsEntry("conversationId", "101");
+			@SuppressWarnings("unchecked")
+			Map<String, Object> payloadTab2 = (Map<String, Object>) receivedTab2.get("payload");
+			assertThat(payloadTab2).containsEntry("text", text)
+				.containsEntry("senderId", userA.getId().toString());
+
+			Map<String, Object> receivedMobileA = await(inboxMobileA);
+			assertThat(receivedMobileA).containsEntry("type", "MESSAGE")
+				.containsEntry("messageId", msgId)
+				.containsEntry("conversationId", "101");
+
+			Map<String, Object> receivedB = await(inboxB);
+			assertThat(receivedB).containsEntry("type", "MESSAGE")
+				.containsEntry("messageId", msgId)
+				.containsEntry("conversationId", "101");
+
+			// Tab 1 (nơi gửi) không được nhận thêm MESSAGE trùng với ACK_SERVER.
+			assertThat(inboxTab1.poll(300, TimeUnit.MILLISECONDS)).isNull();
+			assertThat(inboxTab2.poll(200, TimeUnit.MILLISECONDS)).isNull();
+			assertThat(inboxMobileA.poll(200, TimeUnit.MILLISECONDS)).isNull();
+			assertThat(inboxB.poll(200, TimeUnit.MILLISECONDS)).isNull();
+
+			// Gửi lại cùng messageId (replay): chỉ trả ACK_SERVER cho tab 1, không phát trùng cho tab 2 / mobile / B.
+			String replayReqId = UUID.randomUUID().toString();
+			sendJson(tab1, "/app/realtime/messages", Map.of(
+					"protocolVersion", "1.0",
+					"type", "MESSAGE",
+					"requestId", replayReqId,
+					"messageId", msgId,
+					"conversationId", "101",
+					"payload", Map.of("text", text)));
+
+			Map<String, Object> replayAck = await(inboxTab1);
+			assertThat(replayAck).containsEntry("type", "ACK_SERVER")
+				.containsEntry("requestId", replayReqId)
+				.containsEntry("messageId", msgId);
+			assertThat(inboxTab2.poll(300, TimeUnit.MILLISECONDS)).isNull();
+			assertThat(inboxMobileA.poll(200, TimeUnit.MILLISECONDS)).isNull();
+			assertThat(inboxB.poll(200, TimeUnit.MILLISECONDS)).isNull();
+		}
+		finally {
+			tab1.disconnect();
+			tab2.disconnect();
+			mobileA.disconnect();
+			sessionB.disconnect();
+			tab1Client.stop();
+			tab2Client.stop();
+			mobileAClient.stop();
+			clientB.stop();
+		}
+	}
+
 	private WebSocketStompClient newStompClient() {
 		WebSocketContainer container = ContainerProvider.getWebSocketContainer();
 		container.setDefaultMaxTextMessageBufferSize(256 * 1024);

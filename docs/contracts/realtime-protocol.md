@@ -61,7 +61,7 @@ Dùng [schema Envelope](asyncapi-envelope.schema.json). `protocolVersion` là ch
 
 | Event ứng dụng | Chiều và điều kiện | Ưu tiên |
 | --- | --- | --- |
-| `MESSAGE` | Client → Backend tại `/app/realtime/messages`; Backend → các thành viên nhận hợp lệ qua queue riêng sau khi lưu. Thiết bị người gửi nhận ACK trên session yêu cầu. Fanout sang thiết bị khác của cùng sender dùng cursor profile sau tuần 2. | M / tuần 2 |
+| `MESSAGE` | Client → Backend tại `/app/realtime/messages`; Backend → các thành viên nhận hợp lệ qua queue riêng sau khi lưu, bao gồm cả các tab/thiết bị khác đang hoạt động của chính người gửi (loại trừ `sessionId` vừa gửi để không trùng với `ACK_SERVER`). Session gửi chỉ nhận `ACK_SERVER` trên session yêu cầu. Client cần xử lý `MESSAGE` có `payload.senderId` trùng người dùng hiện tại và gộp trùng theo `messageId`. | M / tuần 2 (đa tab/thiết bị: tuần 3, W3-BE-03) |
 | `ACK_SERVER` | Backend → session gửi, chỉ sau commit MySQL. Replay hợp lệ trả cùng kết quả đã lưu với requestId của lần thử mới. | M / tuần 2 |
 | `ACK_PERSISTED` | Peer nhận → peer gửi qua RTCDataChannel, sau khi lưu bền vững tại peer. Backend từ chối loại này qua STOMP. | M / mốc P2P sau tuần 2 |
 | `ERROR` | Backend → session gửi qua queue riêng. Trả `code`, thông báo an toàn và `retryable`. `retryAfterSeconds` có khi rate limit. | M / tuần 2 |

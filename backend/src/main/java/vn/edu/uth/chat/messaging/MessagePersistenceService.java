@@ -118,10 +118,7 @@ class MessagePersistenceService {
 		Message saved = messages
 			.saveAndFlush(new Message(clientMsgId, conversationId, senderId, text, storedAt, seq.getAsLong()));
 
-		List<Long> recipients = conversations.getMemberIds(conversationId)
-			.stream()
-			.filter(memberId -> !memberId.equals(senderId))
-			.toList();
+		List<Long> recipients = conversations.getMemberIds(conversationId);
 		return new SaveResult.Saved(saved, recipients);
 	}
 

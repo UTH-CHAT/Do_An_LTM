@@ -130,13 +130,14 @@ class RealtimeController {
 			case SaveResult.Saved saved -> {
 				vn.edu.uth.chat.messaging.Message msg = saved.message();
 				Instant storedAt = msg.getCreatedAt();
-				// Chỉ sau commit thành công mới phát ACK_SERVER cho người gửi và MESSAGE cho người nhận.
+				// Chỉ sau commit thành công mới phát ACK_SERVER cho session gửi và MESSAGE cho các tab/thiết bị khác
+				// của người gửi lẫn các thành viên còn lại (loại trừ sessionId vừa gửi để không bị trùng).
 				publisher.sendToSession(principal.getName(), sessionId,
 						RealtimeEnvelope.ackServer(ok.requestId(), msg.getClientMsgId(), msg.getConversationId(),
 								storedAt));
 				RealtimeEnvelope event = RealtimeEnvelope.messageEvent(ok.requestId(), msg.getClientMsgId(),
 						msg.getConversationId(), msg.getContent(), msg.getSenderId(), storedAt);
-				publisher.fanoutMessage(saved.recipientIds(), event, msg.getConversationId());
+				publisher.fanoutMessage(saved.recipientIds(), event, msg.getConversationId(), sessionId);
 			}
 		}
 	}
