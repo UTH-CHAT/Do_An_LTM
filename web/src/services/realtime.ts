@@ -1,5 +1,12 @@
 import { Client, Versions, type IFrame, type IMessage } from '@stomp/stompjs';
-import { getAccessToken } from './login';
+import {
+  endSession,
+  getSession,
+  getSessionToken,
+  isRenewable,
+  onSessionRenewed,
+  SessionEndedError,
+} from './session';
 
 /** Kết nối STOMP tới `/ws/v1/realtime` theo docs/contracts/realtime-protocol.md. */
 
@@ -18,13 +25,6 @@ const RECONNECT_BASE_MS = 1_000;
 
 const MAX_TEXT_CODE_POINTS = 4_000;
 const MAX_BODY_BYTES = 32 * 1024;
-
-const AUTH_ERROR_CODES = [
-  'SESSION_REVOKED',
-  'SESSION_UNAVAILABLE',
-  'AUTH_TOKEN_INVALID',
-  'ACCESS_TOKEN_EXPIRED',
-];
 
 export type RealtimeStatus =
   | 'connecting'
@@ -139,6 +139,13 @@ function parseEnvelope(body: string) {
 export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConnection {
   /** Client đang dùng. Mọi callback của client khác đều bị bỏ qua. */
   let current: Client | null = null;
+  /** Kết nối chỉ thuộc về phiên đang mở lúc tạo, không dùng token của phiên khác. */
+  const owner = getSession();
+  /** Tăng mỗi khi bỏ kết nối, để lượt đang chờ lấy token biết nó đã cũ. */
+  let turn = 0;
+  let rejectedToken: string | undefined;
+  /** Đã hết lượt tự kết nối lại. Có mạng hoặc có token mới thì thử lại. */
+  let exhausted = false;
   let ready = false;
   let stopped = false;
   let attempts = 0;
@@ -157,6 +164,7 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
     const client = current;
     current = null;
     ready = false;
+    turn += 1;
     clearTimers();
     if (client) void client.deactivate({ force: true });
   }
@@ -169,6 +177,7 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
   function scheduleReconnect() {
     dropClient();
     if (attempts >= MAX_RECONNECT_ATTEMPTS) {
+      exhausted = true;
       handlers.onStatus('failed');
       return;
     }
@@ -183,13 +192,42 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
     stageTimer = window.setTimeout(scheduleReconnect, STAGE_TIMEOUT_MS);
   }
 
-  function connect() {
+  /** Trả về false nếu `code` không phải lỗi xác thực. */
+  function handleAuthError(code: string, token: string): boolean {
+    if (!owner) return false;
+    if (isRenewable(code) && rejectedToken === undefined) {
+      // Đúng hạn token cũ thì backend đóng socket. Thường token mới đã có sẵn nên nối lại được ngay.
+      rejectedToken = token;
+      dropClient();
+      handlers.onStatus('reconnecting');
+      void connect();
+      return true;
+    }
+    if (!isRenewable(code) && code !== 'SESSION_REVOKED' && code !== 'SESSION_UNAVAILABLE') return false;
+    halt('auth-required');
+    endSession(owner, code === 'SESSION_UNAVAILABLE' ? 'account-unavailable' : 'expired');
+    return true;
+  }
+
+  async function connect() {
     if (stopped || current) return;
-    const token = getAccessToken();
-    if (!token) {
+    if (!owner) {
       halt('auth-required');
       return;
     }
+    exhausted = false;
+    turn += 1;
+    const thisTurn = turn;
+    let token: string;
+    try {
+      token = await getSessionToken(owner, rejectedToken);
+    } catch (error) {
+      if (stopped || turn !== thisTurn) return;
+      if (error instanceof SessionEndedError) halt('auth-required');
+      else scheduleReconnect();
+      return;
+    }
+    if (stopped || turn !== thisTurn) return;
 
     const pingIds = new Set<string>();
     // Không gán `debug`: thư viện ghi cả header CONNECT (chứa token) vào đó.
@@ -231,6 +269,7 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
         window.clearTimeout(stageTimer);
         window.clearInterval(pingTimer);
         ready = true;
+        rejectedToken = undefined;
         attempts = 0;
         handlers.onStatus('ready');
       } else if (type === 'ACK_SERVER') {
@@ -271,23 +310,36 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
     client.onStompError = (frame: IFrame) => {
       if (current !== client) return;
       const code = frame.headers['x-uth-error-code'];
-      if (AUTH_ERROR_CODES.includes(code)) halt('auth-required');
-      else if (code === 'ACCESS_DENIED') halt('failed');
+      if (handleAuthError(code, token)) return;
+      if (code === 'ACCESS_DENIED') halt('failed');
       else scheduleReconnect();
     };
     client.onWebSocketClose = (event: CloseEvent) => {
       if (current !== client) return;
       // Khi token hết hạn, backend chỉ đóng socket kèm lý do chứ không gửi STOMP ERROR.
-      if (AUTH_ERROR_CODES.includes(event.reason)) halt('auth-required');
-      else scheduleReconnect();
+      if (!handleAuthError(event.reason, token)) scheduleReconnect();
     };
 
     startStage();
     client.activate();
   }
 
+  function reconnect() {
+    if (stopped || current) return;
+    clearTimers();
+    attempts = 0;
+    handlers.onStatus('connecting');
+    void connect();
+  }
+
+  function resume() {
+    if (exhausted) reconnect();
+  }
+
+  const stopListening = onSessionRenewed(resume);
+  window.addEventListener('online', resume);
   handlers.onStatus('connecting');
-  connect();
+  void connect();
 
   return {
     send(message) {
@@ -303,15 +355,11 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
         return false;
       }
     },
-    reconnect() {
-      if (stopped || current) return;
-      clearTimers();
-      attempts = 0;
-      handlers.onStatus('connecting');
-      connect();
-    },
+    reconnect,
     stop() {
       stopped = true;
+      stopListening();
+      window.removeEventListener('online', resume);
       dropClient();
     },
   };

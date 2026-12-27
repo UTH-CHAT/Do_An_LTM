@@ -1,5 +1,5 @@
 import { compareSeq } from '@/lib/messageTimeline';
-import { getAccessToken } from './login';
+import { authorizedFetch, SessionEndedError } from './session';
 
 /** Đọc tin cũ qua `GET /api/v1/conversations/{conversationId}/messages` (docs/contracts/openapi.yaml). */
 
@@ -51,6 +51,7 @@ interface HistoryHandlers {
   onState: (conversationId: string, state: RoomHistoryState) => void;
   /** Tài khoản không còn quyền đọc phòng: phải bỏ các tin đang hiện của phòng đó. */
   onDenied: (conversationId: string) => void;
+  /** Phiên đã kết thúc. Việc đổi token khi hết hạn do `authorizedFetch` lo, không tới đây. */
   onAuthRequired: () => void;
 }
 
@@ -93,22 +94,14 @@ async function fetchPage(
   beforeCursor: string | null,
   stopSignal: AbortSignal,
 ): Promise<HistoryPage> {
-  const token = getAccessToken();
-  if (!token) throw new HistoryError('auth');
-
   const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (beforeCursor) query.set('beforeCursor', beforeCursor);
 
-  const request = new AbortController();
-  const abort = () => request.abort();
-  const timer = window.setTimeout(abort, REQUEST_TIMEOUT_MS);
-  stopSignal.addEventListener('abort', abort);
   try {
-    const response = await fetch(
+    const response = await authorizedFetch(
       `/api/v1/conversations/${encodeURIComponent(conversationId)}/messages?${query}`,
-      { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: request.signal },
+      { cache: 'no-store', signal: stopSignal, timeoutMs: REQUEST_TIMEOUT_MS },
     );
-    if (response.status === 401) throw new HistoryError('auth');
     if (response.status === 403) throw new HistoryError('denied');
     if (!response.ok) throw new HistoryError('other');
 
@@ -123,9 +116,8 @@ async function fetchPage(
       throw new HistoryError('other');
     }
     return { items, nextCursor };
-  } finally {
-    window.clearTimeout(timer);
-    stopSignal.removeEventListener('abort', abort);
+  } catch (error) {
+    throw error instanceof SessionEndedError ? new HistoryError('auth') : error;
   }
 }
 

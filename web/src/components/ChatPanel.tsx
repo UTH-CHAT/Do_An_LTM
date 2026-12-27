@@ -415,7 +415,7 @@ function historyNotice({ status, history }: RealtimePanelState, isEmpty: boolean
 }
 
 function RealtimeStatusBar({ status, onReconnect }: RealtimePanelState) {
-  // Hết phiên thì ChatWorkspace hiện thanh báo chung cho mọi tab.
+  // Hết phiên thì LoginPortalPage đưa về trang đăng nhập.
   if (status === 'ready' || status === 'auth-required') return null;
   return (
     <div
