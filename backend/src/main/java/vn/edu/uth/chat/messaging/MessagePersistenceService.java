@@ -110,10 +110,7 @@ class MessagePersistenceService {
 		Instant storedAt = clock.instant().truncatedTo(ChronoUnit.SECONDS);
 		Message saved = messages.saveAndFlush(new Message(clientMsgId, conversationId, senderId, text, storedAt));
 
-		List<Long> recipients = conversations.getMemberIds(conversationId)
-			.stream()
-			.filter(memberId -> !memberId.equals(senderId))
-			.toList();
+		List<Long> recipients = conversations.getMemberIds(conversationId);
 		return new SaveResult.Saved(saved, recipients);
 	}
 

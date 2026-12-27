@@ -68,6 +68,22 @@ class WebSocketSessionRegistryTests {
 		verify(wsOtherDevice, never()).close(any(CloseStatus.class));
 	}
 
+	@Test
+	void markConnectedIgnoresUnregisteredOrClosedSession() {
+		Instant exp = Instant.now().plusSeconds(300);
+
+		registry.markConnected("ws-unregistered", 10L, "sid-web", exp);
+		assertThat(registry.activeSessionIds(10L)).isEmpty();
+		assertThat(registry.isUserActive(10L)).isFalse();
+
+		WebSocketSession closed = mock(WebSocketSession.class);
+		when(closed.getId()).thenReturn("ws-closed");
+		when(closed.isOpen()).thenReturn(false);
+		registry.register(closed);
+		registry.markConnected("ws-closed", 10L, "sid-web", exp);
+		assertThat(registry.activeSessionIds(10L)).isEmpty();
+	}
+
 	private static WebSocketSession openSession(String id) {
 		WebSocketSession session = mock(WebSocketSession.class);
 		when(session.getId()).thenReturn(id);

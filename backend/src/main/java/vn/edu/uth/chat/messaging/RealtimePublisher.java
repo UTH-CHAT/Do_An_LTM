@@ -66,7 +66,8 @@ class RealtimePublisher {
 		sendToSession(userId, sessionId, RealtimeEnvelope.error(requestId, code, message));
 	}
 
-	void fanoutMessage(List<Long> recipientIds, RealtimeEnvelope event, Long conversationId) {
+	void fanoutMessage(List<Long> recipientIds, RealtimeEnvelope event, Long conversationId,
+			String excludedSessionId) {
 		byte[] bytes;
 		try {
 			bytes = json.writeValueAsBytes(event);
@@ -77,13 +78,25 @@ class RealtimePublisher {
 			return;
 		}
 		for (Long recipientId : recipientIds) {
+			List<String> activeSessions;
 			try {
-				List<String> activeSessions = getAllowedActiveSessions(recipientId, conversationId);
-				if (activeSessions.isEmpty()) {
+				activeSessions = getAllowedActiveSessions(recipientId, conversationId);
+			}
+			catch (RuntimeException ex) {
+				// Commit DB đã xong; lỗi phát cho một người nhận không được làm mất ACK hoặc ảnh hưởng người khác.
+				log.warn("Failed to resolve active sessions for messageId={} userId={}: {}", event.messageId(),
+						recipientId, ex.getClass().getSimpleName());
+				continue;
+			}
+			if (activeSessions.isEmpty()) {
+				continue;
+			}
+			String destination = userDestination(recipientId.toString());
+			for (String sessionId : activeSessions) {
+				if (sessionId.equals(excludedSessionId)) {
 					continue;
 				}
-				String destination = userDestination(recipientId.toString());
-				for (String sessionId : activeSessions) {
+				try {
 					SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
 					accessor.setSessionId(sessionId);
 					accessor.setDestination(destination);
@@ -92,11 +105,11 @@ class RealtimePublisher {
 					messagingTemplate.send(destination,
 							MessageBuilder.createMessage(bytes, accessor.getMessageHeaders()));
 				}
-			}
-			catch (RuntimeException ex) {
-				// Commit DB đã xong; lỗi phát cho một người nhận không được làm mất ACK hoặc ảnh hưởng người khác.
-				log.warn("Failed to fanout messageId={} to userId={}: {}", event.messageId(), recipientId,
-						ex.getClass().getSimpleName());
+				catch (RuntimeException ex) {
+					// Lỗi trên một tab/thiết bị không được chặn các tab/thiết bị khác nhận tin.
+					log.warn("Failed to fanout messageId={} to userId={} sessionId={}: {}", event.messageId(),
+							recipientId, sessionId, ex.getClass().getSimpleName());
+				}
 			}
 		}
 	}

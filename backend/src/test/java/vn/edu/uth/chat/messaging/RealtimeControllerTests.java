@@ -66,7 +66,7 @@ class RealtimeControllerTests {
 		String text = "Xin chào B! Tiếng Việt có dấu: ăâđêôơư 👋🔥";
 		Instant storedAt = Instant.parse("2026-12-24T01:00:00Z");
 		Message saved = new Message(msgId, 101L, 1L, text, storedAt);
-		when(persistence.saveMessage(1L, 101L, msgId, text)).thenReturn(new SaveResult.Saved(saved, List.of(2L)));
+		when(persistence.saveMessage(1L, 101L, msgId, text)).thenReturn(new SaveResult.Saved(saved, List.of(1L, 2L)));
 
 		controller.handleMessage(frame(messageJson(reqId, msgId, "101", text), "application/json", 1L, "s1"));
 
@@ -75,7 +75,7 @@ class RealtimeControllerTests {
 		ArgumentCaptor<RealtimeEnvelope> ackCaptor = ArgumentCaptor.forClass(RealtimeEnvelope.class);
 		order.verify(publisher).sendToSession(eq("1"), eq("s1"), ackCaptor.capture());
 		ArgumentCaptor<RealtimeEnvelope> eventCaptor = ArgumentCaptor.forClass(RealtimeEnvelope.class);
-		order.verify(publisher).fanoutMessage(eq(List.of(2L)), eventCaptor.capture(), eq(101L));
+		order.verify(publisher).fanoutMessage(eq(List.of(1L, 2L)), eventCaptor.capture(), eq(101L), eq("s1"));
 
 		assertThat(ackCaptor.getValue().type()).isEqualTo("ACK_SERVER");
 		assertThat(ackCaptor.getValue().requestId()).isEqualTo(reqId);
@@ -98,7 +98,7 @@ class RealtimeControllerTests {
 		controller.handleMessage(frame(messageJson(reqId, msgId, "101", "hello"), "application/json", 1L, "s1"));
 
 		verify(publisher, never()).sendToSession(anyString(), anyString(), any());
-		verify(publisher, never()).fanoutMessage(any(), any(), any());
+		verify(publisher, never()).fanoutMessage(any(), any(), any(), any());
 		verify(publisher).sendErrorToSession(eq("1"), eq("s1"), eq(reqId), eq(RealtimeErrorCode.TEMPORARY_FAILURE),
 				anyString());
 	}
@@ -111,7 +111,7 @@ class RealtimeControllerTests {
 
 		controller.handleMessage(frame(messageJson(reqId, msgId, "101", "xen vào"), "application/json", 3L, "s3"));
 
-		verify(publisher, never()).fanoutMessage(any(), any(), any());
+		verify(publisher, never()).fanoutMessage(any(), any(), any(), any());
 		verify(publisher).sendErrorToSession(eq("3"), eq("s3"), eq(reqId), eq(RealtimeErrorCode.ACCESS_DENIED),
 				anyString());
 	}
@@ -126,7 +126,7 @@ class RealtimeControllerTests {
 
 		controller.handleMessage(frame(messageJson(reqId, msgId, "101", "hi"), "application/json", 1L, "s1"));
 
-		verify(publisher, never()).fanoutMessage(any(), any(), any());
+		verify(publisher, never()).fanoutMessage(any(), any(), any(), any());
 		ArgumentCaptor<RealtimeEnvelope> ackCaptor = ArgumentCaptor.forClass(RealtimeEnvelope.class);
 		verify(publisher).sendToSession(eq("1"), eq("s1"), ackCaptor.capture());
 		assertThat(ackCaptor.getValue().requestId()).isEqualTo(reqId);

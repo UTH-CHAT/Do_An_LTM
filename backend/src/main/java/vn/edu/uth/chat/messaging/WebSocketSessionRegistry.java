@@ -71,6 +71,11 @@ class WebSocketSessionRegistry {
 		if (task != null) {
 			task.cancel(false);
 		}
+		WebSocketSession session = sessions.get(sessionId);
+		if (session == null || !session.isOpen() || expiresAt == null) {
+			cancelTimers(sessionId);
+			return;
+		}
 		authenticatedUsers.put(sessionId, userId);
 		authSessionByWsSession.put(sessionId, authSessionId);
 		tokenExpiry.put(sessionId, expiresAt);
