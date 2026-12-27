@@ -19,7 +19,7 @@
 
 - Spring Boot 4.2.1, Java 21, Maven Wrapper. Package gốc `vn.edu.uth.chat`.
 - Tuần 2 mới có 5 module: `auth`, `user`, `conversation`, `messaging`, `common`. Các module khác ở danh sách trên thêm sau.
-- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04), WebSocket STOMP realtime (W2-BE-06), lưu phiên, làm mới phiên và đăng xuất (W2-BE-07), đồng bộ WebSocket với đăng xuất và chống rò token vào log (W2-BE-09).
+- Đã có: bảng dữ liệu, đăng nhập và `/users/me` (W2-BE-04), WebSocket STOMP realtime (W2-BE-06), lưu phiên, làm mới phiên và đăng xuất (W2-BE-07), đồng bộ WebSocket với đăng xuất và chống rò token vào log (W2-BE-09), danh sách phòng chat (W3-BE-01), lịch sử tin nhắn (W3-BE-02).
 
 ```
 backend/
@@ -58,6 +58,19 @@ Các kịch bản đã test tích hợp:
 - A gửi nhiều tin liên tiếp, B nhận đủ và đúng thứ tự.
 - Tin 4.000 emoji nằm trong giới hạn frame.
 - Phiên listener hết hạn token bị đóng và không fanout.
+
+### Lịch sử tin nhắn (W3-BE-02)
+
+`GET /api/v1/conversations/{conversationId}/messages?limit=50&beforeCursor=...`, header `Authorization: Bearer <accessToken>`.
+
+- Không gửi `beforeCursor` thì nhận trang mới nhất. Trong một trang, `seq` tăng dần (tin cũ ở trên). `limit` từ 1 đến 100, mặc định 50.
+- Muốn xem tin cũ hơn: gửi lại `nextCursor` vào `beforeCursor`. `nextCursor` là `null` thì đã hết.
+- `resumeCursor` chỉ có ở trang đầu, để dành cho API bù tin `/messages/sync` (W3-BE-04, chưa làm). Không dùng nó làm `beforeCursor`.
+- Cursor có chữ ký và chỉ dùng được cho đúng người, đúng phòng đã nhận nó. Client giữ nguyên chuỗi, không tự tạo hay sửa. Đổi `JWT_SECRET` thì cursor cũ hết dùng được.
+- Lỗi: 400 `INVALID_REQUEST` khi `limit`, cursor hoặc id phòng sai; 401 khi thiếu/sai token; 403 `ACCESS_DENIED` khi không ở trong phòng, phòng không tồn tại hoặc tài khoản bị khóa.
+- `seq` là số thứ tự tin trong từng phòng (V6), chỉ được cấp qua `ConversationService.allocateNextSeq` trong transaction ghi tin. Code hay SQL thêm tin nhắn mà thiếu `seq` sẽ bị MySQL từ chối.
+- **Trước khi chạy bản có V6 lần đầu, tắt hết backend bản cũ đang dùng chung database.** Bản cũ không ghi `seq` nên không gửi được tin sau V6.
+- Frame WebSocket chưa gửi `seq`, vì contract chỉ cho gửi khi client bật profile `cursor-v1`.
 
 Những gì `common` đã làm sẵn:
 

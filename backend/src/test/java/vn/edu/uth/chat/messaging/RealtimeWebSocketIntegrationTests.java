@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import jakarta.websocket.ContainerProvider;
 import jakarta.websocket.WebSocketContainer;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -597,6 +598,12 @@ class RealtimeWebSocketIntegrationTests {
 			String storedText = jdbc.queryForObject(
 					"SELECT content FROM messages WHERE client_msg_id = ?", String.class, msgId);
 			assertThat(storedText).isEqualTo(vietnameseText);
+
+			// seq được cấp trong DB nhưng không gửi cho client chưa bật profile cursor-v1.
+			assertThat(jdbc.queryForObject("SELECT seq FROM messages WHERE client_msg_id = ?", Long.class, msgId))
+				.isPositive();
+			assertThat(payloadB).containsOnlyKeys("text", "senderId", "sentAt");
+			assertThat(ack.get("payload")).asInstanceOf(InstanceOfAssertFactories.MAP).containsOnlyKeys("storedAt");
 
 			// 3. C sends to room 101 -> ACCESS_DENIED, nothing stored or broadcast
 			String cReqId = UUID.randomUUID().toString();

@@ -1,8 +1,10 @@
 package vn.edu.uth.chat.conversation;
 
 import java.util.List;
+import java.util.OptionalLong;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,5 +37,20 @@ public class ConversationService {
 			return List.of();
 		}
 		return members.findUserIdsByConversationId(conversationId);
+	}
+
+	/**
+	 * Cấp seq kế tiếp cho một tin nhắn mới. Phải gọi trong đúng transaction ghi tin đó: dòng hội thoại bị khóa tới
+	 * khi commit, nên hai tin gửi cùng lúc không trùng seq và tin seq lớn không hiện ra trước tin seq nhỏ.
+	 * Transaction rollback thì seq cũng được trả lại.
+	 *
+	 * @return rỗng nếu hội thoại không còn tồn tại
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public OptionalLong allocateNextSeq(Long conversationId) {
+		if (conversations.incrementLastSeq(conversationId) == 0) {
+			return OptionalLong.empty();
+		}
+		return OptionalLong.of(conversations.findLastSeq(conversationId));
 	}
 }

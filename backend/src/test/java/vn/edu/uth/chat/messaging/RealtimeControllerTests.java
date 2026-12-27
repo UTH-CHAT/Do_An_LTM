@@ -65,7 +65,7 @@ class RealtimeControllerTests {
 		String msgId = UUID.randomUUID().toString();
 		String text = "Xin chào B! Tiếng Việt có dấu: ăâđêôơư 👋🔥";
 		Instant storedAt = Instant.parse("2026-12-24T01:00:00Z");
-		Message saved = new Message(msgId, 101L, 1L, text, storedAt);
+		Message saved = new Message(msgId, 101L, 1L, text, storedAt, 1L);
 		when(persistence.saveMessage(1L, 101L, msgId, text)).thenReturn(new SaveResult.Saved(saved, List.of(1L, 2L)));
 
 		controller.handleMessage(frame(messageJson(reqId, msgId, "101", text), "application/json", 1L, "s1"));
@@ -122,7 +122,7 @@ class RealtimeControllerTests {
 		String msgId = UUID.randomUUID().toString();
 		Instant originalStoredAt = Instant.parse("2026-12-24T00:55:00Z");
 		when(persistence.saveMessage(1L, 101L, msgId, "hi"))
-			.thenReturn(new SaveResult.Replayed(new Message(msgId, 101L, 1L, "hi", originalStoredAt)));
+			.thenReturn(new SaveResult.Replayed(new Message(msgId, 101L, 1L, "hi", originalStoredAt, 1L)));
 
 		controller.handleMessage(frame(messageJson(reqId, msgId, "101", "hi"), "application/json", 1L, "s1"));
 
