@@ -52,7 +52,8 @@ export interface RealtimeError {
 interface RealtimeHandlers {
   onStatus: (status: RealtimeStatus) => void;
   onMessage: (message: IncomingMessage) => void;
-  onAck: (messageId: string, conversationId: string) => void;
+  /** `storedAt` là giờ server lưu tin lần đầu. */
+  onAck: (messageId: string, conversationId: string, storedAt?: string) => void;
   onError: (error: RealtimeError) => void;
 }
 
@@ -233,7 +234,14 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
         attempts = 0;
         handlers.onStatus('ready');
       } else if (type === 'ACK_SERVER') {
-        if (messageId) handlers.onAck(messageId, conversationId);
+        const { storedAt } = payload;
+        if (messageId) {
+          handlers.onAck(
+            messageId,
+            conversationId,
+            typeof storedAt === 'string' ? storedAt : undefined,
+          );
+        }
       } else if (type === 'ERROR') {
         handlers.onError({
           requestId,

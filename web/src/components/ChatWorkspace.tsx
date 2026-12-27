@@ -18,6 +18,7 @@ import { ProfilePage } from './profile/ProfilePage';
 import { SecurityPage } from './security/SecurityPage';
 import { isRealtimeRoom } from '@/data/realtimeRooms';
 import { useRealtimeChat } from '@/hooks/useRealtimeChat';
+import { INITIAL_HISTORY_STATE } from '@/services/messageHistory';
 import type { AuthenticatedAccount } from '@/services/login';
 import {
   AVATAR_ACCEPT,
@@ -1647,6 +1648,9 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
                   status: realtime.status,
                   onRetryMessage: (messageId) => realtime.retry(realtimeRoom.id, messageId),
                   onReconnect: realtime.reconnect,
+                  history: realtime.historyByRoom[realtimeRoom.id] ?? INITIAL_HISTORY_STATE,
+                  onLoadOlder: realtime.loadOlder,
+                  onRetryHistory: () => realtime.retryHistory(realtimeRoom.id),
                 } : undefined}
                 eventCards={!realtimeRoom && selectedConversation.isGroup ? visibleEvents.filter((event) => event.groupId === selectedConversation.id).map((event) => (
                   <CalendarEventCard key={event.id} event={event} groupName={selectedConversation.name} now={meetingNow}
