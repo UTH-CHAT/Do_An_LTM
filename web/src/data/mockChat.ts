@@ -94,6 +94,10 @@ export interface ChatMessage {
   text: string;
   seen?: boolean;
   delivery?: MessageDelivery;
+  /** Giờ gửi dạng ISO, chỉ có ở phòng thật. Phòng giả chỉ có `time`. */
+  sentAt?: string;
+  /** Số thứ tự do backend cấp, chỉ có khi tin đã được đọc từ lịch sử. */
+  seq?: string;
   attachment?: AttachmentItem;
   reactions?: string[];
   reactionDetails?: MessageReaction[];

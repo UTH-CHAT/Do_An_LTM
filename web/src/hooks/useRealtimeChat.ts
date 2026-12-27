@@ -6,11 +6,24 @@ import {
   toRoomId,
   toServerId,
 } from '@/data/realtimeRooms';
+import {
+  dropOlderThan,
+  formatListTime,
+  formatTime,
+  mergeMessages,
+  sortTimeline,
+} from '@/lib/messageTimeline';
 import type { AuthenticatedAccount } from '@/services/login';
+import {
+  openMessageHistory,
+  type MessageHistory,
+  type RoomHistoryState,
+} from '@/services/messageHistory';
 import {
   createUuid,
   openRealtimeConnection,
   validateRealtimeText,
+  type IncomingMessage,
   type RealtimeConnection,
   type RealtimeStatus,
 } from '@/services/realtime';
@@ -19,13 +32,6 @@ const ACK_TIMEOUT_MS = 10_000;
 const NOT_READY_MESSAGE = 'Chưa kết nối được tới máy chủ. Tin nhắn chưa được gửi.';
 
 type MessagesByRoom = Record<string, ChatMessage[]>;
-
-function formatTime(value: string | Date): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? ''
-    : date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-}
 
 function patchMessage(
   all: MessagesByRoom,
@@ -36,11 +42,33 @@ function patchMessage(
     if (messages.some((message) => message.id === messageId)) {
       return {
         ...all,
-        [roomId]: messages.map((message) => (message.id === messageId ? patch(message) : message)),
+        [roomId]: sortTimeline(
+          messages.map((message) => (message.id === messageId ? patch(message) : message)),
+        ),
       };
     }
   }
   return all;
+}
+
+/** Tin server đã lưu, đến từ lịch sử (có seq) hoặc từ realtime (không có seq). */
+function toStoredMessage(
+  account: AuthenticatedAccount,
+  stored: IncomingMessage & { seq?: string },
+): ChatMessage {
+  const mine = stored.senderId === account.id;
+  return {
+    id: stored.messageId,
+    conversationId: toRoomId(stored.conversationId),
+    mine,
+    ...(mine
+      ? { delivery: { state: 'sent' as const } }
+      : describeSender(account, stored.conversationId, stored.senderId)),
+    time: formatTime(stored.sentAt),
+    sentAt: stored.sentAt,
+    text: stored.text,
+    seq: stored.seq,
+  };
 }
 
 /**
@@ -56,10 +84,14 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [historyByRoom, setHistoryByRoom] = useState<Record<string, RoomHistoryState>>({});
+  /** API lịch sử trả 401. Giữ tới lần đăng nhập sau, kể cả khi socket vẫn báo sẵn sàng. */
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const connectionRef = useRef<RealtimeConnection | null>(null);
+  const historyRef = useRef<MessageHistory | null>(null);
   const selectedIdRef = useRef<string | null>(null);
-  /** Mọi messageId đã thấy, để gộp tin trùng. */
+  /** Mọi messageId đã nhận qua realtime, để không đếm chưa đọc hai lần. Tin từ lịch sử không tính. */
   const seenIdsRef = useRef(new Set<string>());
   /** requestId của lần gửi mới nhất theo messageId, để ERROR của lần gửi cũ không ghi đè. */
   const lastRequestRef = useRef(new Map<string, string>());
@@ -70,21 +102,72 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     ackTimersRef.current.delete(messageId);
   }, []);
 
+  /** Server đã lưu tin: bỏ hẹn giờ và requestId để ERROR hoặc hết giờ tới muộn không báo lỗi nhầm. */
+  const confirmStored = useCallback(
+    (messageId: string) => {
+      settle(messageId);
+      lastRequestRef.current.delete(messageId);
+    },
+    [settle],
+  );
+
   useEffect(() => {
     if (!enabled) return;
     const roomIds = new Set(baseRooms.map((room) => room.id));
     const ackTimers = ackTimersRef.current;
+    /** Phòng vừa bị từ chối quyền đọc. Bỏ qua tin tới muộn cho đến khi đọc lại được lịch sử. */
+    const deniedRoomIds = new Set<string>();
+
+    const history = openMessageHistory(
+      baseRooms.map((room) => toServerId(room.id)),
+      {
+        onMessages(conversationId, items, startsOver) {
+          const roomId = toRoomId(conversationId);
+          items.forEach((item) => confirmStored(item.messageId));
+          const messages = items.map((item) => toStoredMessage(account, item));
+          setMessagesByRoom((all) => {
+            const known = all[roomId] ?? [];
+            const kept = startsOver && messages[0] ? dropOlderThan(known, messages[0]) : known;
+            return { ...all, [roomId]: mergeMessages(kept, messages) };
+          });
+          // Có quyền trở lại: đọc thêm một lượt để bù tin đã bỏ qua trong lúc chờ kết quả này.
+          if (deniedRoomIds.delete(roomId)) history.refresh(conversationId);
+        },
+        onState(conversationId, state) {
+          setHistoryByRoom((all) => ({ ...all, [toRoomId(conversationId)]: state }));
+        },
+        onDenied(conversationId) {
+          const roomId = toRoomId(conversationId);
+          deniedRoomIds.add(roomId);
+          setMessagesByRoom((all) => ({ ...all, [roomId]: [] }));
+          setUnread((all) => ({ ...all, [roomId]: 0 }));
+        },
+        // Nơi duy nhất xử lý 401 của lịch sử. W3-WEB-05 sẽ thử đổi token ở đây trước khi kết thúc phiên.
+        onAuthRequired() {
+          connection.stop();
+          setSessionExpired(true);
+        },
+      },
+    );
+    historyRef.current = history;
 
     const connection = openRealtimeConnection({
-      onStatus: setStatus,
-      onAck(messageId, conversationId) {
+      onStatus(next) {
+        setStatus(next);
+        // Tin lưu sau lúc đọc lịch sử nhưng trước lúc subscribe không có ở cả hai nguồn, nên đọc lại.
+        if (next === 'ready') history.refresh();
+      },
+      onAck(messageId, conversationId, storedAt) {
         const roomId = toRoomId(conversationId);
-        settle(messageId);
-        lastRequestRef.current.delete(messageId);
+        confirmStored(messageId);
         setMessagesByRoom((all) =>
           patchMessage(all, messageId, (message) =>
             message.mine && message.conversationId === roomId
-              ? { ...message, delivery: { state: 'sent' } }
+              ? {
+                  ...message,
+                  ...(storedAt && { sentAt: storedAt, time: formatTime(storedAt) }),
+                  delivery: { state: 'sent' },
+                }
               : message,
           ),
         );
@@ -103,21 +186,16 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
       },
       onMessage(incoming) {
         const roomId = toRoomId(incoming.conversationId);
-        if (!roomIds.has(roomId) || seenIdsRef.current.has(incoming.messageId)) return;
+        if (!roomIds.has(roomId) || deniedRoomIds.has(roomId)) return;
+        if (seenIdsRef.current.has(incoming.messageId)) return;
         seenIdsRef.current.add(incoming.messageId);
-        const mine = incoming.senderId === account.id;
-        const message: ChatMessage = {
-          id: incoming.messageId,
-          conversationId: roomId,
-          mine,
-          ...(mine
-            ? { delivery: { state: 'sent' as const } }
-            : describeSender(account, incoming.conversationId, incoming.senderId)),
-          time: formatTime(incoming.sentAt),
-          text: incoming.text,
-        };
-        setMessagesByRoom((all) => ({ ...all, [roomId]: [...(all[roomId] ?? []), message] }));
-        if (!mine && selectedIdRef.current !== roomId) {
+        confirmStored(incoming.messageId);
+        const message = toStoredMessage(account, incoming);
+        setMessagesByRoom((all) => ({
+          ...all,
+          [roomId]: mergeMessages(all[roomId] ?? [], [message]),
+        }));
+        if (!message.mine && selectedIdRef.current !== roomId) {
           setUnread((all) => ({ ...all, [roomId]: (all[roomId] ?? 0) + 1 }));
         }
       },
@@ -125,12 +203,14 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     connectionRef.current = connection;
 
     return () => {
+      history.stop();
+      historyRef.current = null;
       connection.stop();
       connectionRef.current = null;
       ackTimers.forEach((timer) => window.clearTimeout(timer));
       ackTimers.clear();
     };
-  }, [account, baseRooms, enabled, settle]);
+  }, [account, baseRooms, confirmStored, enabled, settle]);
 
   /** Gửi một lần với requestId mới. Trả về false nếu kết nối chưa sẵn sàng. */
   function transmit(messageId: string, roomId: string, text: string): boolean {
@@ -175,16 +255,17 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     if (invalid) return invalid;
     const messageId = createUuid();
     if (!transmit(messageId, roomId, text)) return NOT_READY_MESSAGE;
-    seenIdsRef.current.add(messageId);
+    const sentAt = new Date().toISOString();
     const message: ChatMessage = {
       id: messageId,
       conversationId: roomId,
       mine: true,
-      time: formatTime(new Date()),
+      time: formatTime(sentAt),
+      sentAt,
       text,
       delivery: { state: 'sending' },
     };
-    setMessagesByRoom((all) => ({ ...all, [roomId]: [...(all[roomId] ?? []), message] }));
+    setMessagesByRoom((all) => ({ ...all, [roomId]: mergeMessages(all[roomId] ?? [], [message]) }));
     return null;
   }
 
@@ -193,7 +274,9 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     if (message?.delivery?.state !== 'failed' || !message.delivery.retryable) return;
     if (ackTimersRef.current.has(messageId) || !transmit(messageId, roomId, message.text)) return;
     setMessagesByRoom((all) =>
-      patchMessage(all, messageId, (item) => ({ ...item, delivery: { state: 'sending' } })),
+      patchMessage(all, messageId, (item) =>
+        item.delivery?.state === 'failed' ? { ...item, delivery: { state: 'sending' } } : item,
+      ),
     );
   }
 
@@ -203,6 +286,11 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     if (roomId) setUnread((all) => ({ ...all, [roomId]: 0 }));
   }
 
+  const loadOlder = useCallback(
+    (roomId: string) => historyRef.current?.loadOlder(toServerId(roomId)),
+    [],
+  );
+
   function setDraft(roomId: string, value: string) {
     setDrafts((all) => ({ ...all, [roomId]: value }));
   }
@@ -211,13 +299,16 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     () =>
       baseRooms.map((room) => {
         const messages = messagesByRoom[room.id] ?? [];
-        const last = messages[messages.length - 1];
+        // Tin gửi lỗi luôn nằm cuối, không để nó che tin mới nhất đã gửi được.
+        const last =
+          messages.filter((message) => message.delivery?.state !== 'failed').pop() ??
+          messages[messages.length - 1];
         return {
           ...room,
           unread: unread[room.id] || undefined,
           ...(last && {
             preview: `${last.mine ? 'Bạn' : last.senderName}: ${last.text}`,
-            time: last.time,
+            time: last.sentAt ? formatListTime(last.sentAt) : last.time,
           }),
         };
       }),
@@ -225,12 +316,15 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   );
 
   return {
-    status,
+    status: sessionExpired ? ('auth-required' as const) : status,
     rooms,
     selectedRoom: rooms.find((room) => room.id === selectedId) ?? null,
     messagesByRoom,
+    historyByRoom,
     drafts,
     select,
+    loadOlder,
+    retryHistory: (roomId: string) => historyRef.current?.retry(toServerId(roomId)),
     setDraft,
     send,
     retry,

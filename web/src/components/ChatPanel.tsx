@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useLayoutEffect,
   useRef,
   useState,
@@ -41,6 +42,8 @@ import {
   type MessageReaction,
   type MessageReplyRef,
 } from '../data/mockChat';
+import { formatDay } from '@/lib/messageTimeline';
+import type { RoomHistoryState } from '@/services/messageHistory';
 import type { RealtimeStatus } from '@/services/realtime';
 import { cn } from '@/lib/utils';
 import { AvatarBadge } from './AvatarBadge';
@@ -71,9 +74,55 @@ const EMPTY_REACTIONS: MessageReaction[] = [];
 export interface ChatScrollPosition {
   top: number;
   followLatest: boolean;
+  /** Tin đầu tiên đang thấy và khoảng cách từ nó tới mép trên khung nhìn. Chỉ dùng cho phòng thật. */
+  anchor?: { messageId: string; offset: number };
 }
 
 const NEAR_BOTTOM_PX = 80;
+/** Còn cách đầu khung chừng này thì tải thêm tin cũ. */
+const LOAD_OLDER_PX = 120;
+
+/** Vị trí tính trong vùng nội dung, không phụ thuộc vị trí cuộn và hiệu ứng đang chạy. */
+function topWithin(content: HTMLElement, element: HTMLElement): number {
+  return element.offsetParent === content
+    ? element.offsetTop
+    : element.offsetTop - content.offsetTop;
+}
+
+function findAnchor(viewport: HTMLElement, content: HTMLElement): ChatScrollPosition['anchor'] {
+  for (const element of content.querySelectorAll<HTMLElement>('[data-message-id]')) {
+    const top = topWithin(content, element);
+    if (top + element.offsetHeight > viewport.scrollTop) {
+      return { messageId: element.dataset.messageId ?? '', offset: top - viewport.scrollTop };
+    }
+  }
+  return undefined;
+}
+
+/** Giữ nguyên tin đang đọc khi có tin chèn phía trên. Trả về false nếu không còn tin làm mốc. */
+function restoreAnchor(
+  viewport: HTMLElement,
+  content: HTMLElement,
+  anchor: ChatScrollPosition['anchor'],
+): boolean {
+  const element =
+    anchor &&
+    content.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(anchor.messageId)}"]`);
+  if (!element) return false;
+  viewport.scrollTop = topWithin(content, element) - anchor.offset;
+  return true;
+}
+
+/** Chèn vạch ngày vào giữa hai tin khác ngày. */
+function withDayLabels(messages: ChatMessage[]): (ChatMessage | { id: string; dayLabel: string })[] {
+  let previous = '';
+  return messages.flatMap((message) => {
+    const dayLabel = message.sentAt ? formatDay(message.sentAt) : '';
+    if (!dayLabel || dayLabel === previous) return [message];
+    previous = dayLabel;
+    return [{ id: `day-${message.id}`, dayLabel }, message];
+  });
+}
 
 const groupEventIcons = {
   'member-added': UserPlus,
@@ -332,6 +381,37 @@ export interface RealtimePanelState {
   status: RealtimeStatus;
   onRetryMessage: (messageId: string) => void;
   onReconnect: () => void;
+  history: RoomHistoryState;
+  onLoadOlder: (conversationId: string) => void;
+  onRetryHistory: () => void;
+}
+
+function HistoryErrorBar({ status, history, onRetryHistory }: RealtimePanelState) {
+  if (!history.error || status === 'auth-required') return null;
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-amber-100 px-4 py-2 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+    >
+      <span>{history.error}</span>
+      <Button
+        type="button"
+        size="sm"
+        onClick={onRetryHistory}
+        className="h-7 shrink-0 bg-uth-deep text-xs font-semibold text-white hover:bg-uth-deeper"
+      >
+        Thử lại
+      </Button>
+    </div>
+  );
+}
+
+/** Dòng trạng thái ở đầu khung tin: đang tải, đang tải thêm hoặc phòng trống. */
+function historyNotice({ status, history }: RealtimePanelState, isEmpty: boolean): string | null {
+  if (status === 'auth-required' || history.error) return null;
+  if (history.loading) return 'Đang tải tin nhắn...';
+  if (history.loadingOlder) return 'Đang tải tin cũ hơn...';
+  return history.loaded && isEmpty ? 'Chưa có tin nhắn nào' : null;
 }
 
 function RealtimeStatusBar({ status, onReconnect }: RealtimePanelState) {
@@ -489,6 +569,8 @@ export function ChatPanel({
   const visibleMessages = messages.filter(
     (msg) => !msg.deletedForUserIds?.includes(CURRENT_USER_ID),
   );
+
+  const notice = realtime ? historyNotice(realtime, visibleMessages.length === 0) : null;
 
   const isMsgSearchOpen =
     Boolean(msgSearchState?.open) && msgSearchState?.conversationId === conversationId;
@@ -695,24 +777,42 @@ export function ChatPanel({
       ? messages.find((item) => item.id === reactionModal.messageId) ?? null
       : null;
 
+  const history = realtime?.history;
+  const onLoadOlder = realtime?.onLoadOlder;
+  // Đổi theo `history` nên effect bên dưới cũng chạy lại khi dòng "Đang tải" xuất hiện hoặc biến mất.
+  const maybeLoadOlder = useCallback(
+    (viewport: HTMLElement) => {
+      if (!history?.hasOlder || history.loadingOlder || history.error || !viewport.clientHeight) return;
+      // Nội dung còn ngắn thì không cuộn được, phải tự tải thêm cho đủ chiều cao.
+      const scrollable = viewport.scrollHeight - viewport.clientHeight;
+      if (viewport.scrollTop < LOAD_OLDER_PX || scrollable < LOAD_OLDER_PX + NEAR_BOTTOM_PX) {
+        onLoadOlder?.(conversationId);
+      }
+    },
+    [conversationId, history, onLoadOlder],
+  );
+
   useLayoutEffect(() => {
     const viewport = messagesRef.current;
     const content = messageContentRef.current;
     if (!visible || !viewport || !content) return;
 
     const saved = scrollPositions.get(conversationId);
-    viewport.scrollTop = saved && !saved.followLatest ? saved.top : viewport.scrollHeight;
+    if (!saved || saved.followLatest) viewport.scrollTop = viewport.scrollHeight;
+    else if (!restoreAnchor(viewport, content, saved.anchor)) viewport.scrollTop = saved.top;
+    maybeLoadOlder(viewport);
 
     // Keep the bottom in view when wrapping, fonts or the keyboard resize the chat.
     const observer = new ResizeObserver(() => {
-      if (viewport.clientHeight && scrollPositions.get(conversationId)?.followLatest !== false) {
-        viewport.scrollTop = viewport.scrollHeight;
-      }
+      if (!viewport.clientHeight) return;
+      const position = scrollPositions.get(conversationId);
+      if (position?.followLatest !== false) viewport.scrollTop = viewport.scrollHeight;
+      else restoreAnchor(viewport, content, position.anchor);
     });
     observer.observe(viewport);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [conversationId, messages, scrollPositions, visible]);
+  }, [conversationId, maybeLoadOlder, messages, scrollPositions, visible]);
 
   function rememberScroll(event: UIEvent<HTMLDivElement>) {
     const { clientHeight, scrollHeight, scrollTop } = event.currentTarget;
@@ -720,7 +820,12 @@ export function ChatPanel({
     scrollPositions.set(conversationId, {
       top: scrollTop,
       followLatest: scrollHeight - clientHeight - scrollTop <= NEAR_BOTTOM_PX,
+      anchor:
+        realtime && messageContentRef.current
+          ? findAnchor(event.currentTarget, messageContentRef.current)
+          : undefined,
     });
+    maybeLoadOlder(event.currentTarget);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
@@ -886,6 +991,7 @@ export function ChatPanel({
       </header>
 
       {realtime && <RealtimeStatusBar {...realtime} />}
+      {realtime && <HistoryErrorBar {...realtime} />}
 
       {/* Thanh tìm kiếm tin nhắn trong hội thoại */}
       {isMsgSearchOpen && (
@@ -1080,9 +1186,13 @@ export function ChatPanel({
           className="messages-content chat-thread-pop"
           ref={messageContentRef}
         >
-          <div className="date">Hôm nay</div>
+          {!realtime && <div className="date">Hôm nay</div>}
+          {notice && <div className="date" role="status">{notice}</div>}
 
-          {visibleMessages.map((msg) => {
+          {(realtime ? withDayLabels(visibleMessages) : visibleMessages).map((msg) => {
+            if ('dayLabel' in msg) {
+              return <div key={msg.id} className="date">{msg.dayLabel}</div>;
+            }
             if (msg.groupEvent) {
               return <GroupEventMessage key={msg.id} event={msg.groupEvent} time={msg.time} />;
             }
