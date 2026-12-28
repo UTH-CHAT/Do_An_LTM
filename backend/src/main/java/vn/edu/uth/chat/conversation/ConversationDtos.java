@@ -3,6 +3,8 @@ package vn.edu.uth.chat.conversation;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
+import vn.edu.uth.chat.conversation.ConversationDtos.MemberSummary;
+
 import java.time.Instant;
 import java.util.List;
 
@@ -37,6 +39,9 @@ public class ConversationDtos {
         String name,
         String type,
         Instant createdAt,
-        List<MemberSummary> members
+        List<MemberSummary> members,
+        Object lastMessage,
+        long unreadCount,
+        long lastReadSeq
     ) {}
 }

@@ -39,8 +39,6 @@ class ConversationGroupServiceTest {
     @Test
     @SuppressWarnings("unchecked")
     void createGroup_withABC_createsGroupSuccessfully() {
-        when(jdbcTemplate.queryForObject(contains("FROM users"), eq(Integer.class), anyLong()))
-            .thenReturn(1);
         when(jdbcTemplate.update(any(PreparedStatementCreator.class), any(KeyHolder.class)))
             .thenAnswer(invocation -> {
                 KeyHolder keyHolder = invocation.getArgument(1);
@@ -54,36 +52,48 @@ class ConversationGroupServiceTest {
                 new MemberSummary("1", "u1", "A"),
                 new MemberSummary("2", "u2", "B"),
                 new MemberSummary("3", "u3", "C")
-            )
+            ),
+            null,
+            0L,
+            0L
         );
         when(jdbcTemplate.query(contains("FROM conversations"), any(RowMapper.class), eq(10L)))
-            .thenReturn(List.of(new ConversationDetailResponse("10", "Nhom LTM", "GROUP", null, List.of())));
+            .thenReturn(List.of(new ConversationDetailResponse("10", "Nhom LTM", "GROUP", null, List.of(), null, 0L, 0L)));
         when(jdbcTemplate.query(contains("FROM conversation_members"), any(RowMapper.class), eq(10L)))
             .thenReturn(expectedDetail.members());
+        when(jdbcTemplate.queryForObject(contains("last_read_seq"), eq(Long.class), eq(10L), eq(1L)))
+            .thenReturn(0L);
+        when(jdbcTemplate.queryForObject(contains("FROM messages"), eq(Long.class), eq(10L)))
+            .thenReturn(0L);
 
-        ConversationDetailResponse result = service.createGroup("1", "Nhom LTM", List.of("2", "3"));
+        ConversationDetailResponse result = service.createGroup(1L, "Nhom LTM", List.of("2", "3"));
 
         assertEquals("10", result.id());
         assertEquals("GROUP", result.type());
         assertEquals(3, result.members().size());
+        assertEquals(0L, result.unreadCount());
+        assertEquals(0L, result.lastReadSeq());
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void nonMember_addMembersOrLeave_throws403Forbidden() {
-        when(jdbcTemplate.queryForList(contains("SELECT type FROM conversations"), eq(String.class), eq(10L)))
+        when(jdbcTemplate.query(contains("SELECT type FROM conversations"), any(RowMapper.class), eq(10L)))
             .thenReturn(List.of("GROUP"));
         when(jdbcTemplate.queryForObject(contains("FROM conversation_members"), eq(Integer.class), eq(10L), eq(99L)))
+            .thenReturn(0);
+        when(jdbcTemplate.update(contains("DELETE FROM conversation_members"), eq(10L), eq(99L)))
             .thenReturn(0);
 
         ResponseStatusException addEx = assertThrows(
             ResponseStatusException.class,
-            () -> service.addMembers("99", "10", List.of("4"))
+            () -> service.addMembers(99L, "10", List.of("4"))
         );
         assertEquals(HttpStatus.FORBIDDEN, addEx.getStatusCode());
 
         ResponseStatusException leaveEx = assertThrows(
             ResponseStatusException.class,
-            () -> service.leaveGroup("99", "10")
+            () -> service.leaveGroup(99L, "10")
         );
         assertEquals(HttpStatus.FORBIDDEN, leaveEx.getStatusCode());
     }
@@ -100,20 +110,24 @@ class ConversationGroupServiceTest {
                 return 1;
             });
 
-        when(jdbcTemplate.queryForList(contains("WHERE c.type = 'DIRECT'"), eq(Long.class), eq(1L), eq(2L)))
+        when(jdbcTemplate.query(contains("WHERE c.type = 'DIRECT'"), any(RowMapper.class), eq(1L), eq(2L)))
             .thenReturn(List.of())
             .thenReturn(List.of(20L));
 
         when(jdbcTemplate.query(contains("FROM conversations"), any(RowMapper.class), eq(20L)))
-            .thenReturn(List.of(new ConversationDetailResponse("20", null, "DIRECT", null, List.of())));
+            .thenReturn(List.of(new ConversationDetailResponse("20", null, "DIRECT", null, List.of(), null, 0L, 0L)));
         when(jdbcTemplate.query(contains("FROM conversation_members"), any(RowMapper.class), eq(20L)))
             .thenReturn(List.of(
                 new MemberSummary("1", "u1", "A"),
                 new MemberSummary("2", "u2", "B")
             ));
+        when(jdbcTemplate.queryForObject(contains("last_read_seq"), eq(Long.class), eq(20L), eq(1L)))
+            .thenReturn(0L);
+        when(jdbcTemplate.queryForObject(contains("FROM messages"), eq(Long.class), eq(20L)))
+            .thenReturn(0L);
 
-        var first = service.createOrGetDirect("1", "2");
-        var second = service.createOrGetDirect("1", "2");
+        var first = service.createOrGetDirect(1L, "2");
+        var second = service.createOrGetDirect(1L, "2");
 
         assertTrue(first.created());
         assertFalse(second.created());
@@ -121,13 +135,14 @@ class ConversationGroupServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void leaveGroup_asMember_deletesMemberFromConversation() {
-        when(jdbcTemplate.queryForList(contains("SELECT type FROM conversations"), eq(String.class), eq(10L)))
+        when(jdbcTemplate.query(contains("SELECT type FROM conversations"), any(RowMapper.class), eq(10L)))
             .thenReturn(List.of("GROUP"));
-        when(jdbcTemplate.queryForObject(contains("FROM conversation_members"), eq(Integer.class), eq(10L), eq(1L)))
+        when(jdbcTemplate.update(contains("DELETE FROM conversation_members"), eq(10L), eq(1L)))
             .thenReturn(1);
 
-        service.leaveGroup("1", "10");
+        service.leaveGroup(1L, "10");
 
         verify(jdbcTemplate).update(
             contains("DELETE FROM conversation_members"),
