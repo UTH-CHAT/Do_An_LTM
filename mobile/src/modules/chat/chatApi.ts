@@ -1,0 +1,333 @@
+import { apiRequest } from '@/services/api/client';
+import { AppApiError } from '@/services/api/errors';
+import type { CurrentUser } from '@/types/contracts';
+
+import { SEQ_PATTERN, compareSeq } from './messageTimeline';
+
+/**
+ * REST client cho API danh sách phòng (`W3-BE-01`) và lịch sử tin nhắn (`W3-BE-02`).
+ * Bám sát `docs/contracts/openapi.yaml` trên `dev/backend`.
+ */
+
+export interface ApiConversationMember {
+  id: string;
+  identifier: string;
+  displayName: string;
+  lastReadSeq?: string;
+}
+
+export interface ApiConversationLastMessage {
+  messageId: string;
+  senderId: string;
+  senderDisplayName: string;
+  text: string;
+  sentAt: string | null;
+}
+
+export interface ApiConversationItem {
+  id: string;
+  name: string | null;
+  type: 'DIRECT' | 'GROUP';
+  members: ApiConversationMember[];
+  lastMessage: ApiConversationLastMessage | null;
+  unreadCount?: number;
+}
+
+export interface ApiMessageItem {
+  messageId: string;
+  conversationId: string;
+  senderId: string;
+  seq: string;
+  text: string;
+  sentAt: string;
+}
+
+export interface ApiMessagePage {
+  items: ApiMessageItem[];
+  nextCursor: string | null;
+  resumeCursor?: string;
+}
+
+const DEFAULT_HISTORY_LIMIT = 50;
+const MIN_HISTORY_LIMIT = 1;
+const MAX_HISTORY_LIMIT = 100;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function parseMember(value: unknown): ApiConversationMember | null {
+  if (!isRecord(value)) return null;
+  if (
+    !isNonEmptyString(value.id) ||
+    !isNonEmptyString(value.identifier) ||
+    typeof value.displayName !== 'string'
+  ) {
+    return null;
+  }
+
+  if (value.lastReadSeq !== undefined && typeof value.lastReadSeq !== 'string') {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    identifier: value.identifier,
+    displayName: value.displayName,
+    ...(typeof value.lastReadSeq === 'string' ? { lastReadSeq: value.lastReadSeq } : {}),
+  };
+}
+
+function parseLastMessage(value: unknown): ApiConversationLastMessage | null | undefined {
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  if (
+    !isNonEmptyString(value.messageId) ||
+    !isNonEmptyString(value.senderId) ||
+    typeof value.senderDisplayName !== 'string' ||
+    typeof value.text !== 'string' ||
+    (value.sentAt !== null && typeof value.sentAt !== 'string')
+  ) {
+    return undefined;
+  }
+
+  return {
+    messageId: value.messageId,
+    senderId: value.senderId,
+    senderDisplayName: value.senderDisplayName,
+    text: value.text,
+    sentAt: value.sentAt,
+  };
+}
+
+function parseConversationItem(value: unknown): ApiConversationItem | null {
+  if (!isRecord(value)) return null;
+  if (!isNonEmptyString(value.id)) return null;
+  if (value.type !== 'DIRECT' && value.type !== 'GROUP') return null;
+  if (value.name !== null && typeof value.name !== 'string') return null;
+  if (!Array.isArray(value.members)) return null;
+
+  const members: ApiConversationMember[] = [];
+  for (const rawMember of value.members) {
+    const member = parseMember(rawMember);
+    if (!member) return null;
+    members.push(member);
+  }
+
+  const lastMessage = parseLastMessage(value.lastMessage);
+  if (lastMessage === undefined) return null;
+
+  if (value.unreadCount !== undefined) {
+    if (
+      typeof value.unreadCount !== 'number' ||
+      !Number.isInteger(value.unreadCount) ||
+      value.unreadCount < 0
+    ) {
+      return null;
+    }
+  }
+
+  return {
+    id: value.id,
+    name: value.name,
+    type: value.type,
+    members,
+    lastMessage,
+    ...(typeof value.unreadCount === 'number' ? { unreadCount: value.unreadCount } : {}),
+  };
+}
+
+function parseMessageItem(value: unknown, expectedConversationId: string): ApiMessageItem | null {
+  if (!isRecord(value)) return null;
+  if (
+    !isNonEmptyString(value.messageId) ||
+    value.conversationId !== expectedConversationId ||
+    !isNonEmptyString(value.senderId) ||
+    typeof value.seq !== 'string' ||
+    !SEQ_PATTERN.test(value.seq) ||
+    typeof value.text !== 'string' ||
+    typeof value.sentAt !== 'string'
+  ) {
+    return null;
+  }
+
+  return {
+    messageId: value.messageId,
+    conversationId: value.conversationId,
+    senderId: value.senderId,
+    seq: value.seq,
+    text: value.text,
+    sentAt: value.sentAt,
+  };
+}
+
+function clampHistoryLimit(limit?: number): number {
+  if (limit === undefined || !Number.isFinite(limit)) {
+    return DEFAULT_HISTORY_LIMIT;
+  }
+  const rounded = Math.floor(limit);
+  return Math.max(MIN_HISTORY_LIMIT, Math.min(MAX_HISTORY_LIMIT, rounded));
+}
+
+export async function fetchConversations(bearerToken: string): Promise<ApiConversationItem[]> {
+  const response = await apiRequest<unknown>('/conversations', {
+    method: 'GET',
+    bearerToken,
+  });
+
+  if (!isRecord(response.data) || !Array.isArray(response.data.items)) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: 'Dữ liệu danh sách hội thoại không đúng định dạng.',
+    });
+  }
+
+  const items: ApiConversationItem[] = [];
+  for (const rawItem of response.data.items) {
+    const item = parseConversationItem(rawItem);
+    if (!item) {
+      throw new AppApiError({
+        kind: 'invalid_response',
+        status: response.status,
+        requestId: response.requestId,
+        message: 'Dữ liệu danh sách hội thoại không đúng định dạng.',
+      });
+    }
+    items.push(item);
+  }
+
+  return items;
+}
+
+export interface FetchConversationMessagesOptions {
+  bearerToken: string;
+  limit?: number;
+  beforeCursor?: string | null;
+}
+
+export async function fetchConversationMessages(
+  conversationId: string,
+  options: FetchConversationMessagesOptions,
+): Promise<ApiMessagePage> {
+  const limit = clampHistoryLimit(options.limit);
+  const queryParts = [`limit=${encodeURIComponent(String(limit))}`];
+  if (options.beforeCursor) {
+    queryParts.push(`beforeCursor=${encodeURIComponent(options.beforeCursor)}`);
+  }
+
+  const path = `/conversations/${encodeURIComponent(conversationId)}/messages?${queryParts.join('&')}`;
+  const response = await apiRequest<unknown>(path, {
+    method: 'GET',
+    bearerToken: options.bearerToken,
+  });
+
+  if (!isRecord(response.data) || !Array.isArray(response.data.items)) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: 'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
+    });
+  }
+
+  const items: ApiMessageItem[] = [];
+  for (const rawItem of response.data.items) {
+    const item = parseMessageItem(rawItem, conversationId);
+    if (!item) {
+      throw new AppApiError({
+        kind: 'invalid_response',
+        status: response.status,
+        requestId: response.requestId,
+        message: 'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
+      });
+    }
+    items.push(item);
+  }
+
+  const nextCursor = response.data.nextCursor;
+  if (nextCursor !== null && !isNonEmptyString(nextCursor)) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: 'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
+    });
+  }
+
+  const resumeCursor = response.data.resumeCursor;
+  if (resumeCursor !== undefined && typeof resumeCursor !== 'string') {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: 'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
+    });
+  }
+
+  return {
+    items,
+    nextCursor,
+    ...(typeof resumeCursor === 'string' ? { resumeCursor } : {}),
+  };
+}
+
+export function resolveConversationDisplayName(
+  room: ApiConversationItem,
+  currentUserId: string,
+): string {
+  if (room.type === 'DIRECT') {
+    const peer = room.members.find((member) => member.id !== currentUserId);
+    if (peer) {
+      return peer.displayName.trim() || peer.identifier;
+    }
+    return room.name?.trim() || `Phòng ${room.id}`;
+  }
+
+  return room.name?.trim() || `Nhóm ${room.id}`;
+}
+
+export function resolveMemberDisplayName(
+  room: ApiConversationItem | undefined,
+  currentUser: CurrentUser | null,
+  senderId: string,
+): string {
+  if (currentUser && senderId === currentUser.id) {
+    return currentUser.displayName;
+  }
+
+  const member = room?.members.find((item) => item.id === senderId);
+  if (member) {
+    return member.displayName.trim() || member.identifier;
+  }
+
+  if (room?.lastMessage?.senderId === senderId && room.lastMessage.senderDisplayName.trim()) {
+    return room.lastMessage.senderDisplayName.trim();
+  }
+
+  return `Thành viên #${senderId}`;
+}
+
+export function getMaxOtherMemberReadSeq(
+  room: ApiConversationItem | undefined,
+  currentUserId: string,
+): string | null {
+  if (!room) return null;
+
+  let maxSeq: string | null = null;
+  for (const member of room.members) {
+    if (member.id === currentUserId) continue;
+    const seq = member.lastReadSeq;
+    if (!seq || !SEQ_PATTERN.test(seq)) continue;
+    if (maxSeq === null || compareSeq(seq, maxSeq) > 0) {
+      maxSeq = seq;
+    }
+  }
+
+  return maxSeq;
+}

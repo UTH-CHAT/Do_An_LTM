@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { getAccessToken, useAuth } from '@/modules/auth';
+import { AppApiError } from '@/services/api/errors';
 import {
   createUuid,
   openRealtimeConnection,
@@ -17,13 +18,39 @@ import {
   type RealtimeConnection,
   type RealtimeStatus,
 } from '@/services/realtime/websocket';
-import type { ChatMessageItem, ConversationSummary } from '@/types/contracts';
+import type { ConversationSummary } from '@/types/contracts';
 
-import { getRealtimeConversations, resolveSenderName } from './realtimeRooms';
+import {
+  fetchConversations,
+  getMaxOtherMemberReadSeq,
+  resolveConversationDisplayName,
+  resolveMemberDisplayName,
+  type ApiConversationItem,
+} from './chatApi';
+import {
+  createMessageHistoryManager,
+  type MessageHistoryManager,
+  type RoomHistoryState,
+} from './messageHistoryManager';
+import {
+  compareSeq,
+  dropOlderThan,
+  mergeTimelineMessages,
+  sortTimeline,
+  type TimelineMessageItem,
+} from './messageTimeline';
 
 const ACK_TIMEOUT_MS = 10_000;
 const NOTIFICATION_AUTO_DISMISS_MS = 5_000;
+const PREFETCH_CONVERSATION_LIMIT = 10;
 const NOT_READY_MESSAGE = 'Chưa kết nối được tới máy chủ. Tin nhắn chưa được gửi.';
+
+const AUTH_ERROR_CODES = new Set([
+  'ACCESS_TOKEN_EXPIRED',
+  'AUTH_TOKEN_INVALID',
+  'SESSION_REVOKED',
+  'SESSION_UNAVAILABLE',
+]);
 
 export interface MessageSendError {
   reason: string;
@@ -40,18 +67,25 @@ export interface IncomingNotification {
   sentAt: string;
 }
 
-type MessagesByConversation = Record<string, ChatMessageItem[]>;
+type MessagesByConversation = Record<string, TimelineMessageItem[]>;
 
 export interface RealtimeChatContextValue {
   status: RealtimeStatus;
   statusError: string | null;
   conversations: ConversationSummary[];
+  conversationsLoading: boolean;
+  conversationsError: string | null;
+  refreshConversations: () => Promise<void>;
   messagesByConversation: MessagesByConversation;
+  historyByConversation: Record<string, RoomHistoryState>;
+  memberCountByConversation: Record<string, number>;
   messageErrors: Record<string, MessageSendError>;
   activeNotification: IncomingNotification | null;
   dismissNotification: () => void;
   sendMessage: (conversationId: string, text: string) => string | null;
   retryMessage: (conversationId: string, messageId: string) => void;
+  loadOlderMessages: (conversationId: string) => void;
+  retryHistory: (conversationId: string) => void;
   markConversationRead: (conversationId: string) => void;
   setActiveConversation: (conversationId: string | null) => void;
   reconnect: () => void;
@@ -62,22 +96,30 @@ const RealtimeChatContext = createContext<RealtimeChatContextValue | null>(null)
 function patchMessage(
   all: MessagesByConversation,
   messageId: string,
-  patch: (item: ChatMessageItem) => ChatMessageItem,
+  patch: (item: TimelineMessageItem) => TimelineMessageItem,
 ): MessagesByConversation {
   for (const [roomId, items] of Object.entries(all)) {
     if (items.some((item) => item.messageId === messageId)) {
       return {
         ...all,
-        [roomId]: items.map((item) => (item.messageId === messageId ? patch(item) : item)),
+        [roomId]: sortTimeline(
+          items.map((item) => (item.messageId === messageId ? patch(item) : item)),
+        ),
       };
     }
   }
   return all;
 }
 
+function isAuthError(error: unknown): boolean {
+  if (!(error instanceof AppApiError)) return false;
+  return error.status === 401 || (error.code !== undefined && AUTH_ERROR_CODES.has(error.code));
+}
+
 /**
- * Quản lý kết nối WebSocket STOMP 1.2 dùng chung cho nhóm màn hình `(app)`.
- * - Tự kết nối khi đã đăng nhập, giữ xuyên suốt giữa `conversations` và `chat/[id]`.
+ * Quản lý kết nối WebSocket STOMP 1.2 và dữ liệu REST (`W3-BE-01`, `W3-BE-02`) cho nhóm `(app)`.
+ * - Tự tải danh sách hội thoại và lịch sử tin nhắn từ API sau khi đăng nhập.
+ * - Gộp mượt tin lịch sử với tin realtime theo `messageId` và `seq`, không trùng tin.
  * - Tự ngắt kết nối và xóa toàn bộ state RAM khi đăng xuất hoặc đổi tài khoản.
  */
 export function RealtimeChatProvider({ children }: PropsWithChildren) {
@@ -87,19 +129,37 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
 
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [apiRooms, setApiRooms] = useState<ApiConversationItem[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(false);
+  const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [messagesByConversation, setMessagesByConversation] = useState<MessagesByConversation>({});
+  const [historyByConversation, setHistoryByConversation] = useState<
+    Record<string, RoomHistoryState>
+  >({});
   const [messageErrors, setMessageErrors] = useState<Record<string, MessageSendError>>({});
   const [unreadByConversation, setUnreadByConversation] = useState<Record<string, number>>({});
   const [activeNotification, setActiveNotification] = useState<IncomingNotification | null>(null);
 
   const connectionRef = useRef<RealtimeConnection | null>(null);
+  const historyManagerRef = useRef<MessageHistoryManager | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
   const messagesByConversationRef = useRef<MessagesByConversation>({});
+  const apiRoomsByIdRef = useRef(new Map<string, ApiConversationItem>());
+  const conversationsLoadedRef = useRef(false);
+  const conversationsInFlightRef = useRef<Promise<void> | null>(null);
+  const deniedRoomIdsRef = useRef(new Set<string>());
   const lastSentReadReceiptRef = useRef(new Map<string, string>());
   const seenIdsRef = useRef(new Set<string>());
   const lastRequestRef = useRef(new Map<string, string>());
   const ackTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sessionGenRef = useRef(0);
+  const currentUserRef = useRef(user);
+
+  useEffect(() => {
+    currentUserRef.current = user;
+  }, [user]);
 
   const dismissNotification = useCallback(() => {
     if (notificationTimerRef.current !== null) {
@@ -137,6 +197,15 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     });
   }, []);
 
+  const confirmStored = useCallback(
+    (messageId: string) => {
+      settleAckTimer(messageId);
+      lastRequestRef.current.delete(messageId);
+      clearMessageError(messageId);
+    },
+    [clearMessageError, settleAckTimer],
+  );
+
   useEffect(() => {
     messagesByConversationRef.current = messagesByConversation;
   }, [messagesByConversation]);
@@ -161,10 +230,126 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
+  const triggerAuthExpired = useCallback(() => {
+    historyManagerRef.current?.stop();
+    connectionRef.current?.stop();
+    setSessionExpired(true);
+    setStatusError('Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.');
+    void refreshUser();
+  }, [refreshUser]);
+
+  const refreshConversations = useCallback(async () => {
+    if (conversationsInFlightRef.current) {
+      return conversationsInFlightRef.current;
+    }
+
+    const activeUser = currentUserRef.current;
+    const token = getAccessToken();
+    if (!activeUser || !token) {
+      return;
+    }
+
+    const generation = sessionGenRef.current;
+    setConversationsLoading(true);
+    setConversationsError(null);
+
+    const request = (async () => {
+      try {
+        const items = await fetchConversations(token);
+        if (sessionGenRef.current !== generation) return;
+
+        const nextRoomsMap = new Map(items.map((room) => [room.id, room]));
+        apiRoomsByIdRef.current = nextRoomsMap;
+        conversationsLoadedRef.current = true;
+        setApiRooms(items);
+        setConversationsError(null);
+
+        setUnreadByConversation((prev) => {
+          const next = { ...prev };
+          for (const room of items) {
+            if (activeConversationIdRef.current === room.id) {
+              next[room.id] = 0;
+            } else if (typeof room.unreadCount === 'number' && prev[room.id] === undefined) {
+              next[room.id] = room.unreadCount;
+            }
+          }
+          return next;
+        });
+
+        // Cập nhật lại tên người gửi và trạng thái Đã xem cho các tin nhắn đã nhận trước khi API phòng về.
+        setMessagesByConversation((all) => {
+          let changed = false;
+          const next: MessagesByConversation = { ...all };
+          for (const [roomId, msgs] of Object.entries(all)) {
+            const room = nextRoomsMap.get(roomId);
+            if (!room || msgs.length === 0) continue;
+            const maxOtherReadSeq = getMaxOtherMemberReadSeq(room, activeUser.id);
+            let roomChanged = false;
+            const updatedMsgs = msgs.map((msg) => {
+              let nextMsg = msg;
+              if (!msg.isOwn) {
+                const resolved = resolveMemberDisplayName(room, activeUser, msg.senderId);
+                if (resolved !== msg.senderName && (!msg.senderName || msg.senderName.startsWith('Thành viên #'))) {
+                  nextMsg = { ...nextMsg, senderName: resolved };
+                  roomChanged = true;
+                }
+              } else if (
+                msg.status === 'SENT_SERVER' &&
+                msg.seq &&
+                maxOtherReadSeq &&
+                compareSeq(msg.seq, maxOtherReadSeq) <= 0
+              ) {
+                nextMsg = { ...nextMsg, status: 'READ' };
+                roomChanged = true;
+              }
+              return nextMsg;
+            });
+            if (roomChanged) {
+              next[roomId] = updatedMsgs;
+              changed = true;
+            }
+          }
+          if (!changed) return all;
+          messagesByConversationRef.current = next;
+          return next;
+        });
+
+        const manager = historyManagerRef.current;
+        if (manager) {
+          const activeId = activeConversationIdRef.current;
+          if (activeId && nextRoomsMap.has(activeId)) {
+            manager.ensureLoaded(activeId);
+          }
+          for (const room of items.slice(0, PREFETCH_CONVERSATION_LIMIT)) {
+            manager.ensureLoaded(room.id);
+          }
+        }
+      } catch (error) {
+        if (sessionGenRef.current !== generation) return;
+        if (isAuthError(error)) {
+          triggerAuthExpired();
+          return;
+        }
+        setConversationsError('Không tải được danh sách hội thoại. Vui lòng thử lại.');
+      } finally {
+        if (sessionGenRef.current === generation) {
+          setConversationsLoading(false);
+          conversationsInFlightRef.current = null;
+        }
+      }
+    })();
+
+    conversationsInFlightRef.current = request;
+    return request;
+  }, [triggerAuthExpired]);
+
   useEffect(() => {
     const ackTimers = ackTimersRef.current;
+    sessionGenRef.current += 1;
 
     if (!isAuthenticated || !user || !userId || !userIdentifier) {
+      historyManagerRef.current?.stop();
+      historyManagerRef.current = null;
       connectionRef.current?.stop();
       connectionRef.current = null;
       ackTimers.forEach((timer) => clearTimeout(timer));
@@ -172,11 +357,20 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       seenIdsRef.current.clear();
       lastRequestRef.current.clear();
       lastSentReadReceiptRef.current.clear();
+      deniedRoomIdsRef.current.clear();
+      apiRoomsByIdRef.current.clear();
+      conversationsLoadedRef.current = false;
+      conversationsInFlightRef.current = null;
       activeConversationIdRef.current = null;
       dismissNotification();
+      setApiRooms([]);
+      setConversationsLoading(false);
+      setConversationsError(null);
       setMessagesByConversation({});
+      setHistoryByConversation({});
       setMessageErrors({});
       setUnreadByConversation({});
+      setSessionExpired(false);
       setStatus('connecting');
       setStatusError(null);
       return;
@@ -188,29 +382,109 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     seenIdsRef.current.clear();
     lastRequestRef.current.clear();
     lastSentReadReceiptRef.current.clear();
+    deniedRoomIdsRef.current.clear();
+    apiRoomsByIdRef.current.clear();
+    conversationsLoadedRef.current = false;
+    conversationsInFlightRef.current = null;
     dismissNotification();
+    setApiRooms([]);
+    setConversationsError(null);
     setMessagesByConversation({});
+    setHistoryByConversation({});
     setMessageErrors({});
     setUnreadByConversation({});
+    setSessionExpired(false);
     setStatusError(null);
 
-    const userRooms = getRealtimeConversations(user);
-    const roomsById = new Map(userRooms.map((room) => [room.id, room]));
-    const allowedRoomIds = new Set(roomsById.keys());
+    const historyManager = createMessageHistoryManager({
+      getAccessToken,
+      handlers: {
+        onMessages(conversationId, items, startsOver) {
+          items.forEach((item) => confirmStored(item.messageId));
+          const room = apiRoomsByIdRef.current.get(conversationId);
+          const maxOtherReadSeq = getMaxOtherMemberReadSeq(room, user.id);
+
+          const mapped: TimelineMessageItem[] = items.map((item) => {
+            const isOwn = item.senderId === user.id;
+            const isRead = Boolean(
+              isOwn && maxOtherReadSeq && compareSeq(item.seq, maxOtherReadSeq) <= 0,
+            );
+            return {
+              messageId: item.messageId,
+              conversationId: item.conversationId,
+              senderId: item.senderId,
+              senderName: resolveMemberDisplayName(room, user, item.senderId),
+              seq: item.seq,
+              text: item.text,
+              sentAt: item.sentAt,
+              status: isRead ? 'READ' : 'SENT_SERVER',
+              isOwn,
+            };
+          });
+
+          setMessagesByConversation((all) => {
+            const known = all[conversationId] ?? [];
+            const kept = startsOver && mapped[0] ? dropOlderThan(known, mapped[0]) : known;
+            const merged = mergeTimelineMessages(kept, mapped);
+            const next = {
+              ...all,
+              [conversationId]: merged,
+            };
+            messagesByConversationRef.current = next;
+            return next;
+          });
+
+          if (deniedRoomIdsRef.current.delete(conversationId)) {
+            historyManager.refresh(conversationId);
+          }
+
+          if (activeConversationIdRef.current === conversationId) {
+            sendLatestReadReceipt(conversationId);
+          }
+        },
+        onState(conversationId, state) {
+          setHistoryByConversation((prev) => ({
+            ...prev,
+            [conversationId]: state,
+          }));
+        },
+        onDenied(conversationId) {
+          deniedRoomIdsRef.current.add(conversationId);
+          setMessagesByConversation((all) => {
+            const next = { ...all, [conversationId]: [] };
+            messagesByConversationRef.current = next;
+            return next;
+          });
+          setUnreadByConversation((all) => ({ ...all, [conversationId]: 0 }));
+        },
+        onAuthRequired() {
+          triggerAuthExpired();
+        },
+      },
+    });
+    historyManagerRef.current = historyManager;
+
+    void refreshConversations();
 
     const connection = openRealtimeConnection({
       getAccessToken,
       onStatus(nextStatus, detail) {
         setStatus(nextStatus);
         setStatusError(detail ?? null);
-        if (nextStatus === 'ready' && activeConversationIdRef.current) {
-          sendLatestReadReceipt(activeConversationIdRef.current);
+        if (nextStatus === 'ready') {
+          if (activeConversationIdRef.current) {
+            sendLatestReadReceipt(activeConversationIdRef.current);
+          }
+          historyManager.refresh();
+          if (!conversationsLoadedRef.current) {
+            void refreshConversations();
+          }
         } else if (nextStatus === 'auth-required') {
-          void refreshUser();
+          triggerAuthExpired();
         }
       },
       onReceipt(receipt) {
-        if (!allowedRoomIds.has(receipt.conversationId) || receipt.userId === user.id) {
+        if (deniedRoomIdsRef.current.has(receipt.conversationId) || receipt.userId === user.id) {
           return;
         }
         setMessagesByConversation((all) => {
@@ -228,20 +502,26 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
             return item;
           });
           if (!changed) return all;
-          return { ...all, [receipt.conversationId]: nextItems };
+          const next = { ...all, [receipt.conversationId]: nextItems };
+          messagesByConversationRef.current = next;
+          return next;
         });
       },
-      onAck(messageId, conversationId) {
-        settleAckTimer(messageId);
-        lastRequestRef.current.delete(messageId);
-        clearMessageError(messageId);
-        setMessagesByConversation((all) =>
-          patchMessage(all, messageId, (item) =>
+      onAck(messageId, conversationId, storedAt) {
+        confirmStored(messageId);
+        setMessagesByConversation((all) => {
+          const next = patchMessage(all, messageId, (item) =>
             item.isOwn && item.conversationId === conversationId
-              ? { ...item, status: 'SENT_SERVER' }
+              ? {
+                  ...item,
+                  sentAt: storedAt ?? item.sentAt,
+                  status: item.status === 'READ' ? 'READ' : 'SENT_SERVER',
+                }
               : item,
-          ),
-        );
+          );
+          messagesByConversationRef.current = next;
+          return next;
+        });
       },
       onError(error) {
         const entry = Array.from(lastRequestRef.current.entries()).find(
@@ -259,17 +539,21 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
         );
       },
       onMessage(incoming) {
-        if (
-          !allowedRoomIds.has(incoming.conversationId) ||
-          seenIdsRef.current.has(incoming.messageId)
-        ) {
+        if (deniedRoomIdsRef.current.has(incoming.conversationId)) {
           return;
         }
-        seenIdsRef.current.add(incoming.messageId);
 
+        const alreadySeen = seenIdsRef.current.has(incoming.messageId);
+        const alreadyInList = (messagesByConversationRef.current[incoming.conversationId] ?? []).some(
+          (msg) => msg.messageId === incoming.messageId,
+        );
+        seenIdsRef.current.add(incoming.messageId);
+        confirmStored(incoming.messageId);
+
+        const room = apiRoomsByIdRef.current.get(incoming.conversationId);
         const isOwn = incoming.senderId === user.id;
-        const senderName = resolveSenderName(user, incoming.conversationId, incoming.senderId);
-        const item: ChatMessageItem = {
+        const senderName = resolveMemberDisplayName(room, user, incoming.senderId);
+        const item: TimelineMessageItem = {
           messageId: incoming.messageId,
           conversationId: incoming.conversationId,
           senderId: incoming.senderId,
@@ -281,13 +565,19 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
         };
 
         setMessagesByConversation((all) => {
+          const merged = mergeTimelineMessages(all[incoming.conversationId] ?? [], [item]);
           const next = {
             ...all,
-            [incoming.conversationId]: [...(all[incoming.conversationId] ?? []), item],
+            [incoming.conversationId]: merged,
           };
           messagesByConversationRef.current = next;
           return next;
         });
+
+        // Có tin từ phòng mới chưa nằm trong danh sách local thì tải lại danh sách phòng từ API.
+        if (!room && conversationsLoadedRef.current) {
+          void refreshConversations();
+        }
 
         if (!isOwn && activeConversationIdRef.current === incoming.conversationId) {
           const sent = connectionRef.current?.sendReadReceipt(
@@ -297,18 +587,24 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
           if (sent) {
             lastSentReadReceiptRef.current.set(incoming.conversationId, incoming.messageId);
           }
-        } else if (!isOwn && activeConversationIdRef.current !== incoming.conversationId) {
+        } else if (
+          !alreadySeen &&
+          !alreadyInList &&
+          !isOwn &&
+          activeConversationIdRef.current !== incoming.conversationId
+        ) {
           setUnreadByConversation((all) => ({
             ...all,
             [incoming.conversationId]: (all[incoming.conversationId] ?? 0) + 1,
           }));
 
-          const room = roomsById.get(incoming.conversationId);
           showNotification({
             id: incoming.messageId,
             conversationId: incoming.conversationId,
-            conversationName: room?.name ?? `Phòng ${incoming.conversationId}`,
-            isGroup: room?.isGroup ?? false,
+            conversationName: room
+              ? resolveConversationDisplayName(room, user.id)
+              : `Phòng ${incoming.conversationId}`,
+            isGroup: room?.type === 'GROUP',
             senderName,
             text: incoming.text,
             sentAt: incoming.sentAt,
@@ -320,6 +616,8 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     connectionRef.current = connection;
 
     return () => {
+      historyManager.stop();
+      historyManagerRef.current = null;
       connection.stop();
       connectionRef.current = null;
       ackTimers.forEach((timer) => clearTimeout(timer));
@@ -334,12 +632,13 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     user,
     userId,
     userIdentifier,
-    refreshUser,
+    confirmStored,
     settleAckTimer,
-    clearMessageError,
     dismissNotification,
     showNotification,
     sendLatestReadReceipt,
+    refreshConversations,
+    triggerAuthExpired,
   ]);
 
   const transmit = useCallback(
@@ -391,7 +690,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       }
 
       seenIdsRef.current.add(messageId);
-      const optimisticMessage: ChatMessageItem = {
+      const optimisticMessage: TimelineMessageItem = {
         messageId,
         conversationId,
         senderId: user.id,
@@ -402,10 +701,15 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
         isOwn: true,
       };
 
-      setMessagesByConversation((all) => ({
-        ...all,
-        [conversationId]: [...(all[conversationId] ?? []), optimisticMessage],
-      }));
+      setMessagesByConversation((all) => {
+        const merged = mergeTimelineMessages(all[conversationId] ?? [], [optimisticMessage]);
+        const next = {
+          ...all,
+          [conversationId]: merged,
+        };
+        messagesByConversationRef.current = next;
+        return next;
+      });
       return null;
     },
     [transmit, user],
@@ -429,6 +733,14 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     [clearMessageError, messageErrors, messagesByConversation, transmit],
   );
 
+  const loadOlderMessages = useCallback((conversationId: string) => {
+    historyManagerRef.current?.loadOlder(conversationId);
+  }, []);
+
+  const retryHistory = useCallback((conversationId: string) => {
+    historyManagerRef.current?.retry(conversationId);
+  }, []);
+
   const markConversationRead = useCallback((conversationId: string) => {
     setUnreadByConversation((all) => {
       if (!all[conversationId]) return all;
@@ -436,76 +748,118 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     });
   }, []);
 
-  const setActiveConversation = useCallback((conversationId: string | null) => {
-    activeConversationIdRef.current = conversationId;
-    if (conversationId) {
-      setUnreadByConversation((all) => {
-        if (!all[conversationId]) return all;
-        return { ...all, [conversationId]: 0 };
-      });
-      setActiveNotification((current) => {
-        if (current?.conversationId !== conversationId) return current;
-        if (notificationTimerRef.current !== null) {
-          clearTimeout(notificationTimerRef.current);
-          notificationTimerRef.current = null;
-        }
-        return null;
-      });
-      sendLatestReadReceipt(conversationId);
-    }
-  }, [sendLatestReadReceipt]);
+  const setActiveConversation = useCallback(
+    (conversationId: string | null) => {
+      activeConversationIdRef.current = conversationId;
+      if (conversationId) {
+        setUnreadByConversation((all) => {
+          if (!all[conversationId]) return all;
+          return { ...all, [conversationId]: 0 };
+        });
+        setActiveNotification((current) => {
+          if (current?.conversationId !== conversationId) return current;
+          if (notificationTimerRef.current !== null) {
+            clearTimeout(notificationTimerRef.current);
+            notificationTimerRef.current = null;
+          }
+          return null;
+        });
+        historyManagerRef.current?.ensureLoaded(conversationId);
+        sendLatestReadReceipt(conversationId);
+      }
+    },
+    [sendLatestReadReceipt],
+  );
 
   const reconnect = useCallback(() => {
     setStatusError(null);
     connectionRef.current?.reconnect();
   }, []);
 
-  const baseConversations = useMemo(() => getRealtimeConversations(user), [user]);
+  const memberCountByConversation = useMemo<Record<string, number>>(() => {
+    const counts: Record<string, number> = {};
+    for (const room of apiRooms) {
+      counts[room.id] = room.members.length;
+    }
+    return counts;
+  }, [apiRooms]);
 
-  const conversations = useMemo<ConversationSummary[]>(
-    () =>
-      baseConversations.map((room) => {
-        const items = messagesByConversation[room.id] ?? [];
-        const last = items[items.length - 1];
-        return {
-          ...room,
-          unreadCount: unreadByConversation[room.id] ?? 0,
-          ...(last
-            ? {
-                lastMessagePreview: `${last.isOwn ? 'Bạn' : last.senderName ?? 'Thành viên'}: ${last.text}`,
-                lastMessageAt: last.sentAt,
-              }
-            : {}),
-        };
-      }),
-    [baseConversations, messagesByConversation, unreadByConversation],
-  );
+  const conversations = useMemo<ConversationSummary[]>(() => {
+    if (!user) return [];
+
+    return apiRooms.map((room) => {
+      const items = messagesByConversation[room.id] ?? [];
+      const latestConfirmed =
+        items.filter((msg) => msg.status !== 'ERROR').pop() ?? items[items.length - 1];
+
+      let lastMessagePreview = 'Chưa có tin nhắn';
+      let lastMessageAt: string | undefined;
+
+      if (latestConfirmed) {
+        const senderLabel = latestConfirmed.isOwn
+          ? 'Bạn'
+          : latestConfirmed.senderName ?? resolveMemberDisplayName(room, user, latestConfirmed.senderId);
+        lastMessagePreview = `${senderLabel}: ${latestConfirmed.text}`;
+        lastMessageAt = latestConfirmed.sentAt;
+      } else if (room.lastMessage) {
+        const senderLabel =
+          room.lastMessage.senderId === user.id ? 'Bạn' : room.lastMessage.senderDisplayName;
+        lastMessagePreview = `${senderLabel}: ${room.lastMessage.text}`;
+        lastMessageAt = room.lastMessage.sentAt ?? undefined;
+      }
+
+      return {
+        id: room.id,
+        name: resolveConversationDisplayName(room, user.id),
+        isGroup: room.type === 'GROUP',
+        lastMessagePreview,
+        lastMessageAt,
+        unreadCount: unreadByConversation[room.id] ?? room.unreadCount ?? 0,
+      };
+    });
+  }, [apiRooms, messagesByConversation, unreadByConversation, user]);
+
+  const effectiveStatus: RealtimeStatus = sessionExpired ? 'auth-required' : status;
 
   const value = useMemo<RealtimeChatContextValue>(
     () => ({
-      status,
+      status: effectiveStatus,
       statusError,
       conversations,
+      conversationsLoading,
+      conversationsError,
+      refreshConversations,
       messagesByConversation,
+      historyByConversation,
+      memberCountByConversation,
       messageErrors,
       activeNotification,
       dismissNotification,
       sendMessage,
       retryMessage,
+      loadOlderMessages,
+      retryHistory,
       markConversationRead,
       setActiveConversation,
       reconnect,
     }),
     [
-      status,
+      effectiveStatus,
       statusError,
       conversations,
+      conversationsLoading,
+      conversationsError,
+      refreshConversations,
       messagesByConversation,
+      historyByConversation,
+      memberCountByConversation,
       messageErrors,
       activeNotification,
       dismissNotification,
       sendMessage,
       retryMessage,
+      loadOlderMessages,
+      retryHistory,
       markConversationRead,
       setActiveConversation,
       reconnect,

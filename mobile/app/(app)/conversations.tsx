@@ -10,10 +10,10 @@ import {
 } from '@/modules/chat';
 
 /**
- * Route màn hình chính / danh sách hội thoại (W2-AND-04 / W2-IOS-03 / W2-IOS-04).
+ * Route màn hình chính / danh sách hội thoại (`W2-AND-04` / `W3-IOS-02`).
  * - Hiển thị tên người dùng đang đăng nhập (xác nhận lại qua `GET /api/v1/users/me`).
  * - Nút Đăng xuất xóa sạch token (RAM + SecureStore), ngắt WebSocket và quay về `/(auth)/login`.
- * - Hiển thị phòng 101 (1–1 giữa A và B) và phòng 103 (nhóm A, B, C) nối WebSocket thật.
+ * - Lấy danh sách phòng chat từ `GET /api/v1/conversations` và đồng bộ realtime STOMP 1.2.
  */
 export default function ConversationsRoute() {
   const router = useRouter();
@@ -22,6 +22,9 @@ export default function ConversationsRoute() {
     status,
     statusError,
     conversations,
+    conversationsLoading,
+    conversationsError,
+    refreshConversations,
     markConversationRead,
     reconnect,
   } = useRealtimeChat();
@@ -44,9 +47,7 @@ export default function ConversationsRoute() {
     router.replace('/(auth)/login');
   }
 
-  const subtitle = user
-    ? `${user.displayName} (${user.identifier})`
-    : 'UTH CHAT · Phòng 101 & 103';
+  const subtitle = user ? `${user.displayName} (${user.identifier})` : 'UTH CHAT';
 
   return (
     <ConversationListScreen
@@ -54,6 +55,15 @@ export default function ConversationsRoute() {
       subtitle={subtitle}
       realtimeStatus={status}
       realtimeError={statusError}
+      loading={conversationsLoading && conversations.length === 0}
+      refreshing={conversationsLoading && conversations.length > 0}
+      error={conversationsError}
+      onRefresh={() => {
+        void refreshConversations();
+      }}
+      onRetry={() => {
+        void refreshConversations();
+      }}
       onReconnect={reconnect}
       headerRight={
         <AppButton
