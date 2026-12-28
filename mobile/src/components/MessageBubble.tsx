@@ -14,6 +14,7 @@ export interface MessageBubbleProps {
 const STATUS_LABEL: Record<MessageStatus, string> = {
   LOCAL_PENDING: 'Đang gửi...',
   SENT_SERVER: 'Đã gửi',
+  READ: 'Đã xem',
   ERROR: 'Gửi lỗi',
 };
 
@@ -29,6 +30,7 @@ export function MessageBubble({
   senderName,
 }: MessageBubbleProps) {
   const isError = isOwn && status === 'ERROR';
+  const isRead = isOwn && status === 'READ';
 
   return (
     <View style={[styles.container, isOwn ? styles.alignRight : styles.alignLeft]}>
@@ -51,7 +53,13 @@ export function MessageBubble({
       <View style={styles.metaRow}>
         {sentAtLabel ? <Text style={styles.meta}>{sentAtLabel}</Text> : null}
         {isOwn && status ? (
-          <Text style={[styles.meta, isError ? styles.errorMeta : null]}>
+          <Text
+            style={[
+              styles.meta,
+              isRead ? styles.readMeta : null,
+              isError ? styles.errorMeta : null,
+            ]}
+          >
             {STATUS_LABEL[status]}
           </Text>
         ) : null}
@@ -115,6 +123,10 @@ const styles = StyleSheet.create({
   meta: {
     fontSize: 11,
     color: '#829395',
+  },
+  readMeta: {
+    color: '#24615F',
+    fontWeight: '600',
   },
   errorMeta: {
     color: colors.danger,

@@ -94,6 +94,8 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
 
   const connectionRef = useRef<RealtimeConnection | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
+  const messagesByConversationRef = useRef<MessagesByConversation>({});
+  const lastSentReadReceiptRef = useRef(new Map<string, string>());
   const seenIdsRef = useRef(new Set<string>());
   const lastRequestRef = useRef(new Map<string, string>());
   const ackTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -136,6 +138,30 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
+    messagesByConversationRef.current = messagesByConversation;
+  }, [messagesByConversation]);
+
+  const sendLatestReadReceipt = useCallback((conversationId: string) => {
+    const items = messagesByConversationRef.current[conversationId];
+    if (!items || items.length === 0) return;
+
+    let latestOtherMessageId: string | null = null;
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      if (!items[i].isOwn) {
+        latestOtherMessageId = items[i].messageId;
+        break;
+      }
+    }
+    if (!latestOtherMessageId) return;
+    if (lastSentReadReceiptRef.current.get(conversationId) === latestOtherMessageId) return;
+
+    const sent = connectionRef.current?.sendReadReceipt(conversationId, latestOtherMessageId);
+    if (sent) {
+      lastSentReadReceiptRef.current.set(conversationId, latestOtherMessageId);
+    }
+  }, []);
+
+  useEffect(() => {
     const ackTimers = ackTimersRef.current;
 
     if (!isAuthenticated || !user || !userId || !userIdentifier) {
@@ -145,6 +171,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       ackTimers.clear();
       seenIdsRef.current.clear();
       lastRequestRef.current.clear();
+      lastSentReadReceiptRef.current.clear();
       activeConversationIdRef.current = null;
       dismissNotification();
       setMessagesByConversation({});
@@ -160,6 +187,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     ackTimers.clear();
     seenIdsRef.current.clear();
     lastRequestRef.current.clear();
+    lastSentReadReceiptRef.current.clear();
     dismissNotification();
     setMessagesByConversation({});
     setMessageErrors({});
@@ -175,9 +203,33 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       onStatus(nextStatus, detail) {
         setStatus(nextStatus);
         setStatusError(detail ?? null);
-        if (nextStatus === 'auth-required') {
+        if (nextStatus === 'ready' && activeConversationIdRef.current) {
+          sendLatestReadReceipt(activeConversationIdRef.current);
+        } else if (nextStatus === 'auth-required') {
           void refreshUser();
         }
+      },
+      onReceipt(receipt) {
+        if (!allowedRoomIds.has(receipt.conversationId) || receipt.userId === user.id) {
+          return;
+        }
+        setMessagesByConversation((all) => {
+          const items = all[receipt.conversationId];
+          if (!items || items.length === 0) return all;
+          const targetIdx = items.findIndex((item) => item.messageId === receipt.messageId);
+          if (targetIdx === -1) return all;
+
+          let changed = false;
+          const nextItems = items.map((item, idx) => {
+            if (idx <= targetIdx && item.isOwn && item.status === 'SENT_SERVER') {
+              changed = true;
+              return { ...item, status: 'READ' as const };
+            }
+            return item;
+          });
+          if (!changed) return all;
+          return { ...all, [receipt.conversationId]: nextItems };
+        });
       },
       onAck(messageId, conversationId) {
         settleAckTimer(messageId);
@@ -233,7 +285,15 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
           [incoming.conversationId]: [...(all[incoming.conversationId] ?? []), item],
         }));
 
-        if (!isOwn && activeConversationIdRef.current !== incoming.conversationId) {
+        if (!isOwn && activeConversationIdRef.current === incoming.conversationId) {
+          const sent = connectionRef.current?.sendReadReceipt(
+            incoming.conversationId,
+            incoming.messageId,
+          );
+          if (sent) {
+            lastSentReadReceiptRef.current.set(incoming.conversationId, incoming.messageId);
+          }
+        } else if (!isOwn && activeConversationIdRef.current !== incoming.conversationId) {
           setUnreadByConversation((all) => ({
             ...all,
             [incoming.conversationId]: (all[incoming.conversationId] ?? 0) + 1,
@@ -275,6 +335,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     clearMessageError,
     dismissNotification,
     showNotification,
+    sendLatestReadReceipt,
   ]);
 
   const transmit = useCallback(
@@ -369,7 +430,8 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       if (!all[conversationId]) return all;
       return { ...all, [conversationId]: 0 };
     });
-  }, []);
+    sendLatestReadReceipt(conversationId);
+  }, [sendLatestReadReceipt]);
 
   const setActiveConversation = useCallback((conversationId: string | null) => {
     activeConversationIdRef.current = conversationId;
@@ -386,8 +448,9 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
         }
         return null;
       });
+      sendLatestReadReceipt(conversationId);
     }
-  }, []);
+  }, [sendLatestReadReceipt]);
 
   const reconnect = useCallback(() => {
     setStatusError(null);
