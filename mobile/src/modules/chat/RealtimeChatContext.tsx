@@ -280,10 +280,14 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
           isOwn,
         };
 
-        setMessagesByConversation((all) => ({
-          ...all,
-          [incoming.conversationId]: [...(all[incoming.conversationId] ?? []), item],
-        }));
+        setMessagesByConversation((all) => {
+          const next = {
+            ...all,
+            [incoming.conversationId]: [...(all[incoming.conversationId] ?? []), item],
+          };
+          messagesByConversationRef.current = next;
+          return next;
+        });
 
         if (!isOwn && activeConversationIdRef.current === incoming.conversationId) {
           const sent = connectionRef.current?.sendReadReceipt(
@@ -430,8 +434,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       if (!all[conversationId]) return all;
       return { ...all, [conversationId]: 0 };
     });
-    sendLatestReadReceipt(conversationId);
-  }, [sendLatestReadReceipt]);
+  }, []);
 
   const setActiveConversation = useCallback((conversationId: string | null) => {
     activeConversationIdRef.current = conversationId;
