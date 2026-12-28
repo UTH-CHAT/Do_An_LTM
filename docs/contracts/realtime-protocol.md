@@ -13,7 +13,7 @@ Nguồn yêu cầu là SRS §2, §3.2, §3.6, §6–§8 và kế hoạch tuần 
 | CONNECTED | Chỉ trả sau khi xác minh access JWT và phiên/tài khoản. Frame gồm `version:1.2` và `heart-beat:10000,10000`. Client mới bắt đầu SUBSCRIBE/SEND sau CONNECTED. |
 | Xác thực | Dùng header STOMP trên CONNECT cho cả Web và Mobile. Backend gắn Principal từ phiên đã xác thực, kiểm tra chữ ký và claims theo REST contract. Không truyền JWT trong URL. Quá hạn, bị thu hồi phiên hoặc khóa tài khoản thì chặn giao dịch mới và đóng socket. |
 | SUBSCRIBE | `destination:/user/queue/realtime`, `id:realtime-1`, `ack:auto`. Chỉ cho subscribe queue người dùng hiện tại. Sau SUBSCRIBE, gửi PING và chờ PONG khớp trên queue riêng trước khi SEND tin. Spring simple broker dùng cho tuần 2 không hỗ trợ STOMP RECEIPT. |
-| SEND | Tin văn bản gửi đến `/app/realtime/messages`, PING đến `/app/realtime/ping`. Dùng `content-type:application/json`. Client chỉ SEND hai đích này. Backend kiểm tra ánh xạ destination/type. |
+| SEND | Tin văn bản gửi đến `/app/realtime/messages`, PING đến `/app/realtime/ping`, đánh dấu đã đọc (`RECEIPT_UPDATE`) đến `/app/realtime/receipts`. Dùng `content-type:application/json`. Client chỉ SEND các đích này. Backend kiểm tra ánh xạ destination/type. |
 | Phân quyền | Mỗi SEND xác minh trạng thái phiên, hội thoại hoạt động và membership hiện hành. Mỗi lần phát, Backend chỉ định tuyến tới người có quyền ở thời điểm gửi, kể cả khi họ vẫn giữ subscription cũ. Không mở topic hội thoại công khai. Vai trò ADMIN/SYSTEM_ADMIN không cấp quyền đọc hội thoại riêng. |
 | Kích thước | Tối đa 4.000 Unicode code point cho `payload.text` và 32 KiB UTF-8 cho JSON body trước parse. Phải có ít nhất một ký tự khác khoảng trắng. Giới hạn frame WebSocket ở tầng transport cần đủ phần header cho body hợp lệ. Không chuyển tệp qua WebSocket. |
 | Origin | Chỉ chấp nhận Origin Web khớp danh sách origin triển khai, kiểm ngay từ handshake. Native có thể không có Origin và vẫn phải xác thực CONNECT. Thay Origin không thay thế xác thực. |
@@ -66,6 +66,7 @@ Dùng [schema Envelope](asyncapi-envelope.schema.json). `protocolVersion` là ch
 | `ACK_PERSISTED` | Peer nhận → peer gửi qua RTCDataChannel, sau khi lưu bền vững tại peer. Backend từ chối loại này qua STOMP. | M / mốc P2P sau tuần 2 |
 | `ERROR` | Backend → session gửi qua queue riêng. Trả `code`, thông báo an toàn và `retryable`. `retryAfterSeconds` có khi rate limit. | M / tuần 2 |
 | `PING` / `PONG` | Client → `/app/realtime/ping`, Backend → session đó. Cùng `requestId`, `payload: {}`, không có `messageId`. | M / tuần 2 |
+| `RECEIPT_UPDATE` | Client → `/app/realtime/receipts` với `payload: {"status": "READ"}`. Backend kiểm quyền thành viên, kiểm tin thuộc hội thoại, tiến `conversation_members.last_read_seq` một cách đơn điệu (idempotent) và commit DB trước khi phát tới các thành viên còn lại (và các tab/thiết bị khác của người đọc, loại trừ session vừa gửi) kèm `userId` và `occurredAt` do server gắn. | M / tuần 3 (W3-BE-06) |
 
 Backend xác thực quyền trước kiểm tra trùng và kiểm tra membership còn hiệu lực trong đường ghi để tránh gửi song song với thao tác loại thành viên. Kiểm tra `client_msg_id` có unique ở DB. Nếu cùng UUID, sender, hội thoại và nội dung nguyên văn, chỉ có một dòng tin nhắn, client nhận ACK từ kết quả đã lưu. Nếu bất kỳ thành phần nào khác, trả `MESSAGE_ID_CONFLICT` hoặc lỗi quyền tương ứng và không tiết lộ bản ghi cũ. Hai request song song dùng cùng quy tắc. Thành viên nhận gộp sự kiện trùng theo `messageId`. Một commit DB có thể thành công dù fanout thất bại. Chống mất sự kiện giữa commit và publish cần transactional outbox hoặc cơ chế phục hồi tương đương, nằm trong backlog. ACK vẫn chỉ phản ánh kết quả lưu.
 
@@ -184,7 +185,20 @@ Ví dụ receipt `DELIVERED` (backlog, chỉ theo Envelope gốc):
 }
 ```
 
-Ví dụ receipt `READ` (backlog, chỉ theo Envelope gốc):
+Client → server, SEND `RECEIPT_UPDATE` tới `/app/realtime/receipts` (tuần 3, W3-BE-06):
+
+```json
+{
+  "protocolVersion": "1.0",
+  "type": "RECEIPT_UPDATE",
+  "requestId": "f2d2ed29-063c-425e-8866-5145d5331bc4",
+  "messageId": "658504f1-53d7-4b08-a24d-43299013ff58",
+  "conversationId": "101",
+  "payload": {"status": "READ"}
+}
+```
+
+Server → các thành viên (và tab/thiết bị khác của người đọc, trừ session vừa gửi), `RECEIPT_UPDATE`:
 
 ```json
 {

@@ -149,9 +149,10 @@ class ConversationListTests extends IntegrationTest {
 		List<Map<String, Object>> members101 = (List<Map<String, Object>>) room101.get("members");
 		assertThat(members101).extracting(m -> m.get("id"))
 			.containsExactly(userA.getId().toString(), userB.getId().toString());
-		assertThat(members101.get(0)).containsOnlyKeys("id", "identifier", "displayName")
+		assertThat(members101.get(0)).containsOnlyKeys("id", "identifier", "displayName", "lastReadSeq")
 			.containsEntry("identifier", userA.getUsername())
-			.containsEntry("displayName", "Sinh viên A");
+			.containsEntry("displayName", "Sinh viên A")
+			.containsEntry("lastReadSeq", "0");
 
 		Map<String, Object> room103ForA = itemsA.get(1);
 		assertThat(room103ForA.get("type")).isEqualTo("GROUP");
@@ -236,19 +237,23 @@ class ConversationListTests extends IntegrationTest {
 		assertThat(itemsB1.get(0)).containsEntry("id", "101").containsEntry("unreadCount", 2);
 		assertThat(itemsB1.get(1)).containsEntry("id", "103").containsEntry("unreadCount", 0);
 
-		// B đọc tới tin seq = 1: còn lại 1 tin chưa đọc (seq = 2).
+		// B đọc tới tin seq = 1: còn lại 1 tin chưa đọc (seq = 2) và mốc đã đọc của B là "1".
 		jdbc.update("UPDATE conversation_members SET last_read_seq = 1 WHERE conversation_id = ? AND user_id = ?",
 				ROOM_101, userB.getId());
 		MockHttpServletResponse resB2 = getConversations(validToken(userB.getId(), sidB));
 		List<Map<String, Object>> itemsB2 = (List<Map<String, Object>>) parse(resB2).get("items");
 		assertThat(itemsB2.get(0)).containsEntry("id", "101").containsEntry("unreadCount", 1);
+		List<Map<String, Object>> membersB2 = (List<Map<String, Object>>) itemsB2.get(0).get("members");
+		assertThat(membersB2.get(1)).containsEntry("id", userB.getId().toString()).containsEntry("lastReadSeq", "1");
 
-		// B đọc tới tin seq = 3: không còn tin chưa đọc.
+		// B đọc tới tin seq = 3: không còn tin chưa đọc và mốc đã đọc của B là "3".
 		jdbc.update("UPDATE conversation_members SET last_read_seq = 3 WHERE conversation_id = ? AND user_id = ?",
 				ROOM_101, userB.getId());
 		MockHttpServletResponse resB3 = getConversations(validToken(userB.getId(), sidB));
 		List<Map<String, Object>> itemsB3 = (List<Map<String, Object>>) parse(resB3).get("items");
 		assertThat(itemsB3.get(0)).containsEntry("id", "101").containsEntry("unreadCount", 0);
+		List<Map<String, Object>> membersB3 = (List<Map<String, Object>>) itemsB3.get(0).get("members");
+		assertThat(membersB3.get(1)).containsEntry("id", userB.getId().toString()).containsEntry("lastReadSeq", "3");
 	}
 
 	private User createUser(String role, String displayName) {

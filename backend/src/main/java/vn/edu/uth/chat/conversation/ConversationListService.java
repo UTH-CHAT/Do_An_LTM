@@ -63,11 +63,10 @@ public class ConversationListService {
 			return new ConversationListResponse(List.of());
 		}
 
-		Map<Long, List<Long>> memberIdsByRoom = new HashMap<>();
+		Map<Long, List<ConversationMember>> membersByRoom = new HashMap<>();
 		Set<Long> userIds = new HashSet<>();
 		for (ConversationMember member : members.findByConversationIds(conversationIds)) {
-			memberIdsByRoom.computeIfAbsent(member.getConversationId(), ignored -> new ArrayList<>())
-				.add(member.getUserId());
+			membersByRoom.computeIfAbsent(member.getConversationId(), ignored -> new ArrayList<>()).add(member);
 			userIds.add(member.getUserId());
 		}
 
@@ -83,18 +82,20 @@ public class ConversationListService {
 		rooms.sort((c1, c2) -> compareByLatestActivity(c1, c2, lastMessages));
 
 		List<ConversationSummary> items = rooms.stream()
-			.map(room -> toSummary(room, memberIdsByRoom.getOrDefault(room.getId(), List.of()),
+			.map(room -> toSummary(room, membersByRoom.getOrDefault(room.getId(), List.of()),
 					lastMessages.get(room.getId()), usersById, unreadCounts.getOrDefault(room.getId(), 0L)))
 			.toList();
 		return new ConversationListResponse(items);
 	}
 
-	private static ConversationSummary toSummary(Conversation room, List<Long> memberIds, Message lastMessage,
-			Map<Long, User> usersById, long unreadCount) {
-		List<ConversationMemberSummary> memberSummaries = memberIds.stream()
-			.map(usersById::get)
-			.filter(user -> user != null)
-			.map(ConversationMemberSummary::from)
+	private static ConversationSummary toSummary(Conversation room, List<ConversationMember> roomMembers,
+			Message lastMessage, Map<Long, User> usersById, long unreadCount) {
+		List<ConversationMemberSummary> memberSummaries = roomMembers.stream()
+			.map(member -> {
+				User user = usersById.get(member.getUserId());
+				return user != null ? ConversationMemberSummary.from(user, member.getLastReadSeq()) : null;
+			})
+			.filter(summary -> summary != null)
 			.toList();
 
 		ConversationLastMessage lastSummary = null;

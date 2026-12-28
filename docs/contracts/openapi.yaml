@@ -524,10 +524,12 @@ paths:
       description: >-
         Trả về các hội thoại mà người dùng hiện tại là thành viên (ví dụ A thấy phòng 101 và 103, C chỉ
         thấy 103, người không thuộc phòng nào nhận items rỗng). Backend xác định user từ access JWT, luôn
-        kiểm trạng thái tài khoản hiện hành trong DB. Mỗi mục gồm id, name, type, danh sách members và
-        lastMessage (null nếu phòng chưa có tin nhắn). Sắp xếp phòng có tin mới nhất lên trước theo
-        (sentAt giảm dần, id bản ghi tin giảm dần); các phòng chưa có tin xếp sau theo id hội thoại tăng dần.
-        Tất cả ID serialize dạng chuỗi thập phân; thời gian theo chuẩn ISO-8601 UTC kết thúc bằng Z.
+        kiểm trạng thái tài khoản hiện hành trong DB. Mỗi mục gồm id, name, type, danh sách members (kèm
+        mốc đã đọc lastReadSeq dạng chuỗi của từng thành viên để hiển thị "Đã xem" sau khi tải lại trang),
+        lastMessage (null nếu phòng chưa có tin nhắn) và unreadCount (số tin chưa đọc của người khác có
+        seq > last_read_seq). Sắp xếp phòng có tin mới nhất lên trước theo (sentAt giảm dần, id bản ghi tin
+        giảm dần); các phòng chưa có tin xếp sau theo id hội thoại tăng dần. Tất cả ID và seq serialize dạng
+        chuỗi thập phân; thời gian theo chuẩn ISO-8601 UTC kết thúc bằng Z.
       x-priority: M
       x-requirements:
         - W3-BE-01
@@ -556,15 +558,18 @@ paths:
                       - id: "1"
                         identifier: "0000000001"
                         displayName: Sinh viên A
+                        lastReadSeq: "5"
                       - id: "2"
                         identifier: "0000000002"
                         displayName: Sinh viên B
+                        lastReadSeq: "4"
                     lastMessage:
                       messageId: 550e8400-e29b-41d4-a716-446655440000
                       senderId: "1"
                       senderDisplayName: Sinh viên A
                       text: Chào bạn!
                       sentAt: "2026-12-26T10:30:00Z"
+                    unreadCount: 0
                   - id: "103"
                     name: Nhóm 103 (A-B-C)
                     type: GROUP
@@ -572,13 +577,17 @@ paths:
                       - id: "1"
                         identifier: "0000000001"
                         displayName: Sinh viên A
+                        lastReadSeq: "0"
                       - id: "2"
                         identifier: "0000000002"
                         displayName: Sinh viên B
+                        lastReadSeq: "0"
                       - id: "3"
                         identifier: "0000000003"
                         displayName: Sinh viên C
+                        lastReadSeq: "0"
                     lastMessage: null
+                    unreadCount: 0
         "401":
           $ref: "#/components/responses/AccessUnauthorized"
         "403":
@@ -1903,6 +1912,7 @@ components:
         - id
         - identifier
         - displayName
+        - lastReadSeq
       properties:
         id:
           type: string
@@ -1918,6 +1928,10 @@ components:
           minLength: 1
           maxLength: 200
           description: Tên hiển thị của thành viên; nếu thiếu thì dùng username.
+        lastReadSeq:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})(?![\s\S])
+          description: Mốc seq lớn nhất mà thành viên đã đọc trong phòng (chuỗi thập phân, "0" nếu chưa đọc tin nào).
     ConversationLastMessage:
       type: object
       additionalProperties: false
@@ -1961,6 +1975,7 @@ components:
         - type
         - members
         - lastMessage
+        - unreadCount
       properties:
         id:
           type: string
@@ -1988,6 +2003,10 @@ components:
             - $ref: "#/components/schemas/ConversationLastMessage"
             - type: "null"
           description: Tin nhắn cuối cùng trong phòng, hoặc null nếu phòng chưa có tin nhắn.
+        unreadCount:
+          type: integer
+          minimum: 0
+          description: Số tin nhắn chưa đọc của người dùng hiện tại (chỉ tính tin của người khác có seq > last_read_seq).
     ConversationListResponse:
       type: object
       additionalProperties: false
