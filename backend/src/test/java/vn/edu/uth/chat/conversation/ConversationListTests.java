@@ -141,10 +141,11 @@ class ConversationListTests extends IntegrationTest {
 		assertThat(itemsA).extracting(item -> item.get("id")).containsExactly("101", "103");
 
 		Map<String, Object> room101 = itemsA.get(0);
-		assertThat(room101).containsOnlyKeys("id", "name", "type", "members", "lastMessage");
+		assertThat(room101).containsOnlyKeys("id", "name", "type", "members", "lastMessage", "unreadCount");
 		assertThat(room101.get("name")).isEqualTo("Phòng 101 (A-B)");
 		assertThat(room101.get("type")).isEqualTo("DIRECT");
 		assertThat(room101.get("lastMessage")).isNull();
+		assertThat(room101.get("unreadCount")).isEqualTo(0);
 		List<Map<String, Object>> members101 = (List<Map<String, Object>>) room101.get("members");
 		assertThat(members101).extracting(m -> m.get("id"))
 			.containsExactly(userA.getId().toString(), userB.getId().toString());
@@ -216,6 +217,38 @@ class ConversationListTests extends IntegrationTest {
 		assertThat(room104).containsKey("name").containsKey("lastMessage");
 		assertThat(room104.get("name")).isNull();
 		assertThat(room104.get("lastMessage")).isNull();
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void unreadCountIgnoresOwnMessagesAndUpdatesAfterLastReadSeqAdvances() throws Exception {
+		String sidB = TestSessions.create(jdbc, userB.getId());
+		Instant t = Instant.parse("2026-12-26T08:00:00Z");
+
+		insertMessage(ROOM_101, userA.getId(), "Tin 1 từ A", t);
+		insertMessage(ROOM_101, userA.getId(), "Tin 2 từ A", t.plusSeconds(1));
+		insertMessage(ROOM_101, userB.getId(), "Tin tự gửi của B", t.plusSeconds(2));
+
+		// B chưa đọc gì: thấy 2 tin chưa đọc từ A (không tính tin tự gửi của B).
+		MockHttpServletResponse resB1 = getConversations(validToken(userB.getId(), sidB));
+		assertThat(resB1.getStatus()).isEqualTo(200);
+		List<Map<String, Object>> itemsB1 = (List<Map<String, Object>>) parse(resB1).get("items");
+		assertThat(itemsB1.get(0)).containsEntry("id", "101").containsEntry("unreadCount", 2);
+		assertThat(itemsB1.get(1)).containsEntry("id", "103").containsEntry("unreadCount", 0);
+
+		// B đọc tới tin seq = 1: còn lại 1 tin chưa đọc (seq = 2).
+		jdbc.update("UPDATE conversation_members SET last_read_seq = 1 WHERE conversation_id = ? AND user_id = ?",
+				ROOM_101, userB.getId());
+		MockHttpServletResponse resB2 = getConversations(validToken(userB.getId(), sidB));
+		List<Map<String, Object>> itemsB2 = (List<Map<String, Object>>) parse(resB2).get("items");
+		assertThat(itemsB2.get(0)).containsEntry("id", "101").containsEntry("unreadCount", 1);
+
+		// B đọc tới tin seq = 3: không còn tin chưa đọc.
+		jdbc.update("UPDATE conversation_members SET last_read_seq = 3 WHERE conversation_id = ? AND user_id = ?",
+				ROOM_101, userB.getId());
+		MockHttpServletResponse resB3 = getConversations(validToken(userB.getId(), sidB));
+		List<Map<String, Object>> itemsB3 = (List<Map<String, Object>>) parse(resB3).get("items");
+		assertThat(itemsB3.get(0)).containsEntry("id", "101").containsEntry("unreadCount", 0);
 	}
 
 	private User createUser(String role, String displayName) {

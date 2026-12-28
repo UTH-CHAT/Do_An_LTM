@@ -30,6 +30,8 @@ final class RealtimeEnvelopeParser {
 
 	private static final Set<String> MESSAGE_PAYLOAD_FIELDS = Set.of("text");
 
+	private static final Set<String> RECEIPT_PAYLOAD_FIELDS = Set.of("status");
+
 	private static final Pattern POSITIVE_ID = Pattern.compile("^[1-9][0-9]*$");
 
 	private static final Pattern UUID_PATTERN = Pattern
@@ -58,6 +60,15 @@ final class RealtimeEnvelopeParser {
 		}
 
 		record Invalid(String requestId, RealtimeErrorCode code, String message) implements ParsedMessage {
+		}
+	}
+
+	sealed interface ParsedReceipt permits ParsedReceipt.Ok, ParsedReceipt.Invalid {
+
+		record Ok(String requestId, String messageId, Long conversationId, String status) implements ParsedReceipt {
+		}
+
+		record Invalid(String requestId, RealtimeErrorCode code, String message) implements ParsedReceipt {
 		}
 	}
 
@@ -132,6 +143,60 @@ final class RealtimeEnvelopeParser {
 		catch (ParseFailure ex) {
 			return new ParsedMessage.Invalid(ex.requestId, ex.code, ex.message);
 		}
+	}
+
+	ParsedReceipt parseReceiptUpdate(byte[] rawBytes) {
+		JsonNode root;
+		try {
+			root = readValidatedRoot(rawBytes);
+		}
+		catch (ParseFailure ex) {
+			return new ParsedReceipt.Invalid(ex.requestId, ex.code, ex.message);
+		}
+
+		String requestId = extractValidUuidOrNew(root.get("requestId"));
+		try {
+			validateVersionAndType(root, RealtimeEnvelope.TYPE_RECEIPT_UPDATE, requestId);
+			if (!isValidUuid(root.get("requestId"))) {
+				throw new ParseFailure(requestId, RealtimeErrorCode.INVALID_ENVELOPE,
+						"requestId phải là UUID hợp lệ.");
+			}
+			if (!MESSAGE_FIELDS.equals(Set.copyOf(root.propertyNames()))) {
+				throw new ParseFailure(requestId, RealtimeErrorCode.INVALID_ENVELOPE,
+						"Bản tin RECEIPT_UPDATE không đúng cấu trúc envelope.");
+			}
+			JsonNode messageIdNode = root.get("messageId");
+			if (!isValidUuid(messageIdNode)) {
+				throw new ParseFailure(requestId, RealtimeErrorCode.INVALID_ENVELOPE,
+						"messageId phải là UUID hợp lệ.");
+			}
+			Long conversationId = parseConversationId(root.get("conversationId"), requestId);
+			String status = parseReceiptStatus(root.get("payload"), requestId);
+			return new ParsedReceipt.Ok(root.get("requestId").stringValue(), messageIdNode.stringValue(),
+					conversationId, status);
+		}
+		catch (ParseFailure ex) {
+			return new ParsedReceipt.Invalid(ex.requestId, ex.code, ex.message);
+		}
+	}
+
+	private static String parseReceiptStatus(JsonNode payload, String requestId) throws ParseFailure {
+		if (payload == null || !payload.isObject()
+				|| !RECEIPT_PAYLOAD_FIELDS.equals(Set.copyOf(payload.propertyNames()))) {
+			throw new ParseFailure(requestId, RealtimeErrorCode.INVALID_ENVELOPE,
+					"payload của RECEIPT_UPDATE chỉ được chứa trường status.");
+		}
+		JsonNode statusNode = payload.get("status");
+		if (statusNode == null || !statusNode.isString()) {
+			throw new ParseFailure(requestId, RealtimeErrorCode.INVALID_ENVELOPE,
+					"payload.status phải là chuỗi ký tự.");
+		}
+		String status = statusNode.stringValue();
+		if (!RealtimeEnvelope.RECEIPT_STATUS_READ.equals(status)) {
+			throw new ParseFailure(requestId, RealtimeErrorCode.INVALID_ENVELOPE,
+					"payload.status hiện chỉ hỗ trợ READ.");
+		}
+		return status;
 	}
 
 	private JsonNode readValidatedRoot(byte[] rawBytes) throws ParseFailure {

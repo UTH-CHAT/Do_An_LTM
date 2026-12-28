@@ -76,19 +76,21 @@ public class ConversationListService {
 			userIds.add(last.getSenderId());
 		}
 
+		Map<Long, Long> unreadCounts = messageService.countUnreadByConversationIds(conversationIds, userId);
+
 		Map<Long, User> usersById = userService.findMapByIds(userIds);
 
 		rooms.sort((c1, c2) -> compareByLatestActivity(c1, c2, lastMessages));
 
 		List<ConversationSummary> items = rooms.stream()
 			.map(room -> toSummary(room, memberIdsByRoom.getOrDefault(room.getId(), List.of()),
-					lastMessages.get(room.getId()), usersById))
+					lastMessages.get(room.getId()), usersById, unreadCounts.getOrDefault(room.getId(), 0L)))
 			.toList();
 		return new ConversationListResponse(items);
 	}
 
 	private static ConversationSummary toSummary(Conversation room, List<Long> memberIds, Message lastMessage,
-			Map<Long, User> usersById) {
+			Map<Long, User> usersById, long unreadCount) {
 		List<ConversationMemberSummary> memberSummaries = memberIds.stream()
 			.map(usersById::get)
 			.filter(user -> user != null)
@@ -107,7 +109,7 @@ public class ConversationListService {
 		}
 
 		return new ConversationSummary(room.getId().toString(), room.getName(), room.getType(), memberSummaries,
-				lastSummary);
+				lastSummary, unreadCount);
 	}
 
 	private static int compareByLatestActivity(Conversation c1, Conversation c2, Map<Long, Message> lastMessages) {

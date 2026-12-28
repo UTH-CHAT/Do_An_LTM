@@ -48,6 +48,23 @@ class MessagePersistenceService {
 		}
 	}
 
+	sealed interface MarkReadResult
+			permits MarkReadResult.Updated, MarkReadResult.Unchanged, MarkReadResult.AccessDenied,
+			MarkReadResult.SessionUnavailable {
+
+		record Updated(Message message, Instant occurredAt, List<Long> recipientIds) implements MarkReadResult {
+		}
+
+		record Unchanged() implements MarkReadResult {
+		}
+
+		record AccessDenied() implements MarkReadResult {
+		}
+
+		record SessionUnavailable(String errorCode, String message) implements MarkReadResult {
+		}
+	}
+
 	private final MessageRepository messages;
 
 	private final ConversationService conversations;
@@ -89,6 +106,38 @@ class MessagePersistenceService {
 			// Hai request song song cùng client_msg_id: đọc lại trong transaction sạch để phân biệt replay vs conflict.
 			return readTx.execute(status -> resolveDuplicate(senderId, conversationId, clientMsgId, text));
 		}
+	}
+
+	MarkReadResult markRead(Long readerId, Long conversationId, String clientMsgId) {
+		return writeTx.execute(status -> markReadWithinTx(readerId, conversationId, clientMsgId));
+	}
+
+	private MarkReadResult markReadWithinTx(Long readerId, Long conversationId, String clientMsgId) {
+		try {
+			users.getCurrentUser(readerId.toString());
+		}
+		catch (ApiException ex) {
+			return new MarkReadResult.SessionUnavailable(ex.getCode().name(), ex.getMessage());
+		}
+
+		if (!conversations.isMember(conversationId, readerId)) {
+			return new MarkReadResult.AccessDenied();
+		}
+
+		Optional<Message> target = messages.findByClientMsgId(clientMsgId);
+		if (target.isEmpty() || !conversationId.equals(target.get().getConversationId())) {
+			return new MarkReadResult.AccessDenied();
+		}
+
+		Message message = target.get();
+		Instant occurredAt = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+		boolean advanced = conversations.advanceLastReadSeq(conversationId, readerId, message.getSeq(), occurredAt);
+		if (!advanced) {
+			return new MarkReadResult.Unchanged();
+		}
+
+		List<Long> recipients = conversations.getMemberIds(conversationId);
+		return new MarkReadResult.Updated(message, occurredAt, recipients);
 	}
 
 	private SaveResult writeWithinTx(Long senderId, Long conversationId, String clientMsgId, String text) {

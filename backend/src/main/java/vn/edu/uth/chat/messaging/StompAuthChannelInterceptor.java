@@ -174,7 +174,8 @@ class StompAuthChannelInterceptor implements ChannelInterceptor {
 		requireActivePrincipal(accessor);
 		String destination = accessor.getDestination();
 		if (!RealtimeController.PING_DESTINATION.equals(destination)
-				&& !RealtimeController.MESSAGES_DESTINATION.equals(destination)) {
+				&& !RealtimeController.MESSAGES_DESTINATION.equals(destination)
+				&& !RealtimeController.RECEIPTS_DESTINATION.equals(destination)) {
 			throw new StompAuthException(ErrorCode.ACCESS_DENIED.name(),
 					"Đích gửi không được phép.", false);
 		}

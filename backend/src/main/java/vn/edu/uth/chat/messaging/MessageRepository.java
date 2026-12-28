@@ -36,4 +36,20 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
 			)
 			""")
 	List<Message> findLatestByConversationIds(@Param("conversationIds") Collection<Long> conversationIds);
+
+	/**
+	 * Đếm số tin chưa đọc theo từng hội thoại cho {@code userId}: chỉ tính tin của người khác có {@code seq > last_read_seq}.
+	 */
+	@Query("""
+			SELECT m.conversationId, COUNT(m)
+			FROM Message m, ConversationMember cm
+			WHERE cm.conversationId = m.conversationId
+			  AND cm.userId = :userId
+			  AND m.conversationId IN :conversationIds
+			  AND m.senderId <> :userId
+			  AND m.seq > cm.lastReadSeq
+			GROUP BY m.conversationId
+			""")
+	List<Object[]> countUnreadByConversationIds(@Param("conversationIds") Collection<Long> conversationIds,
+			@Param("userId") Long userId);
 }

@@ -25,6 +25,12 @@ public class ConversationMember {
 	@Column(name = "joined_at")
 	private Instant joinedAt;
 
+	@Column(name = "last_read_seq", nullable = false)
+	private Long lastReadSeq = 0L;
+
+	@Column(name = "last_read_at")
+	private Instant lastReadAt;
+
 	protected ConversationMember() {
 		// JPA cần constructor rỗng.
 	}
@@ -33,6 +39,7 @@ public class ConversationMember {
 		this.conversationId = conversationId;
 		this.userId = userId;
 		this.joinedAt = joinedAt;
+		this.lastReadSeq = 0L;
 	}
 
 	public Long getConversationId() {
@@ -45,5 +52,13 @@ public class ConversationMember {
 
 	public Instant getJoinedAt() {
 		return joinedAt;
+	}
+
+	public Long getLastReadSeq() {
+		return lastReadSeq;
+	}
+
+	public Instant getLastReadAt() {
+		return lastReadAt;
 	}
 }
