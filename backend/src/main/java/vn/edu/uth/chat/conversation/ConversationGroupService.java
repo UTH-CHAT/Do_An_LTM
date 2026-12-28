@@ -82,11 +82,10 @@ public class ConversationGroupService {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                "INSERT INTO conversations (name, type, created_by) VALUES (?, 'DIRECT', ?)",
+                "INSERT INTO conversations (name, type) VALUES (?, 'DIRECT')",
                 Statement.RETURN_GENERATED_KEYS
             );
             ps.setString(1, null);
-            ps.setLong(2, currentUserId);
             return ps;
         }, keyHolder);
 
@@ -127,11 +126,10 @@ public class ConversationGroupService {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                "INSERT INTO conversations (name, type, created_by) VALUES (?, 'GROUP', ?)",
+                "INSERT INTO conversations (name, type) VALUES (?, 'GROUP')",
                 Statement.RETURN_GENERATED_KEYS
             );
             ps.setString(1, name.trim());
-            ps.setLong(2, currentUserId);
             return ps;
         }, keyHolder);
 
