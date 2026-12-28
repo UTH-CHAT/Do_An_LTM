@@ -77,6 +77,10 @@ async function loginWithDemo(
   credentials: LoginCredentials,
   demo: DemoAccount,
 ): Promise<LoginResult> {
+  if (!import.meta.env.DEV) {
+    throw new Error('Không thể đăng nhập lúc này');
+  }
+
   const result = await authenticateDemo(credentials, demo);
 
   if (!result.ok) {
@@ -139,37 +143,35 @@ export async function checkPassword(identifier: string, password: string): Promi
   const credentials = { identifier, password, rememberMe: false };
   const response = await postLogin(credentials, 'omit');
   if (response.ok || response.status === 401) return response.ok;
+  if (!import.meta.env.DEV) return false;
   return (await authenticateDemo(credentials, demoStudent)).ok;
+}
+
+async function loginWithFallback(
+  credentials: LoginCredentials,
+  demo: DemoAccount,
+): Promise<LoginResult> {
+  const result = await authenticateApi(credentials);
+
+  if (result.ok || result.reason === 'UNAUTHORIZED') {
+    return result;
+  }
+
+  if (!import.meta.env.DEV) {
+    throw new Error('Không thể đăng nhập lúc này');
+  }
+
+  return loginWithDemo(credentials, demo);
 }
 
 export async function loginStudent(
   credentials: LoginCredentials,
 ): Promise<LoginResult> {
-  const result = await authenticateApi(credentials);
-
-  if (result.ok) {
-    return result;
-  }
-
-  if (result.reason === 'UNAUTHORIZED') {
-    return result;
-  }
-
-  return loginWithDemo(credentials, demoStudent);
+  return loginWithFallback(credentials, demoStudent);
 }
 
 export async function loginAdmin(
   credentials: LoginCredentials,
 ): Promise<LoginResult> {
-  const result = await authenticateApi(credentials);
-
-  if (result.ok) {
-    return result;
-  }
-
-  if (result.reason === 'UNAUTHORIZED') {
-    return result;
-  }
-
-  return loginWithDemo(credentials, demoAdmin);
+  return loginWithFallback(credentials, demoAdmin);
 }
