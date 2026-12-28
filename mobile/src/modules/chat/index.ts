@@ -28,4 +28,4 @@ export {
   sendMockMessage,
   useMockChatStore,
 } from './mockChatStore';
-export type { RealtimeStatus } from '@/services/websocket';
+export type { RealtimeStatus } from '@/services/realtime/websocket';

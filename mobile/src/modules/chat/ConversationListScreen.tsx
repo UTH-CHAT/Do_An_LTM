@@ -16,7 +16,7 @@ import type { ConversationSummary } from '@/types/contracts';
 
 import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
 import { formatMessageTime, getConversationSubtitle } from './mockData';
-import type { RealtimeStatus } from '@/services/websocket';
+import type { RealtimeStatus } from '@/services/realtime/websocket';
 
 export interface ConversationListScreenProps {
   conversations: ConversationSummary[];
