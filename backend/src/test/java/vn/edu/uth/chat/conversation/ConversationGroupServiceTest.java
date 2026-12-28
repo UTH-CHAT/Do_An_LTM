@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -39,7 +39,7 @@ class ConversationGroupServiceTest {
     @Test
     @SuppressWarnings("unchecked")
     void createGroup_withABC_createsGroupSuccessfully() {
-        when(jdbcTemplate.queryForObject(contains("FROM users"), eq(Integer.class), anyString()))
+        when(jdbcTemplate.queryForObject(contains("FROM users"), eq(Integer.class), anyLong()))
             .thenReturn(1);
         when(jdbcTemplate.update(any(PreparedStatementCreator.class), any(KeyHolder.class)))
             .thenAnswer(invocation -> {
@@ -56,9 +56,9 @@ class ConversationGroupServiceTest {
                 new MemberSummary("3", "u3", "C")
             )
         );
-        when(jdbcTemplate.query(contains("FROM conversations"), any(RowMapper.class), eq("10")))
+        when(jdbcTemplate.query(contains("FROM conversations"), any(RowMapper.class), eq(10L)))
             .thenReturn(List.of(new ConversationDetailResponse("10", "Nhom LTM", "GROUP", null, List.of())));
-        when(jdbcTemplate.query(contains("FROM conversation_members"), any(RowMapper.class), eq("10")))
+        when(jdbcTemplate.query(contains("FROM conversation_members"), any(RowMapper.class), eq(10L)))
             .thenReturn(expectedDetail.members());
 
         ConversationDetailResponse result = service.createGroup("1", "Nhom LTM", List.of("2", "3"));
@@ -70,9 +70,9 @@ class ConversationGroupServiceTest {
 
     @Test
     void nonMember_addMembersOrLeave_throws403Forbidden() {
-        when(jdbcTemplate.queryForList(contains("SELECT type FROM conversations"), eq(String.class), eq("10")))
+        when(jdbcTemplate.queryForList(contains("SELECT type FROM conversations"), eq(String.class), eq(10L)))
             .thenReturn(List.of("GROUP"));
-        when(jdbcTemplate.queryForObject(contains("FROM conversation_members"), eq(Integer.class), eq("10"), eq("99")))
+        when(jdbcTemplate.queryForObject(contains("FROM conversation_members"), eq(Integer.class), eq(10L), eq(99L)))
             .thenReturn(0);
 
         ResponseStatusException addEx = assertThrows(
@@ -91,7 +91,7 @@ class ConversationGroupServiceTest {
     @Test
     @SuppressWarnings("unchecked")
     void createDirect_calledTwice_returnsSameConversation() {
-        when(jdbcTemplate.queryForObject(contains("FROM users"), eq(Integer.class), anyString()))
+        when(jdbcTemplate.queryForObject(contains("FROM users"), eq(Integer.class), anyLong()))
             .thenReturn(1);
         when(jdbcTemplate.update(any(PreparedStatementCreator.class), any(KeyHolder.class)))
             .thenAnswer(invocation -> {
@@ -100,13 +100,13 @@ class ConversationGroupServiceTest {
                 return 1;
             });
 
-        when(jdbcTemplate.queryForList(contains("WHERE c.type = 'DIRECT'"), eq(String.class), eq("1"), eq("2")))
+        when(jdbcTemplate.queryForList(contains("WHERE c.type = 'DIRECT'"), eq(Long.class), eq(1L), eq(2L)))
             .thenReturn(List.of())
-            .thenReturn(List.of("20"));
+            .thenReturn(List.of(20L));
 
-        when(jdbcTemplate.query(contains("FROM conversations"), any(RowMapper.class), eq("20")))
+        when(jdbcTemplate.query(contains("FROM conversations"), any(RowMapper.class), eq(20L)))
             .thenReturn(List.of(new ConversationDetailResponse("20", null, "DIRECT", null, List.of())));
-        when(jdbcTemplate.query(contains("FROM conversation_members"), any(RowMapper.class), eq("20")))
+        when(jdbcTemplate.query(contains("FROM conversation_members"), any(RowMapper.class), eq(20L)))
             .thenReturn(List.of(
                 new MemberSummary("1", "u1", "A"),
                 new MemberSummary("2", "u2", "B")
@@ -122,17 +122,17 @@ class ConversationGroupServiceTest {
 
     @Test
     void leaveGroup_asMember_deletesMemberFromConversation() {
-        when(jdbcTemplate.queryForList(contains("SELECT type FROM conversations"), eq(String.class), eq("10")))
+        when(jdbcTemplate.queryForList(contains("SELECT type FROM conversations"), eq(String.class), eq(10L)))
             .thenReturn(List.of("GROUP"));
-        when(jdbcTemplate.queryForObject(contains("FROM conversation_members"), eq(Integer.class), eq("10"), eq("1")))
+        when(jdbcTemplate.queryForObject(contains("FROM conversation_members"), eq(Integer.class), eq(10L), eq(1L)))
             .thenReturn(1);
 
         service.leaveGroup("1", "10");
 
         verify(jdbcTemplate).update(
             contains("DELETE FROM conversation_members"),
-            eq("10"),
-            eq("1")
+            eq(10L),
+            eq(1L)
         );
     }
 }
