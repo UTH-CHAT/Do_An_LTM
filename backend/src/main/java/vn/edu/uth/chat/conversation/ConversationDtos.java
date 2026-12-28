@@ -28,7 +28,7 @@ public class ConversationDtos {
 
     public record MemberSummary(
         String id,
-        String username,
+        String identifier,
         String displayName
     ) {}
 

@@ -17,6 +17,99 @@ tags:
   - name: Conversations
     description: Danh sách phòng chat của người dùng đang đăng nhập.
 paths:
+/api/v1/users/search:
+    get:
+      summary: Search active users by identifier or display name (min 2 chars)
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 20, maximum: 50 }
+      responses:
+        '200':
+          description: Matching users
+        '400':
+          description: Query shorter than 2 characters
+
+  /api/v1/conversations/direct:
+    post:
+      summary: Create or get a direct (1-1) conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetUserId]
+              properties:
+                targetUserId: { type: string }
+      responses:
+        '200':
+          description: Existing direct conversation
+        '201':
+          description: Created direct conversation
+
+  /api/v1/conversations/group:
+    post:
+      summary: Create a group conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, memberIds]
+              properties:
+                name: { type: string, maxLength: 100 }
+                memberIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '201':
+          description: Created group conversation
+
+  /api/v1/conversations/{id}/members:
+    post:
+      summary: Add members to a group conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userIds]
+              properties:
+                userIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Updated group conversation
+        '403':
+          description: Not a member of this group
+
+  /api/v1/conversations/{id}/leave:
+    post:
+      summary: Leave a group conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Left group successfully
+        '403':
+          description: Not a member of this group
   /api/v1/auth/login:
     post:
       operationId: login

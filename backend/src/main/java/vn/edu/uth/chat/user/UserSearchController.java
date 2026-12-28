@@ -20,6 +20,14 @@ public class UserSearchController {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    private long parseId(String rawId) {
+        try {
+            return Long.parseLong(rawId);
+        } catch (NumberFormatException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid user id: " + rawId);
+        }
+    }
+
     @GetMapping("/search")
     public List<UserSearchResponse> searchUsers(
             @RequestParam String q,
@@ -31,7 +39,7 @@ public class UserSearchController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Query must be at least 2 characters");
         }
 
-        String currentUserId = authentication.getName();
+        long currentUserId = parseId(authentication.getName());
         int safeLimit = Math.max(1, Math.min(limit, 50));
         String pattern = "%" + keyword.toLowerCase() + "%";
 
@@ -39,7 +47,7 @@ public class UserSearchController {
             SELECT id, username, display_name
             FROM users
             WHERE status = 'ACTIVE'
-              AND CAST(id AS CHAR) <> ?
+              AND id <> ?
               AND (LOWER(username) LIKE ? OR LOWER(display_name) LIKE ?)
             ORDER BY display_name ASC
             LIMIT ?
@@ -48,7 +56,7 @@ public class UserSearchController {
         return jdbcTemplate.query(
             sql,
             (rs, rowNum) -> new UserSearchResponse(
-                rs.getString("id"),
+                String.valueOf(rs.getLong("id")),
                 rs.getString("username"),
                 rs.getString("display_name")
             ),
