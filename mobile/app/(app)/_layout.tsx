@@ -54,7 +54,7 @@ export default function AppLayout() {
   return (
     <RealtimeChatProvider>
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="conversations" />
+        <Stack.Screen name="conversations" options={{ gestureEnabled: false }} />
         <Stack.Screen name="chat/[id]" />
       </Stack>
       <InAppNotificationOverlay />

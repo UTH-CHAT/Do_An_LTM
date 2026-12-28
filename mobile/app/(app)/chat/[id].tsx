@@ -1,6 +1,6 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import { BackHandler, Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components';
@@ -36,6 +36,25 @@ export default function ChatRoomRoute() {
 
   const conversation = conversations.find((item) => item.id === conversationId);
 
+  const handleBackToList = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(app)/conversations');
+    }
+  }, [router]);
+
+  // W3-AND-06: Ở khung chat, nút Back của Android luôn quay về danh sách hội thoại.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        handleBackToList();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [handleBackToList]),
+  );
+
   useEffect(() => {
     setActiveConversation(conversationId ?? null);
     if (conversationId) {
@@ -58,7 +77,7 @@ export default function ChatRoomRoute() {
           <AppButton
             title="Quay lại danh sách"
             variant="secondary"
-            onPress={() => router.back()}
+            onPress={handleBackToList}
           />
         </View>
       </SafeAreaView>
@@ -72,7 +91,7 @@ export default function ChatRoomRoute() {
       realtimeStatus={status}
       realtimeError={statusError}
       messageErrors={messageErrors}
-      onBack={() => router.back()}
+      onBack={handleBackToList}
       onSendMessage={(text) => sendMessage(conversation.id, text)}
       onRetryMessage={(messageId) => retryMessage(conversation.id, messageId)}
       onReconnect={reconnect}
