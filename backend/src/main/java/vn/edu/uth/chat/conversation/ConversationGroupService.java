@@ -96,12 +96,12 @@ public class ConversationGroupService {
         long newId = key.longValue();
 
         jdbcTemplate.update(
-            "INSERT INTO conversation_members (conversation_id, user_id, role, last_read_seq) VALUES (?, ?, 'MEMBER', 0)",
+            "INSERT INTO conversation_members (conversation_id, user_id, last_read_seq) VALUES (?, ?, 0)",
             newId,
             currentUserId
         );
         jdbcTemplate.update(
-            "INSERT INTO conversation_members (conversation_id, user_id, role, last_read_seq) VALUES (?, ?, 'MEMBER', 0)",
+            "INSERT INTO conversation_members (conversation_id, user_id, last_read_seq) VALUES (?, ?, 0)",
             newId,
             targetUserId
         );
@@ -140,12 +140,10 @@ public class ConversationGroupService {
         long newId = key.longValue();
 
         for (long uid : memberIds) {
-            String role = (uid == currentUserId) ? "OWNER" : "MEMBER";
             jdbcTemplate.update(
-                "INSERT INTO conversation_members (conversation_id, user_id, role, last_read_seq) VALUES (?, ?, ?, 0)",
+                "INSERT INTO conversation_members (conversation_id, user_id, last_read_seq) VALUES (?, ?, 0)",
                 newId,
-                uid,
-                role
+                uid
             );
         }
 
@@ -193,7 +191,7 @@ public class ConversationGroupService {
             );
             if (alreadyIn == null || alreadyIn == 0) {
                 jdbcTemplate.update(
-                    "INSERT INTO conversation_members (conversation_id, user_id, role, last_read_seq) VALUES (?, ?, 'MEMBER', ?)",
+                    "INSERT INTO conversation_members (conversation_id, user_id, last_read_seq) VALUES (?, ?, ?)",
                     conversationId,
                     uid,
                     lastSeq
