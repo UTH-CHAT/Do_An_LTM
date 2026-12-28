@@ -26,6 +26,7 @@ import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.support.MessageBuilder;
 
 import tools.jackson.databind.json.JsonMapper;
+import vn.edu.uth.chat.messaging.MessagePersistenceService.MarkReadResult;
 import vn.edu.uth.chat.messaging.MessagePersistenceService.SaveResult;
 
 class RealtimeControllerTests {
@@ -145,6 +146,63 @@ class RealtimeControllerTests {
 		controller.handlePing(frame("{}".getBytes(StandardCharsets.UTF_8), "text/plain", 1L, "s1"));
 		verify(publisher).sendErrorToSession(eq("1"), eq("s1"), anyString(), eq(RealtimeErrorCode.INVALID_ENVELOPE),
 				anyString());
+	}
+
+	@Test
+	void validReceiptUpdateBroadcastsReadEventToConversationMembersExcludingSendingSession() {
+		String reqId = UUID.randomUUID().toString();
+		String msgId = UUID.randomUUID().toString();
+		Instant occurredAt = Instant.parse("2026-12-28T07:30:00Z");
+		Message msg = new Message(msgId, 101L, 1L, "Chào B", occurredAt.minusSeconds(10), 5L);
+		when(persistence.markRead(2L, 101L, msgId))
+			.thenReturn(new MarkReadResult.Updated(msg, occurredAt, List.of(1L, 2L)));
+
+		controller.handleReceipt(frame(receiptJson(reqId, msgId, "101", "READ"), "application/json", 2L, "s2"));
+
+		ArgumentCaptor<RealtimeEnvelope> eventCaptor = ArgumentCaptor.forClass(RealtimeEnvelope.class);
+		verify(publisher).fanoutMessage(eq(List.of(1L, 2L)), eventCaptor.capture(), eq(101L), eq("s2"));
+
+		RealtimeEnvelope event = eventCaptor.getValue();
+		assertThat(event.protocolVersion()).isEqualTo("1.0");
+		assertThat(event.type()).isEqualTo("RECEIPT_UPDATE");
+		assertThat(event.requestId()).isEqualTo(reqId);
+		assertThat(event.messageId()).isEqualTo(msgId);
+		assertThat(event.conversationId()).isEqualTo("101");
+		assertThat(event.payload()).isEqualTo(Map.of(
+				"status", "READ",
+				"userId", "2",
+				"occurredAt", "2026-12-28T07:30:00Z"));
+	}
+
+	@Test
+	void unchangedReceiptDoesNotBroadcast() {
+		String reqId = UUID.randomUUID().toString();
+		String msgId = UUID.randomUUID().toString();
+		when(persistence.markRead(2L, 101L, msgId)).thenReturn(new MarkReadResult.Unchanged());
+
+		controller.handleReceipt(frame(receiptJson(reqId, msgId, "101", "READ"), "application/json", 2L, "s2"));
+
+		verify(publisher, never()).fanoutMessage(any(), any(), any(), any());
+		verify(publisher, never()).sendErrorToSession(anyString(), anyString(), anyString(), any(), anyString());
+	}
+
+	@Test
+	void receiptAccessDeniedReturnsErrorWithoutBroadcast() {
+		String reqId = UUID.randomUUID().toString();
+		String msgId = UUID.randomUUID().toString();
+		when(persistence.markRead(3L, 101L, msgId)).thenReturn(new MarkReadResult.AccessDenied());
+
+		controller.handleReceipt(frame(receiptJson(reqId, msgId, "101", "READ"), "application/json", 3L, "s3"));
+
+		verify(publisher, never()).fanoutMessage(any(), any(), any(), any());
+		verify(publisher).sendErrorToSession(eq("3"), eq("s3"), eq(reqId), eq(RealtimeErrorCode.ACCESS_DENIED),
+				anyString());
+	}
+
+	private static byte[] receiptJson(String reqId, String msgId, String conversationId, String status) {
+		return """
+				{"protocolVersion":"1.0","type":"RECEIPT_UPDATE","requestId":"%s","messageId":"%s","conversationId":"%s","payload":{"status":"%s"}}
+				""".formatted(reqId, msgId, conversationId, status).getBytes(StandardCharsets.UTF_8);
 	}
 
 	private static byte[] messageJson(String reqId, String msgId, String conversationId, String text) {

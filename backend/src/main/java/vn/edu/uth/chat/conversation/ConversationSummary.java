@@ -14,5 +14,6 @@ public record ConversationSummary(
 		String name,
 		String type,
 		List<ConversationMemberSummary> members,
-		ConversationLastMessage lastMessage) {
+		ConversationLastMessage lastMessage,
+		long unreadCount) {
 }

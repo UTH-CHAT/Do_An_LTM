@@ -83,6 +83,8 @@ class ConversationListServiceTests {
 				new ConversationMember(104L, 1L, Instant.EPOCH)));
 		when(messageService.findLatestByConversationIds(List.of(101L, 103L, 104L)))
 			.thenReturn(Map.of(101L, msg101, 103L, msg103));
+		when(messageService.countUnreadByConversationIds(List.of(101L, 103L, 104L), 1L))
+			.thenReturn(Map.of(101L, 2L, 103L, 5L));
 		when(userService.findMapByIds(any())).thenReturn(Map.of(
 				1L, userA,
 				2L, userB,
@@ -96,16 +98,19 @@ class ConversationListServiceTests {
 		ConversationSummary s103 = response.items().get(0);
 		assertThat(s103.lastMessage()).isEqualTo(
 				new ConversationLastMessage("m-103", "3", "Sinh viên C", "Tin mới hơn", "2026-12-26T09:00:00Z"));
+		assertThat(s103.unreadCount()).isEqualTo(5L);
 		assertThat(s103.members()).extracting(ConversationMemberSummary::displayName)
 			.containsExactly("Sinh viên A", "0000000002", "Sinh viên C");
 
 		ConversationSummary s101 = response.items().get(1);
 		assertThat(s101.lastMessage()).isEqualTo(
 				new ConversationLastMessage("m-101", "9", "Cựu thành viên", "Tin cũ", "2026-12-26T08:00:00Z"));
+		assertThat(s101.unreadCount()).isEqualTo(2L);
 
 		ConversationSummary s104 = response.items().get(2);
 		assertThat(s104.name()).isNull();
 		assertThat(s104.lastMessage()).isNull();
+		assertThat(s104.unreadCount()).isZero();
 	}
 
 	@Test
@@ -113,11 +118,11 @@ class ConversationListServiceTests {
 		JsonMapper mapper = JsonMapper.builder()
 			.changeDefaultPropertyInclusion(v -> v.withValueInclusion(JsonInclude.Include.NON_NULL))
 			.build();
-		ConversationSummary summary = new ConversationSummary("104", null, "GROUP", List.of(), null);
+		ConversationSummary summary = new ConversationSummary("104", null, "GROUP", List.of(), null, 3L);
 
 		String raw = mapper.writeValueAsString(summary);
 
-		assertThat(raw).contains("\"name\":null").contains("\"lastMessage\":null");
+		assertThat(raw).contains("\"name\":null").contains("\"lastMessage\":null").contains("\"unreadCount\":3");
 	}
 
 	@Test

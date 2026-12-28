@@ -1,5 +1,6 @@
 package vn.edu.uth.chat.conversation;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.OptionalLong;
 
@@ -52,5 +53,19 @@ public class ConversationService {
 			return OptionalLong.empty();
 		}
 		return OptionalLong.of(conversations.findLastSeq(conversationId));
+	}
+
+	/**
+	 * Tiến mốc đã đọc ({@code last_read_seq}) của thành viên trong transaction hiện hành.
+	 * Chỉ cập nhật khi {@code lastReadSeq} lớn hơn giá trị đang lưu để bản tin cũ/trùng không làm lùi trạng thái.
+	 *
+	 * @return {@code true} nếu mốc đã đọc thực sự tiến lên
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public boolean advanceLastReadSeq(Long conversationId, Long userId, Long lastReadSeq, Instant lastReadAt) {
+		if (conversationId == null || userId == null || lastReadSeq == null || lastReadSeq <= 0) {
+			return false;
+		}
+		return members.advanceLastReadSeq(conversationId, userId, lastReadSeq, lastReadAt) > 0;
 	}
 }

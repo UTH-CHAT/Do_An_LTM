@@ -14,12 +14,15 @@ import org.springframework.stereotype.Controller;
 import org.springframework.util.MimeType;
 
 import tools.jackson.databind.json.JsonMapper;
+import vn.edu.uth.chat.messaging.MessagePersistenceService.MarkReadResult;
 import vn.edu.uth.chat.messaging.MessagePersistenceService.SaveResult;
 import vn.edu.uth.chat.messaging.RealtimeEnvelopeParser.ParsedMessage;
 import vn.edu.uth.chat.messaging.RealtimeEnvelopeParser.ParsedPing;
+import vn.edu.uth.chat.messaging.RealtimeEnvelopeParser.ParsedReceipt;
 
 /**
- * Xử lý các frame STOMP gửi tới {@code /app/realtime/ping} và {@code /app/realtime/messages}.
+ * Xử lý các frame STOMP gửi tới {@code /app/realtime/ping}, {@code /app/realtime/messages}
+ * và {@code /app/realtime/receipts}.
  * Đọc trực tiếp {@code Message<byte[]>} để không qua converter mặc định, giúp kiểm đúng kích thước
  * UTF-8 thô (32 KiB) trước khi parse JSON và giữ nguyên tiếng Việt + emoji.
  */
@@ -30,9 +33,13 @@ class RealtimeController {
 
 	static final String MESSAGES_MAPPING = "/realtime/messages";
 
+	static final String RECEIPTS_MAPPING = "/realtime/receipts";
+
 	static final String PING_DESTINATION = "/app" + PING_MAPPING;
 
 	static final String MESSAGES_DESTINATION = "/app" + MESSAGES_MAPPING;
+
+	static final String RECEIPTS_DESTINATION = "/app" + RECEIPTS_MAPPING;
 
 	private static final Logger log = LoggerFactory.getLogger(RealtimeController.class);
 
@@ -138,6 +145,61 @@ class RealtimeController {
 				RealtimeEnvelope event = RealtimeEnvelope.messageEvent(ok.requestId(), msg.getClientMsgId(),
 						msg.getConversationId(), msg.getContent(), msg.getSenderId(), storedAt);
 				publisher.fanoutMessage(saved.recipientIds(), event, msg.getConversationId(), sessionId);
+			}
+		}
+	}
+
+	@MessageMapping(RECEIPTS_MAPPING)
+	void handleReceipt(Message<byte[]> frame) {
+		SimpMessageHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(frame, SimpMessageHeaderAccessor.class);
+		StompUserPrincipal principal = requirePrincipal(accessor);
+		String sessionId = accessor != null ? accessor.getSessionId() : null;
+		if (principal == null || sessionId == null) {
+			return;
+		}
+		if (!isJsonContentType(frame.getHeaders())) {
+			publisher.sendErrorToSession(principal.getName(), sessionId, RealtimeEnvelopeParser.newRequestId(),
+					RealtimeErrorCode.INVALID_ENVELOPE, "Header content-type phải là application/json.");
+			return;
+		}
+
+		ParsedReceipt parsed = parser.parseReceiptUpdate(frame.getPayload());
+		if (parsed instanceof ParsedReceipt.Invalid invalid) {
+			publisher.sendErrorToSession(principal.getName(), sessionId, invalid.requestId(), invalid.code(),
+					invalid.message());
+			return;
+		}
+
+		ParsedReceipt.Ok ok = (ParsedReceipt.Ok) parsed;
+		MarkReadResult result;
+		try {
+			result = persistence.markRead(principal.getUserId(), ok.conversationId(), ok.messageId());
+		}
+		catch (RuntimeException ex) {
+			log.error("Failed to persist receipt messageId={} conversationId={} userId={}", ok.messageId(),
+					ok.conversationId(), principal.getUserId(), ex);
+			publisher.sendErrorToSession(principal.getName(), sessionId, ok.requestId(),
+					RealtimeErrorCode.TEMPORARY_FAILURE, "Không thể cập nhật trạng thái đã đọc lúc này.");
+			return;
+		}
+
+		switch (result) {
+			case MarkReadResult.AccessDenied ignored ->
+				publisher.sendErrorToSession(principal.getName(), sessionId, ok.requestId(),
+						RealtimeErrorCode.ACCESS_DENIED, "Không thể cập nhật đã đọc cho hội thoại này.");
+			case MarkReadResult.SessionUnavailable unavailable -> {
+				publisher.sendErrorToSession(principal.getName(), sessionId, ok.requestId(),
+						RealtimeErrorCode.ACCESS_DENIED, unavailable.message());
+				sessions.closeAfter(sessionId, "Session unavailable", Duration.ofMillis(250));
+			}
+			case MarkReadResult.Unchanged ignored -> {
+				// Mốc đã đọc đã ở hoặc vượt qua tin này: bỏ qua để không phát trùng.
+			}
+			case MarkReadResult.Updated updated -> {
+				vn.edu.uth.chat.messaging.Message msg = updated.message();
+				RealtimeEnvelope event = RealtimeEnvelope.receiptUpdate(ok.requestId(), msg.getClientMsgId(),
+						msg.getConversationId(), ok.status(), principal.getUserId(), updated.occurredAt());
+				publisher.fanoutMessage(updated.recipientIds(), event, msg.getConversationId(), sessionId);
 			}
 		}
 	}

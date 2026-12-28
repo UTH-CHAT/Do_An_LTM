@@ -32,4 +32,17 @@ public class MessageService {
 		}
 		return latest;
 	}
+
+	/** Trả map {@code conversationId -> số tin chưa đọc} cho {@code userId} (phòng không có tin chưa đọc không có key). */
+	@Transactional(readOnly = true)
+	public Map<Long, Long> countUnreadByConversationIds(Collection<Long> conversationIds, Long userId) {
+		if (conversationIds == null || conversationIds.isEmpty() || userId == null) {
+			return Map.of();
+		}
+		Map<Long, Long> counts = new HashMap<>();
+		for (Object[] row : messages.countUnreadByConversationIds(conversationIds, userId)) {
+			counts.put((Long) row[0], (Long) row[1]);
+		}
+		return counts;
+	}
 }

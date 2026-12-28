@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.uth.chat.messaging.RealtimeEnvelopeParser.ParsedMessage;
 import vn.edu.uth.chat.messaging.RealtimeEnvelopeParser.ParsedPing;
+import vn.edu.uth.chat.messaging.RealtimeEnvelopeParser.ParsedReceipt;
 
 class RealtimeEnvelopeParserTests {
 
@@ -139,6 +140,51 @@ class RealtimeEnvelopeParserTests {
 		ParsedMessage badUtf8 = parser.parseMessage(new byte[] { (byte) 0xFF, (byte) 0xFE });
 		assertThat(badUtf8).isInstanceOf(ParsedMessage.Invalid.class);
 		assertThat(((ParsedMessage.Invalid) badUtf8).code()).isEqualTo(RealtimeErrorCode.INVALID_ENVELOPE);
+	}
+
+	@Test
+	void validReceiptUpdatePasses() {
+		String reqId = UUID.randomUUID().toString();
+		String msgId = UUID.randomUUID().toString();
+		String json = """
+				{
+				  "protocolVersion": "1.0",
+				  "type": "RECEIPT_UPDATE",
+				  "requestId": "%s",
+				  "messageId": "%s",
+				  "conversationId": "101",
+				  "payload": { "status": "READ" }
+				}
+				""".formatted(reqId, msgId);
+
+		assertThat(parser.parseReceiptUpdate(utf8(json)))
+			.isEqualTo(new ParsedReceipt.Ok(reqId, msgId, 101L, "READ"));
+	}
+
+	@Test
+	void receiptUpdateRejectsInvalidStatusExtraFieldsAndBadType() {
+		String reqId = UUID.randomUUID().toString();
+		String msgId = UUID.randomUUID().toString();
+
+		assertReceiptError("""
+				{"protocolVersion":"1.0","type":"RECEIPT_UPDATE","requestId":"%s","messageId":"%s","conversationId":"101","payload":{"status":"DELIVERED"}}
+				""".formatted(reqId, msgId), reqId, RealtimeErrorCode.INVALID_ENVELOPE);
+
+		assertReceiptError("""
+				{"protocolVersion":"1.0","type":"RECEIPT_UPDATE","requestId":"%s","messageId":"%s","conversationId":"101","payload":{"status":"READ","userId":"2"}}
+				""".formatted(reqId, msgId), reqId, RealtimeErrorCode.INVALID_ENVELOPE);
+
+		assertReceiptError("""
+				{"protocolVersion":"1.0","type":"MESSAGE","requestId":"%s","messageId":"%s","conversationId":"101","payload":{"status":"READ"}}
+				""".formatted(reqId, msgId), reqId, RealtimeErrorCode.UNSUPPORTED_TYPE);
+	}
+
+	private void assertReceiptError(String json, String expectedRequestId, RealtimeErrorCode expectedCode) {
+		ParsedReceipt parsed = parser.parseReceiptUpdate(utf8(json));
+		assertThat(parsed).isInstanceOf(ParsedReceipt.Invalid.class);
+		ParsedReceipt.Invalid invalid = (ParsedReceipt.Invalid) parsed;
+		assertThat(invalid.requestId()).isEqualTo(expectedRequestId);
+		assertThat(invalid.code()).isEqualTo(expectedCode);
 	}
 
 	private void assertPingError(String json, String expectedRequestId, RealtimeErrorCode expectedCode) {

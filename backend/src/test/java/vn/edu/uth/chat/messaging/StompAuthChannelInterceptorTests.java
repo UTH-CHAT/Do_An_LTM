@@ -226,7 +226,7 @@ class StompAuthChannelInterceptorTests {
 		when(users.getCurrentUser("1"))
 			.thenReturn(new CurrentUserResponse("1", "0000000001", "A", List.of("STUDENT")));
 
-		for (String allowed : List.of("/app/realtime/ping", "/app/realtime/messages")) {
+		for (String allowed : List.of("/app/realtime/ping", "/app/realtime/messages", "/app/realtime/receipts")) {
 			StompHeaderAccessor ok = StompHeaderAccessor.create(StompCommand.SEND);
 			ok.setUser(valid);
 			ok.setDestination(allowed);

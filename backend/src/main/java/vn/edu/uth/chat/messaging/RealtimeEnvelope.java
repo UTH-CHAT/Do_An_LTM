@@ -33,6 +33,10 @@ public record RealtimeEnvelope(
 
 	public static final String TYPE_ACK_SERVER = "ACK_SERVER";
 
+	public static final String TYPE_RECEIPT_UPDATE = "RECEIPT_UPDATE";
+
+	public static final String RECEIPT_STATUS_READ = "READ";
+
 	public static final String TYPE_ERROR = "ERROR";
 
 	private static final DateTimeFormatter UTC_ISO_SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
@@ -56,6 +60,16 @@ public record RealtimeEnvelope(
 		payload.put("sentAt", formatUtc(sentAt));
 		return new RealtimeEnvelope(PROTOCOL_VERSION, TYPE_MESSAGE, requestId, messageId, conversationId.toString(),
 				payload);
+	}
+
+	public static RealtimeEnvelope receiptUpdate(String requestId, String messageId, Long conversationId,
+			String status, Long userId, Instant occurredAt) {
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("status", status);
+		payload.put("userId", userId.toString());
+		payload.put("occurredAt", formatUtc(occurredAt));
+		return new RealtimeEnvelope(PROTOCOL_VERSION, TYPE_RECEIPT_UPDATE, requestId, messageId,
+				conversationId.toString(), payload);
 	}
 
 	public static RealtimeEnvelope error(String requestId, RealtimeErrorCode code, String message) {
