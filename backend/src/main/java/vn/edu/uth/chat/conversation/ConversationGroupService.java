@@ -1,12 +1,17 @@
 package vn.edu.uth.chat.conversation;
 
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,38 +27,18 @@ public class ConversationGroupService {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    public Long getCurrentUserId(String username) {
-        List<Long> ids = jdbcTemplate.queryForList(
-            "SELECT id FROM users WHERE username = ?",
-            Long.class,
-            username
-        );
-        if (ids.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found");
-        }
-        return ids.get(0);
-    }
-
-    private Long nextConversationId() {
-        Long maxId = jdbcTemplate.queryForObject(
-            "SELECT COALESCE(MAX(id), 0) FROM conversations",
-            Long.class
-        );
-        return (maxId == null ? 0L : maxId) + 1L;
-    }
-
-    private boolean userExists(Long userId) {
+    private boolean userExists(String userId) {
         Integer count = jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM users WHERE id = ? AND status = 'ACTIVE'",
+            "SELECT COUNT(*) FROM users WHERE CAST(id AS CHAR) = ? AND status = 'ACTIVE'",
             Integer.class,
             userId
         );
         return count != null && count > 0;
     }
 
-    private boolean isMember(Long conversationId, Long userId) {
+    private boolean isMember(String conversationId, String userId) {
         Integer count = jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+            "SELECT COUNT(*) FROM conversation_members WHERE CAST(conversation_id AS CHAR) = ? AND CAST(user_id AS CHAR) = ?",
             Integer.class,
             conversationId,
             userId
@@ -61,9 +46,9 @@ public class ConversationGroupService {
         return count != null && count > 0;
     }
 
-    private String getConversationType(Long conversationId) {
+    private String getConversationType(String conversationId) {
         List<String> types = jdbcTemplate.queryForList(
-            "SELECT type FROM conversations WHERE id = ?",
+            "SELECT type FROM conversations WHERE CAST(id AS CHAR) = ?",
             String.class,
             conversationId
         );
@@ -73,13 +58,22 @@ public class ConversationGroupService {
         return types.get(0);
     }
 
-    public ConversationDetailResponse getConversationDetail(Long conversationId) {
+    private long getConversationLastSeq(String conversationId) {
+        Long lastSeq = jdbcTemplate.queryForObject(
+            "SELECT COALESCE(last_seq, 0) FROM conversations WHERE CAST(id AS CHAR) = ?",
+            Long.class,
+            conversationId
+        );
+        return lastSeq == null ? 0L : lastSeq;
+    }
+
+    public ConversationDetailResponse getConversationDetail(String conversationId) {
         List<ConversationDetailResponse> convs = jdbcTemplate.query(
-            "SELECT id, name, type, created_at FROM conversations WHERE id = ?",
+            "SELECT id, name, type, created_at FROM conversations WHERE CAST(id AS CHAR) = ?",
             (rs, rowNum) -> {
                 Timestamp ts = rs.getTimestamp("created_at");
                 return new ConversationDetailResponse(
-                    rs.getLong("id"),
+                    rs.getString("id"),
                     rs.getString("name"),
                     rs.getString("type"),
                     ts != null ? ts.toInstant() : Instant.now(),
@@ -97,11 +91,11 @@ public class ConversationGroupService {
             SELECT u.id, u.username, u.display_name
             FROM conversation_members cm
             JOIN users u ON u.id = cm.user_id
-            WHERE cm.conversation_id = ?
+            WHERE CAST(cm.conversation_id AS CHAR) = ?
             ORDER BY cm.joined_at ASC
             """,
             (rs, rowNum) -> new MemberSummary(
-                rs.getLong("id"),
+                rs.getString("id"),
                 rs.getString("username"),
                 rs.getString("display_name")
             ),
@@ -112,8 +106,29 @@ public class ConversationGroupService {
         return new ConversationDetailResponse(base.id(), base.name(), base.type(), base.createdAt(), members);
     }
 
+    private String insertConversation(String name, String type) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement(
+                "INSERT INTO conversations (name, type) VALUES (?, ?)",
+                Statement.RETURN_GENERATED_KEYS
+            );
+            if (name == null) {
+                ps.setNull(1, java.sql.Types.VARCHAR);
+            } else {
+                ps.setString(1, name);
+            }
+            ps.setString(2, type);
+            return ps;
+        }, keyHolder);
+        return String.valueOf(Objects.requireNonNull(keyHolder.getKey()).longValue());
+    }
+
     @Transactional
-    public DirectResult createOrGetDirect(Long currentUserId, Long targetUserId) {
+    public DirectResult createOrGetDirect(String currentUserId, String targetUserId) {
+        if (!userExists(currentUserId)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found");
+        }
         if (currentUserId.equals(targetUserId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot create direct chat with yourself");
         }
@@ -121,16 +136,16 @@ public class ConversationGroupService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Target user not found");
         }
 
-        List<Long> existing = jdbcTemplate.queryForList(
+        List<String> existing = jdbcTemplate.queryForList(
             """
-            SELECT c.id
+            SELECT CAST(c.id AS CHAR)
             FROM conversations c
-            JOIN conversation_members m1 ON m1.conversation_id = c.id AND m1.user_id = ?
-            JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.user_id = ?
+            JOIN conversation_members m1 ON m1.conversation_id = c.id AND CAST(m1.user_id AS CHAR) = ?
+            JOIN conversation_members m2 ON m2.conversation_id = c.id AND CAST(m2.user_id AS CHAR) = ?
             WHERE c.type = 'DIRECT'
             LIMIT 1
             """,
-            Long.class,
+            String.class,
             currentUserId,
             targetUserId
         );
@@ -139,17 +154,13 @@ public class ConversationGroupService {
             return new DirectResult(getConversationDetail(existing.get(0)), false);
         }
 
-        Long newId = nextConversationId();
+        String newId = insertConversation(null, "DIRECT");
         jdbcTemplate.update(
-            "INSERT INTO conversations (id, name, type) VALUES (?, NULL, 'DIRECT')",
-            newId
-        );
-        jdbcTemplate.update(
-            "INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)",
+            "INSERT INTO conversation_members (conversation_id, user_id, last_read_seq) VALUES (?, ?, 0)",
             newId, currentUserId
         );
         jdbcTemplate.update(
-            "INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)",
+            "INSERT INTO conversation_members (conversation_id, user_id, last_read_seq) VALUES (?, ?, 0)",
             newId, targetUserId
         );
 
@@ -157,33 +168,31 @@ public class ConversationGroupService {
     }
 
     @Transactional
-    public ConversationDetailResponse createGroup(Long currentUserId, String rawName, List<Long> memberIds) {
+    public ConversationDetailResponse createGroup(String currentUserId, String rawName, List<String> memberIds) {
+        if (!userExists(currentUserId)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found");
+        }
         String name = rawName.trim();
         if (name.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Group name must not be blank");
         }
 
-        Set<Long> uniqueMembers = new LinkedHashSet<>();
+        Set<String> uniqueMembers = new LinkedHashSet<>();
         uniqueMembers.add(currentUserId);
         if (memberIds != null) {
             uniqueMembers.addAll(memberIds);
         }
 
-        for (Long uid : uniqueMembers) {
+        for (String uid : uniqueMembers) {
             if (!userExists(uid)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User not found: " + uid);
             }
         }
 
-        Long newId = nextConversationId();
-        jdbcTemplate.update(
-            "INSERT INTO conversations (id, name, type) VALUES (?, ?, 'GROUP')",
-            newId, name
-        );
-
-        for (Long uid : uniqueMembers) {
+        String newId = insertConversation(name, "GROUP");
+        for (String uid : uniqueMembers) {
             jdbcTemplate.update(
-                "INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)",
+                "INSERT INTO conversation_members (conversation_id, user_id, last_read_seq) VALUES (?, ?, 0)",
                 newId, uid
             );
         }
@@ -192,7 +201,7 @@ public class ConversationGroupService {
     }
 
     @Transactional
-    public ConversationDetailResponse addMembers(Long currentUserId, Long conversationId, List<Long> userIds) {
+    public ConversationDetailResponse addMembers(String currentUserId, String conversationId, List<String> userIds) {
         String type = getConversationType(conversationId);
         if (!"GROUP".equalsIgnoreCase(type)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot add members to a DIRECT conversation");
@@ -201,15 +210,16 @@ public class ConversationGroupService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a member of this group");
         }
 
-        Set<Long> uniqueIds = new LinkedHashSet<>(userIds);
-        for (Long uid : uniqueIds) {
+        long currentLastSeq = getConversationLastSeq(conversationId);
+        Set<String> uniqueIds = new LinkedHashSet<>(userIds);
+        for (String uid : uniqueIds) {
             if (!userExists(uid)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User not found: " + uid);
             }
             if (!isMember(conversationId, uid)) {
                 jdbcTemplate.update(
-                    "INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)",
-                    conversationId, uid
+                    "INSERT INTO conversation_members (conversation_id, user_id, last_read_seq) VALUES (?, ?, ?)",
+                    conversationId, uid, currentLastSeq
                 );
             }
         }
@@ -218,7 +228,7 @@ public class ConversationGroupService {
     }
 
     @Transactional
-    public void leaveGroup(Long currentUserId, Long conversationId) {
+    public void leaveGroup(String currentUserId, String conversationId) {
         String type = getConversationType(conversationId);
         if (!"GROUP".equalsIgnoreCase(type)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot leave a DIRECT conversation");
@@ -228,7 +238,7 @@ public class ConversationGroupService {
         }
 
         jdbcTemplate.update(
-            "DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+            "DELETE FROM conversation_members WHERE CAST(conversation_id AS CHAR) = ? AND CAST(user_id AS CHAR) = ?",
             conversationId, currentUserId
         );
     }
