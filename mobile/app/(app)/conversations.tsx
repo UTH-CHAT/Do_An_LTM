@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
-import { useRouter } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import { BackHandler } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 
 import { AppButton } from '@/components';
 import { useAuth } from '@/modules/auth';
@@ -28,6 +29,15 @@ export default function ConversationsRoute() {
   useEffect(() => {
     void refreshUser();
   }, [refreshUser]);
+
+  // W3-AND-06: Ở màn hình danh sách hội thoại, chặn nút Back của Android
+  // để không bao giờ quay lại màn hình đăng nhập.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
+      return () => subscription.remove();
+    }, []),
+  );
 
   async function handleLogout() {
     await logout();
