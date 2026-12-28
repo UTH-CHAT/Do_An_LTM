@@ -4,8 +4,13 @@ export {
   type ConversationListScreenProps,
 } from './ConversationListScreen';
 export {
+  InAppNotificationBanner,
+  type InAppNotificationBannerProps,
+} from './InAppNotificationBanner';
+export {
   RealtimeChatProvider,
   useRealtimeChat,
+  type IncomingNotification,
   type MessageSendError,
   type RealtimeChatContextValue,
 } from './RealtimeChatContext';

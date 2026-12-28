@@ -22,11 +22,22 @@ import type { ChatMessageItem, ConversationSummary } from '@/types/contracts';
 import { getRealtimeConversations, resolveSenderName } from './realtimeRooms';
 
 const ACK_TIMEOUT_MS = 10_000;
+const NOTIFICATION_AUTO_DISMISS_MS = 5_000;
 const NOT_READY_MESSAGE = 'Chưa kết nối được tới máy chủ. Tin nhắn chưa được gửi.';
 
 export interface MessageSendError {
   reason: string;
   retryable: boolean;
+}
+
+export interface IncomingNotification {
+  id: string;
+  conversationId: string;
+  conversationName: string;
+  isGroup: boolean;
+  senderName: string;
+  text: string;
+  sentAt: string;
 }
 
 type MessagesByConversation = Record<string, ChatMessageItem[]>;
@@ -37,6 +48,8 @@ export interface RealtimeChatContextValue {
   conversations: ConversationSummary[];
   messagesByConversation: MessagesByConversation;
   messageErrors: Record<string, MessageSendError>;
+  activeNotification: IncomingNotification | null;
+  dismissNotification: () => void;
   sendMessage: (conversationId: string, text: string) => string | null;
   retryMessage: (conversationId: string, messageId: string) => void;
   markConversationRead: (conversationId: string) => void;
@@ -77,12 +90,33 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
   const [messagesByConversation, setMessagesByConversation] = useState<MessagesByConversation>({});
   const [messageErrors, setMessageErrors] = useState<Record<string, MessageSendError>>({});
   const [unreadByConversation, setUnreadByConversation] = useState<Record<string, number>>({});
+  const [activeNotification, setActiveNotification] = useState<IncomingNotification | null>(null);
 
   const connectionRef = useRef<RealtimeConnection | null>(null);
   const activeConversationIdRef = useRef<string | null>(null);
   const seenIdsRef = useRef(new Set<string>());
   const lastRequestRef = useRef(new Map<string, string>());
   const ackTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismissNotification = useCallback(() => {
+    if (notificationTimerRef.current !== null) {
+      clearTimeout(notificationTimerRef.current);
+      notificationTimerRef.current = null;
+    }
+    setActiveNotification(null);
+  }, []);
+
+  const showNotification = useCallback((notification: IncomingNotification) => {
+    if (notificationTimerRef.current !== null) {
+      clearTimeout(notificationTimerRef.current);
+    }
+    setActiveNotification(notification);
+    notificationTimerRef.current = setTimeout(() => {
+      notificationTimerRef.current = null;
+      setActiveNotification((current) => (current?.id === notification.id ? null : current));
+    }, NOTIFICATION_AUTO_DISMISS_MS);
+  }, []);
 
   const settleAckTimer = useCallback((messageId: string) => {
     const existing = ackTimersRef.current.get(messageId);
@@ -112,6 +146,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       seenIdsRef.current.clear();
       lastRequestRef.current.clear();
       activeConversationIdRef.current = null;
+      dismissNotification();
       setMessagesByConversation({});
       setMessageErrors({});
       setUnreadByConversation({});
@@ -125,12 +160,15 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     ackTimers.clear();
     seenIdsRef.current.clear();
     lastRequestRef.current.clear();
+    dismissNotification();
     setMessagesByConversation({});
     setMessageErrors({});
     setUnreadByConversation({});
     setStatusError(null);
 
-    const allowedRoomIds = new Set(getRealtimeConversations(user).map((room) => room.id));
+    const userRooms = getRealtimeConversations(user);
+    const roomsById = new Map(userRooms.map((room) => [room.id, room]));
+    const allowedRoomIds = new Set(roomsById.keys());
 
     const connection = openRealtimeConnection({
       getAccessToken,
@@ -200,6 +238,17 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
             ...all,
             [incoming.conversationId]: (all[incoming.conversationId] ?? 0) + 1,
           }));
+
+          const room = roomsById.get(incoming.conversationId);
+          showNotification({
+            id: incoming.messageId,
+            conversationId: incoming.conversationId,
+            conversationName: room?.name ?? `Phòng ${incoming.conversationId}`,
+            isGroup: room?.isGroup ?? false,
+            senderName,
+            text: incoming.text,
+            sentAt: incoming.sentAt,
+          });
         }
       },
     });
@@ -211,8 +260,22 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       connectionRef.current = null;
       ackTimers.forEach((timer) => clearTimeout(timer));
       ackTimers.clear();
+      if (notificationTimerRef.current !== null) {
+        clearTimeout(notificationTimerRef.current);
+        notificationTimerRef.current = null;
+      }
     };
-  }, [isAuthenticated, user, userId, userIdentifier, refreshUser, settleAckTimer, clearMessageError]);
+  }, [
+    isAuthenticated,
+    user,
+    userId,
+    userIdentifier,
+    refreshUser,
+    settleAckTimer,
+    clearMessageError,
+    dismissNotification,
+    showNotification,
+  ]);
 
   const transmit = useCallback(
     (messageId: string, conversationId: string, text: string): boolean => {
@@ -315,6 +378,14 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
         if (!all[conversationId]) return all;
         return { ...all, [conversationId]: 0 };
       });
+      setActiveNotification((current) => {
+        if (current?.conversationId !== conversationId) return current;
+        if (notificationTimerRef.current !== null) {
+          clearTimeout(notificationTimerRef.current);
+          notificationTimerRef.current = null;
+        }
+        return null;
+      });
     }
   }, []);
 
@@ -351,6 +422,8 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       conversations,
       messagesByConversation,
       messageErrors,
+      activeNotification,
+      dismissNotification,
       sendMessage,
       retryMessage,
       markConversationRead,
@@ -363,6 +436,8 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       conversations,
       messagesByConversation,
       messageErrors,
+      activeNotification,
+      dismissNotification,
       sendMessage,
       retryMessage,
       markConversationRead,
