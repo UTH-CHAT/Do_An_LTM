@@ -361,7 +361,14 @@ export function onSessionEnd(listener: (reason: SessionEndReason) => void): () =
  * W3-WEB-01: gọi `POST /api/v1/auth/logout` tại đây (header `X-Auth-Client: web`, không body, không Bearer).
  * Hàm này đã chạy trong khóa phiên: mọi lần đổi token trước đó đã xong, lần đăng nhập sau phải chờ. Nhớ đặt timeout.
  */
-async function revokeServerSession(): Promise<void> {}
+async function revokeServerSession(): Promise<void> {
+  await request('/api/v1/auth/logout', {
+    method: 'POST',
+    headers: { 'X-Auth-Client': 'web' },
+    credentials: 'same-origin',
+    keepalive: true,
+  });
+}
 
 /** Người dùng bấm Đăng xuất: thoát ngay ở mọi tab. Tài khoản demo không có phiên nên không ảnh hưởng tab khác. */
 export function signOut() {
