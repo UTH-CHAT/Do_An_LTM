@@ -9,8 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import vn.edu.uth.chat.messaging.Message;
 import vn.edu.uth.chat.messaging.MessageService;
@@ -86,6 +88,36 @@ public class ConversationListService {
 					lastMessages.get(room.getId()), usersById, unreadCounts.getOrDefault(room.getId(), 0L)))
 			.toList();
 		return new ConversationListResponse(items);
+	}
+
+	@Transactional(readOnly = true)
+	public ConversationSummary getSummaryForUser(Long conversationId, Long userId) {
+		Conversation room = conversations.findById(conversationId)
+			.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
+
+		List<Long> singleId = List.of(conversationId);
+		List<ConversationMember> roomMembers = members.findByConversationIds(singleId);
+
+		boolean isMember = roomMembers.stream().anyMatch(member -> userId.equals(member.getUserId()));
+		if (!isMember) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not a member of this conversation");
+		}
+
+		Set<Long> userIds = new HashSet<>();
+		for (ConversationMember member : roomMembers) {
+			userIds.add(member.getUserId());
+		}
+
+		Map<Long, Message> lastMessages = messageService.findLatestByConversationIds(singleId);
+		Message lastMessage = lastMessages.get(conversationId);
+		if (lastMessage != null) {
+			userIds.add(lastMessage.getSenderId());
+		}
+
+		Map<Long, Long> unreadCounts = messageService.countUnreadByConversationIds(singleId, userId);
+		Map<Long, User> usersById = userService.findMapByIds(userIds);
+
+		return toSummary(room, roomMembers, lastMessage, usersById, unreadCounts.getOrDefault(conversationId, 0L));
 	}
 
 	private static ConversationSummary toSummary(Conversation room, List<ConversationMember> roomMembers,
