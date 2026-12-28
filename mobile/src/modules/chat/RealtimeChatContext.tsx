@@ -16,7 +16,7 @@ import {
   validateRealtimeText,
   type RealtimeConnection,
   type RealtimeStatus,
-} from '@/services/websocket';
+} from '@/services/realtime/websocket';
 import type { ChatMessageItem, ConversationSummary } from '@/types/contracts';
 
 import { getRealtimeConversations, resolveSenderName } from './realtimeRooms';

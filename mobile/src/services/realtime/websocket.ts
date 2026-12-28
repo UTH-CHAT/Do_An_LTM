@@ -1,7 +1,7 @@
 import { Client, Versions, type IFrame, type IMessage } from '@stomp/stompjs';
 import { Platform } from 'react-native';
 
-import { getApiBaseUrl } from './api/config';
+import { getApiBaseUrl } from '../api/config';
 
 /**
  * Kết nối STOMP 1.2 thuần tới `/ws/v1/realtime` (không SockJS)
