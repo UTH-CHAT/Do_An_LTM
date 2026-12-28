@@ -12,6 +12,7 @@ import { getApiBaseUrl } from './api/config';
 const QUEUE_DESTINATION = '/user/queue/realtime';
 const PING_DESTINATION = '/app/realtime/ping';
 const MESSAGES_DESTINATION = '/app/realtime/messages';
+const RECEIPTS_DESTINATION = '/app/realtime/receipts';
 const PROTOCOL_VERSION = '1.0' as const;
 const CONTROL_CONVERSATION = '_control' as const;
 
@@ -250,6 +251,7 @@ export type Week2EnvelopeType =
   | 'MESSAGE'
   | 'ACK_SERVER'
   | 'ACK_PERSISTED'
+  | 'RECEIPT_UPDATE'
   | 'ERROR'
   | 'PING'
   | 'PONG';
@@ -311,16 +313,25 @@ export interface OutgoingMessage {
   text: string;
 }
 
+export interface ReadReceiptEvent {
+  messageId: string;
+  conversationId: string;
+  userId: string;
+  occurredAt?: string;
+}
+
 export interface RealtimeHandlers {
   getAccessToken: () => string | null;
   onStatus: (status: RealtimeStatus, detail?: string) => void;
   onMessage: (message: IncomingMessage) => void;
   onAck: (messageId: string, conversationId: string, storedAt?: string) => void;
+  onReceipt?: (receipt: ReadReceiptEvent) => void;
   onError: (error: RealtimeError) => void;
 }
 
 export interface RealtimeConnection {
   send: (message: OutgoingMessage) => boolean;
+  sendReadReceipt: (conversationId: string, messageId: string) => boolean;
   reconnect: () => void;
   stop: () => void;
 }
@@ -540,6 +551,19 @@ export function openRealtimeConnection(
               : 'Không gửi được tin nhắn.',
           retryable: payload.retryable === true,
         });
+      } else if (type === 'RECEIPT_UPDATE') {
+        if (
+          messageId &&
+          payload.status === 'READ' &&
+          typeof payload.userId === 'string'
+        ) {
+          handlers.onReceipt?.({
+            messageId,
+            conversationId,
+            userId: payload.userId,
+            occurredAt: typeof payload.occurredAt === 'string' ? payload.occurredAt : undefined,
+          });
+        }
       } else if (type === 'MESSAGE') {
         const { text, senderId, sentAt } = payload;
         if (
@@ -604,6 +628,26 @@ export function openRealtimeConnection(
           destination: MESSAGES_DESTINATION,
           headers: { 'content-type': 'application/json' },
           body: encodeMessage(message),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    sendReadReceipt(conversationId: string, messageId: string): boolean {
+      if (!ready || !current?.connected) return false;
+      try {
+        current.publish({
+          destination: RECEIPTS_DESTINATION,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'RECEIPT_UPDATE',
+            requestId: createUuid(),
+            messageId,
+            conversationId: String(conversationId),
+            payload: { status: 'READ' },
+          }),
         });
         return true;
       } catch {

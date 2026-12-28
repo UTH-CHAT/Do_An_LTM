@@ -48,7 +48,7 @@ export interface ApiErrorPayload {
 export const PROTOCOL_VERSION = '1.0' as const;
 export const CONTROL_CONVERSATION_ID = '_control' as const;
 
-export type Week2EnvelopeType = 'MESSAGE' | 'ACK_SERVER' | 'ACK_PERSISTED' | 'ERROR' | 'PING' | 'PONG';
+export type Week2EnvelopeType = 'MESSAGE' | 'ACK_SERVER' | 'ACK_PERSISTED' | 'RECEIPT_UPDATE' | 'ERROR' | 'PING' | 'PONG';
 
 export interface BaseEnvelope<TType extends Week2EnvelopeType, TPayload extends Record<string, unknown>> {
   protocolVersion: typeof PROTOCOL_VERSION;
@@ -118,7 +118,7 @@ export type Week2OutboundEnvelope =
 
 // --- UI View Models dùng chung giữa Auth (Nhóm 9) và Chat (Nhóm 11) ---
 
-export type MessageStatus = 'LOCAL_PENDING' | 'SENT_SERVER' | 'ERROR';
+export type MessageStatus = 'LOCAL_PENDING' | 'SENT_SERVER' | 'READ' | 'ERROR';
 
 export interface ConversationSummary {
   id: string;
