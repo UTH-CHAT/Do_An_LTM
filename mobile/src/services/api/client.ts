@@ -7,12 +7,33 @@ export interface ApiRequestOptions {
   bearerToken?: string;
   headers?: Record<string, string>;
   timeoutMs?: number;
+  /** Bỏ qua cơ chế tự refresh khi gặp 401 (dùng cho các API xác thực). */
+  skipAuthRefresh?: boolean;
 }
 
 export interface ApiResponse<T> {
   data: T;
   status: number;
   requestId?: string;
+}
+
+export interface AuthInterceptor {
+  getSessionGeneration?: () => number;
+  refreshAccessToken: (failedAccessToken: string) => Promise<string | null>;
+  onSessionInvalidated?: (
+    error: AppApiError,
+    expectedGeneration?: number,
+  ) => Promise<void> | void;
+}
+
+let authInterceptor: AuthInterceptor | null = null;
+
+/**
+ * Đăng ký hook tự làm mới token và xử lý phiên hết hiệu lực dùng chung cho cả app
+ * (tránh circular import giữa services/api và modules/auth).
+ */
+export function registerAuthInterceptor(interceptor: AuthInterceptor | null): void {
+  authInterceptor = interceptor;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -64,12 +85,11 @@ function safeParseJson(rawText: string): unknown | null {
   }
 }
 
-export async function apiRequest<T>(
-  path: string,
-  options: ApiRequestOptions = {},
+async function executeApiRequest<T>(
+  normalizedPath: string,
+  options: ApiRequestOptions,
 ): Promise<ApiResponse<T>> {
   const baseUrl = getApiBaseUrl();
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${baseUrl}${API_PREFIX}${normalizedPath}`;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
@@ -178,4 +198,73 @@ export async function apiRequest<T>(
     status: response.status,
     requestId: requestIdHeader,
   };
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<ApiResponse<T>> {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const pathWithoutQuery = normalizedPath.split('?')[0];
+  const isAuthEndpoint =
+    pathWithoutQuery === '/auth/login' ||
+    pathWithoutQuery === '/auth/refresh' ||
+    pathWithoutQuery === '/auth/logout';
+
+  const requestGeneration =
+    !isAuthEndpoint && !options.skipAuthRefresh && options.bearerToken
+      ? authInterceptor?.getSessionGeneration?.()
+      : undefined;
+
+  try {
+    return await executeApiRequest<T>(normalizedPath, options);
+  } catch (err) {
+    if (
+      isAuthEndpoint ||
+      options.skipAuthRefresh ||
+      !options.bearerToken ||
+      !authInterceptor ||
+      !(err instanceof AppApiError) ||
+      err.kind !== 'http'
+    ) {
+      throw err;
+    }
+
+    if (err.status === 401 && err.code === 'ACCESS_TOKEN_EXPIRED') {
+      // Request cũ của phiên đã kết thúc (vd đã logout) thì không kích hoạt refresh.
+      if (
+        requestGeneration !== undefined &&
+        authInterceptor.getSessionGeneration &&
+        authInterceptor.getSessionGeneration() !== requestGeneration
+      ) {
+        throw err;
+      }
+
+      const newAccessToken = await authInterceptor.refreshAccessToken(options.bearerToken);
+      if (!newAccessToken) {
+        throw err;
+      }
+
+      try {
+        return await executeApiRequest<T>(normalizedPath, {
+          ...options,
+          bearerToken: newAccessToken,
+        });
+      } catch (retryErr) {
+        if (
+          retryErr instanceof AppApiError &&
+          (retryErr.code === 'SESSION_REVOKED' || retryErr.code === 'SESSION_UNAVAILABLE')
+        ) {
+          await authInterceptor.onSessionInvalidated?.(retryErr, requestGeneration);
+        }
+        throw retryErr;
+      }
+    }
+
+    if (err.code === 'SESSION_REVOKED' || err.code === 'SESSION_UNAVAILABLE') {
+      await authInterceptor.onSessionInvalidated?.(err, requestGeneration);
+    }
+
+    throw err;
+  }
 }

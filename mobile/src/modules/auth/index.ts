@@ -6,6 +6,8 @@ export {
   login,
   logout,
   mapLoginErrorToMessage,
+  refreshAccessToken,
+  subscribeSessionInvalidated,
   validateAndNormalizeLoginInput,
   type LoginValidationResult,
 } from './authService';
@@ -16,6 +18,7 @@ export {
   getRefreshToken,
   getSessionMetadata,
   readPersistedRefreshSession,
+  saveRefreshedSession,
   REFRESH_SESSION_SECURE_STORE_KEY,
 } from './tokenStorage';
 export type {
@@ -23,6 +26,7 @@ export type {
   CurrentUser,
   LoginRequest,
   MobileLoginResponse,
+  MobileRefreshResponse,
   PersistedRefreshSession,
   SessionScope,
   UserRole,

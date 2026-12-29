@@ -30,6 +30,16 @@ export interface MobileLoginResponse {
   sessionScope: SessionScope;
 }
 
+export interface MobileRefreshResponse {
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: number;
+  refreshToken: string;
+  /** ISO-8601 UTC kết thúc bằng 'Z', không đổi khi refresh. */
+  sessionExpiresAt: string;
+  sessionScope: SessionScope;
+}
+
 export interface AuthSession extends MobileLoginResponse {
   rememberMe: boolean;
 }
