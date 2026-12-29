@@ -17,6 +17,133 @@ tags:
   - name: Conversations
     description: Danh sách phòng chat của người dùng đang đăng nhập.
 paths:
+  /api/v1/users/search:
+    get:
+      summary: Search active users by identifier or display name (min 2 chars)
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 20, maximum: 50 }
+      responses:
+        '200':
+          description: Matching users (excluding current user)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    identifier: { type: string }
+                    displayName: { type: string }
+        '400':
+          description: Query shorter than 2 characters or invalid limit
+        '401':
+          description: Unauthorized
+
+  /api/v1/conversations/direct:
+    post:
+      summary: Create or get a direct (1-1) conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetUserId]
+              properties:
+                targetUserId: { type: string }
+      responses:
+        '200':
+          description: Existing direct conversation (same shape as conversation list item)
+        '201':
+          description: Created direct conversation (same shape as conversation list item)
+        '400':
+          description: Invalid targetUserId or cannot create direct chat with yourself
+        '401':
+          description: Unauthorized
+        '404':
+          description: Target user not found
+
+  /api/v1/conversations/group:
+    post:
+      summary: Create a group conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, memberIds]
+              properties:
+                name: { type: string, maxLength: 100 }
+                memberIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '201':
+          description: Created group conversation (same shape as conversation list item)
+        '400':
+          description: Blank group name or invalid/missing user ID
+        '401':
+          description: Unauthorized
+
+  /api/v1/conversations/{id}/members:
+    post:
+      summary: Add members to a group conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userIds]
+              properties:
+                userIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: Updated group conversation (same shape as conversation list item)
+        '400':
+          description: Conversation is DIRECT or invalid user ID
+        '401':
+          description: Unauthorized
+        '403':
+          description: Not a member of this group
+        '404':
+          description: Conversation not found
+
+  /api/v1/conversations/{id}/leave:
+    post:
+      summary: Leave a group conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Left group successfully
+        '400':
+          description: Cannot leave a DIRECT conversation or invalid conversation ID
+        '401':
+          description: Unauthorized
+        '403':
+          description: Not a member of this group
+        '404':
+          description: Conversation not found
   /api/v1/auth/login:
     post:
       operationId: login
