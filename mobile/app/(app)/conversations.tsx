@@ -21,6 +21,7 @@ export default function ConversationsRoute() {
   const {
     status,
     statusError,
+    isOffline,
     conversations,
     conversationsLoading,
     conversationsError,
@@ -55,6 +56,7 @@ export default function ConversationsRoute() {
       subtitle={subtitle}
       realtimeStatus={status}
       realtimeError={statusError}
+      isOffline={isOffline}
       loading={conversationsLoading && conversations.length === 0}
       refreshing={conversationsLoading && conversations.length > 0}
       error={conversationsError}

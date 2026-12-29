@@ -2,3 +2,4 @@ export { AppButton, type AppButtonProps, type AppButtonVariant } from './AppButt
 export { AppInput, type AppInputProps } from './AppInput';
 export { Avatar, type AvatarProps } from './Avatar';
 export { MessageBubble, type MessageBubbleProps } from './MessageBubble';
+export { ConnectionBanner, type ConnectionBannerProps } from './ConnectionBanner';

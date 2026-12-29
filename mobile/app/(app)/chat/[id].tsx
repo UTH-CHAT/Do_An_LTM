@@ -25,6 +25,7 @@ export default function ChatRoomRoute() {
   const {
     status,
     statusError,
+    isOffline,
     conversations,
     conversationsLoading,
     messagesByConversation,
@@ -108,6 +109,7 @@ export default function ChatRoomRoute() {
       messages={messagesByConversation[conversation.id] ?? []}
       realtimeStatus={status}
       realtimeError={statusError}
+      isOffline={isOffline}
       history={historyByConversation[conversation.id] ?? INITIAL_HISTORY_STATE}
       messageErrors={messageErrors}
       onBack={handleBackToList}

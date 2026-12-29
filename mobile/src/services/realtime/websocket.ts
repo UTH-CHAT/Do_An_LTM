@@ -332,7 +332,8 @@ export interface RealtimeHandlers {
 export interface RealtimeConnection {
   send: (message: OutgoingMessage) => boolean;
   sendReadReceipt: (conversationId: string, messageId: string) => boolean;
-  reconnect: () => void;
+  /** `force`: bỏ client hiện tại (có thể đã chết sau khi mất mạng) rồi kết nối lại ngay. */
+  reconnect: (options?: { force?: boolean }) => void;
   stop: () => void;
 }
 
@@ -654,8 +655,13 @@ export function openRealtimeConnection(
         return false;
       }
     },
-    reconnect() {
-      if (stopped || current) return;
+    reconnect(options?: { force?: boolean }) {
+      if (stopped) return;
+      if (current) {
+        if (!options?.force) return;
+        // dropClient gỡ `current` trước khi deactivate nên mọi callback của client cũ bị bỏ qua.
+        dropClient();
+      }
       clearTimers();
       attempts = 0;
       handlers.onStatus('connecting');

@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppButton, AppInput, Avatar } from '@/components';
+import { AppButton, AppInput, Avatar, ConnectionBanner } from '@/components';
 import type { RealtimeStatus } from '@/services/realtime/websocket';
 import { radius, spacing, typography } from '@/theme';
 import type { ConversationSummary } from '@/types/contracts';
@@ -28,6 +28,7 @@ export interface ConversationListScreenProps {
   headerRight?: ReactNode;
   realtimeStatus?: RealtimeStatus;
   realtimeError?: string | null;
+  isOffline?: boolean;
   onReconnect?: () => void;
   loading?: boolean;
   error?: string | null;
@@ -35,14 +36,6 @@ export interface ConversationListScreenProps {
   onRefresh?: () => void;
   onRetry?: () => void;
 }
-
-const LIST_STATUS_TEXT: Record<RealtimeStatus, string> = {
-  ready: 'Đã kết nối máy chủ chat',
-  connecting: 'Đang kết nối tới máy chủ...',
-  reconnecting: 'Mất kết nối. Đang kết nối lại...',
-  failed: 'Không kết nối được tới máy chủ.',
-  'auth-required': 'Phiên đăng nhập đã hết hiệu lực.',
-};
 
 /**
  * Màn hình danh sách hội thoại (`W2-IOS-03` / `W3-IOS-02`).
@@ -57,6 +50,7 @@ export function ConversationListScreen({
   headerRight,
   realtimeStatus,
   realtimeError,
+  isOffline = false,
   onReconnect,
   loading = false,
   error = null,
@@ -257,58 +251,13 @@ export function ConversationListScreen({
           </View>
         </View>
 
-        {realtimeStatus ? (
-          <View
-            testID="conversations-realtime-status"
-            accessibilityRole="text"
-            style={[
-              styles.statusBar,
-              realtimeStatus === 'ready'
-                ? styles.statusReady
-                : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
-                  ? styles.statusError
-                  : styles.statusWarning,
-            ]}
-          >
-            <View style={styles.statusLeft}>
-              <View
-                style={[
-                  styles.statusDot,
-                  realtimeStatus === 'ready'
-                    ? styles.dotReady
-                    : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
-                      ? styles.dotError
-                      : styles.dotWarning,
-                ]}
-              />
-              <Text
-                style={[
-                  styles.statusText,
-                  realtimeStatus === 'ready'
-                    ? styles.statusTextReady
-                    : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
-                      ? styles.statusTextError
-                      : styles.statusTextWarning,
-                ]}
-                numberOfLines={2}
-              >
-                {realtimeStatus === 'failed' && realtimeError
-                  ? realtimeError
-                  : LIST_STATUS_TEXT[realtimeStatus]}
-              </Text>
-            </View>
-            {realtimeStatus === 'failed' && onReconnect ? (
-              <Pressable
-                testID="conversations-reconnect-button"
-                accessibilityRole="button"
-                onPress={onReconnect}
-                style={({ pressed }) => [styles.reconnectBtn, pressed && styles.buttonPressed]}
-              >
-                <Text style={styles.reconnectText}>Kết nối lại</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
+        <ConnectionBanner
+          testIDPrefix="conversations"
+          status={realtimeStatus}
+          errorMessage={realtimeError}
+          isOffline={isOffline}
+          onReconnect={onReconnect}
+        />
 
         {error && conversations.length > 0 ? (
           <View testID="conversations-error-banner" style={styles.errorBanner}>
@@ -597,28 +546,6 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
     minWidth: 160,
   },
-  statusBar: {
-    flexShrink: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: chatPalette.border,
-  },
-  statusReady: {
-    backgroundColor: chatPalette.surfaceTint,
-  },
-  statusWarning: {
-    backgroundColor: '#FEF3C7',
-    borderBottomColor: '#FDE68A',
-  },
-  statusError: {
-    backgroundColor: '#FEE2E2',
-    borderBottomColor: '#FECACA',
-  },
   errorBanner: {
     flexShrink: 0,
     flexDirection: 'row',
@@ -636,40 +563,6 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     fontWeight: '500',
     color: '#92400E',
-  },
-  statusLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: radius.pill,
-  },
-  dotReady: {
-    backgroundColor: chatPalette.online,
-  },
-  dotWarning: {
-    backgroundColor: '#D97706',
-  },
-  dotError: {
-    backgroundColor: '#DC2626',
-  },
-  statusText: {
-    flex: 1,
-    fontSize: typography.caption,
-    fontWeight: '500',
-  },
-  statusTextReady: {
-    color: chatPalette.directText,
-  },
-  statusTextWarning: {
-    color: '#92400E',
-  },
-  statusTextError: {
-    color: '#991B1B',
   },
   reconnectBtn: {
     backgroundColor: chatPalette.primary,

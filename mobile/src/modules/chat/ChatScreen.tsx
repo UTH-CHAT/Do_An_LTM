@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppButton, AppInput, Avatar, MessageBubble } from '@/components';
+import { AppButton, AppInput, Avatar, ConnectionBanner, MessageBubble } from '@/components';
 import type { RealtimeStatus } from '@/services/realtime/websocket';
 import { radius, spacing, typography } from '@/theme';
 import type { ChatMessageItem, ConversationSummary } from '@/types/contracts';
@@ -34,6 +34,7 @@ export interface ChatScreenProps {
   memberCount?: number;
   realtimeStatus?: RealtimeStatus;
   realtimeError?: string | null;
+  isOffline?: boolean;
   history?: RoomHistoryState;
   onLoadOlder?: () => void;
   onRetryHistory?: () => void;
@@ -43,14 +44,6 @@ export interface ChatScreenProps {
 }
 
 const LOAD_OLDER_THRESHOLD_PX = 80;
-
-const CHAT_STATUS_TEXT: Record<RealtimeStatus, string> = {
-  ready: 'Đã kết nối máy chủ · Gửi nhận tin trực tiếp',
-  connecting: 'Đang kết nối tới máy chủ...',
-  reconnecting: 'Mất kết nối. Đang kết nối lại...',
-  failed: 'Không kết nối được tới máy chủ.',
-  'auth-required': 'Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.',
-};
 
 /**
  * Màn hình chat (`W2-IOS-03` / `W3-IOS-02`).
@@ -64,6 +57,7 @@ export function ChatScreen({
   memberCount,
   realtimeStatus,
   realtimeError,
+  isOffline = false,
   history,
   onLoadOlder,
   onRetryHistory,
@@ -88,7 +82,8 @@ export function ChatScreen({
   const olderTriggerLockedRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
 
-  const isRealtimeDisconnected = realtimeStatus !== undefined && realtimeStatus !== 'ready';
+  const isRealtimeDisconnected =
+    isOffline || (realtimeStatus !== undefined && realtimeStatus !== 'ready');
   const canSend = draft.trim().length > 0 && !isRealtimeDisconnected;
 
   const scrollToBottom = useCallback((animated: boolean) => {
@@ -387,47 +382,13 @@ export function ChatScreen({
           </View>
         </View>
 
-        <View
-          testID="chat-realtime-status"
-          style={[
-            styles.mockNotice,
-            realtimeStatus === undefined || realtimeStatus === 'ready'
-              ? styles.statusReady
-              : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
-                ? styles.statusError
-                : styles.statusWarning,
-          ]}
-        >
-          <View style={styles.noticeRow}>
-            {realtimeStatus === 'ready' ? <View style={styles.readyDot} /> : null}
-            <Text
-              style={[
-                styles.mockNoticeText,
-                realtimeStatus === undefined || realtimeStatus === 'ready'
-                  ? styles.statusTextReady
-                  : realtimeStatus === 'failed' || realtimeStatus === 'auth-required'
-                    ? styles.statusTextError
-                    : styles.statusTextWarning,
-              ]}
-            >
-              {realtimeStatus === undefined
-                ? 'Dữ liệu mẫu Tuần 2 · Tin gửi lưu cục bộ (chưa nối WebSocket)'
-                : realtimeStatus === 'failed' && realtimeError
-                  ? realtimeError
-                  : CHAT_STATUS_TEXT[realtimeStatus]}
-            </Text>
-            {realtimeStatus === 'failed' && onReconnect ? (
-              <Pressable
-                testID="chat-reconnect-button"
-                accessibilityRole="button"
-                onPress={onReconnect}
-                style={({ pressed }) => [styles.reconnectBtn, pressed && styles.backPressed]}
-              >
-                <Text style={styles.reconnectText}>Kết nối lại</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
+        <ConnectionBanner
+          testIDPrefix="chat"
+          status={realtimeStatus}
+          errorMessage={realtimeError}
+          isOffline={isOffline}
+          onReconnect={onReconnect}
+        />
 
         {history?.error && realtimeStatus !== 'auth-required' ? (
           <View testID="chat-history-error-bar" style={styles.historyErrorBar}>
@@ -649,25 +610,6 @@ headerMeta: {
     color: chatPalette.inkSecondary,
     flexShrink: 1,
   },
-  mockNotice: {
-    flexShrink: 0,
-    backgroundColor: chatPalette.surfaceTint,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: chatPalette.border,
-  },
-  statusReady: {
-    backgroundColor: chatPalette.surfaceTint,
-  },
-  statusWarning: {
-    backgroundColor: '#FEF3C7',
-    borderBottomColor: '#FDE68A',
-  },
-  statusError: {
-    backgroundColor: '#FEE2E2',
-    borderBottomColor: '#FECACA',
-  },
   historyErrorBar: {
     flexShrink: 0,
     flexDirection: 'row',
@@ -685,34 +627,6 @@ headerMeta: {
     fontSize: typography.caption,
     fontWeight: '500',
     color: '#92400E',
-  },
-  noticeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
-  },
-  readyDot: {
-    width: 6,
-    height: 6,
-    borderRadius: radius.pill,
-    backgroundColor: chatPalette.online,
-  },
-  mockNoticeText: {
-    fontSize: typography.caption,
-    color: chatPalette.directText,
-    textAlign: 'center',
-    flexShrink: 1,
-  },
-  statusTextReady: {
-    color: chatPalette.directText,
-  },
-  statusTextWarning: {
-    color: '#92400E',
-  },
-  statusTextError: {
-    color: '#991B1B',
   },
   reconnectBtn: {
     backgroundColor: chatPalette.primary,
