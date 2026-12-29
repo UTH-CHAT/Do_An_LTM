@@ -483,6 +483,14 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     : undefined;
 
   const showingConversationList = compactLayout && mobileListOpen;
+  const isChatThreadVisible =
+    activeTab === 'chat' && !profileOpen && !securityOpen && !showingConversationList;
+  const { setChatVisible } = realtime;
+
+  useEffect(() => {
+    setChatVisible(isChatThreadVisible);
+  }, [isChatThreadVisible, setChatVisible]);
+
   const showingDetails = activeTab === 'chat'
     && !profileOpen
     && !securityOpen
@@ -1558,6 +1566,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     >
       <Rail
         activeTab={activeTab}
+        chatUnreadCount={realtime.totalUnread}
         settingsOpen={settingsOpen}
         userInitials={getInitials(userProfile.name)}
         userAvatarUrl={userAvatarUrl}

@@ -30,6 +30,7 @@ import {
 
 const ACK_TIMEOUT_MS = 10_000;
 const NOT_READY_MESSAGE = 'Chưa kết nối được tới máy chủ. Tin nhắn chưa được gửi.';
+const DEFAULT_PAGE_TITLE = 'Trò chuyện | UTH CHAT';
 
 type MessagesByRoom = Record<string, ChatMessage[]>;
 
@@ -89,6 +90,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   const connectionRef = useRef<RealtimeConnection | null>(null);
   const historyRef = useRef<MessageHistory | null>(null);
   const selectedIdRef = useRef<string | null>(null);
+  const chatVisibleRef = useRef(true);
   /** Mọi messageId đã nhận qua realtime, để không đếm chưa đọc hai lần. Tin từ lịch sử không tính. */
   const seenIdsRef = useRef(new Set<string>());
   /** requestId của lần gửi mới nhất theo messageId, để ERROR của lần gửi cũ không ghi đè. */
@@ -190,7 +192,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           ...all,
           [roomId]: mergeMessages(all[roomId] ?? [], [message]),
         }));
-        if (!message.mine && selectedIdRef.current !== roomId) {
+        if (!message.mine && !(chatVisibleRef.current && selectedIdRef.current === roomId)) {
           setUnread((all) => ({ ...all, [roomId]: (all[roomId] ?? 0) + 1 }));
         }
       },
@@ -290,6 +292,29 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     setDrafts((all) => ({ ...all, [roomId]: value }));
   }
 
+  const setChatVisible = useCallback((visible: boolean) => {
+    chatVisibleRef.current = visible;
+    const currentRoomId = selectedIdRef.current;
+    if (visible && currentRoomId) {
+      setUnread((all) => (all[currentRoomId] ? { ...all, [currentRoomId]: 0 } : all));
+    }
+  }, []);
+
+  const totalUnread = useMemo(
+    () => Object.values(unread).reduce((sum, count) => sum + count, 0),
+    [unread],
+  );
+
+  useEffect(() => {
+    document.title = totalUnread > 0 ? `(${totalUnread}) UTH CHAT` : DEFAULT_PAGE_TITLE;
+  }, [totalUnread]);
+
+  useEffect(() => {
+    return () => {
+      document.title = DEFAULT_PAGE_TITLE;
+    };
+  }, []);
+
   const rooms = useMemo<ConversationItem[]>(
     () =>
       baseRooms.map((room) => {
@@ -313,11 +338,13 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   return {
     status,
     rooms,
+    totalUnread,
     selectedRoom: rooms.find((room) => room.id === selectedId) ?? null,
     messagesByRoom,
     historyByRoom,
     drafts,
     select,
+    setChatVisible,
     loadOlder,
     retryHistory: (roomId: string) => historyRef.current?.retry(toServerId(roomId)),
     setDraft,

@@ -23,6 +23,7 @@ const navItems: { id: NavTab; label: string; icon: IconName }[] = [
 
 interface RailProps {
   activeTab: NavTab;
+  chatUnreadCount?: number;
   settingsOpen: boolean;
   userInitials: string;
   userAvatarUrl: string | null;
@@ -33,6 +34,7 @@ interface RailProps {
 
 export function Rail({
   activeTab,
+  chatUnreadCount = 0,
   settingsOpen,
   userInitials,
   userAvatarUrl,
@@ -189,6 +191,14 @@ export function Rail({
             >
               <Icon name={item.icon} />
               <span>{item.label}</span>
+              {item.id === 'chat' && chatUnreadCount > 0 ? (
+                <b
+                  className="rail-unread-badge"
+                  aria-label={`${chatUnreadCount} tin nhắn chưa đọc`}
+                >
+                  {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                </b>
+              ) : null}
             </button>
           );
         })}

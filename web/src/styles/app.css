@@ -390,6 +390,24 @@ body.dark .bottomnav {
   transform: scale(0.97);
 }
 
+.rail-unread-badge {
+  position: absolute;
+  top: 7px;
+  right: 12px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
 .spacer {
   flex: 1;
 }
@@ -2172,6 +2190,11 @@ body.dark .switch {
     height: 44px;
     justify-content: center;
     padding: 5px;
+  }
+
+  .app .rail .rail-unread-badge {
+    top: 4px;
+    right: 6px;
   }
 
   .app .rail :is(.nav, .bottomnav) > span {
