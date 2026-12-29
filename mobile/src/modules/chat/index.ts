@@ -16,6 +16,10 @@ export {
 } from './RealtimeChatContext';
 export { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
 export { type ApiConversationItem } from './chatApi';
+export {
+  sortConversationsByLatestActivity,
+  type OrderedConversationCandidate,
+} from './conversationOrdering';
 export { INITIAL_HISTORY_STATE, type RoomHistoryState } from './messageHistoryManager';
 export {
   formatConversationListTime,
