@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -9,7 +10,11 @@ import {
 } from 'react';
 
 import { AppApiError } from '../../services/api/errors';
-import { getCurrentUser, logout as logoutRequest } from './authService';
+import {
+  getCurrentUser,
+  logout as logoutRequest,
+  subscribeSessionInvalidated,
+} from './authService';
 import {
   getAccessToken,
   getCurrentUserSnapshot,
@@ -47,6 +52,17 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setUser(getCurrentUserSnapshot());
   }, []);
 
+  useEffect(() => {
+    return subscribeSessionInvalidated((err) => {
+      syncFromStorage();
+      if (err.code === 'REFRESH_TOKEN_INVALID') {
+        setLogoutNotice('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      } else {
+        setLogoutNotice('Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.');
+      }
+    });
+  }, [syncFromStorage]);
+
   const setSession = useCallback((session: AuthSession) => {
     const token = getAccessToken();
     if (!token) {
@@ -74,7 +90,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setUser(profile);
     } catch (err) {
       if (getSessionGeneration() !== startGeneration) {
-        // Phiên đã bị xóa bởi authService (SESSION_REVOKED / SESSION_UNAVAILABLE) hoặc logout.
+        // Phiên đã bị xóa bởi authService (refresh thất bại / SESSION_REVOKED / SESSION_UNAVAILABLE) hoặc logout.
         syncFromStorage();
         if (
           err instanceof AppApiError &&

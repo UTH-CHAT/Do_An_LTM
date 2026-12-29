@@ -1,4 +1,4 @@
-import { apiRequest } from '../../services/api/client';
+import { apiRequest, registerAuthInterceptor } from '../../services/api/client';
 import { AppApiError } from '../../services/api/errors';
 import {
   clearAllTokens,
@@ -6,10 +6,47 @@ import {
   getRefreshToken,
   getSessionGeneration,
   saveLoginSession,
+  saveRefreshedSession,
 } from './tokenStorage';
-import { USER_ROLES, type AuthSession, type CurrentUser, type LoginRequest, type MobileLoginResponse, type UserRole } from './types';
+import {
+  USER_ROLES,
+  type AuthSession,
+  type CurrentUser,
+  type LoginRequest,
+  type MobileLoginResponse,
+  type MobileRefreshResponse,
+  type UserRole,
+} from './types';
 
 const VALID_ROLE_SET: ReadonlySet<string> = new Set(USER_ROLES);
+const TERMINAL_REFRESH_ERROR_CODES: ReadonlySet<string> = new Set([
+  'REFRESH_TOKEN_INVALID',
+  'SESSION_REVOKED',
+  'SESSION_UNAVAILABLE',
+]);
+
+type SessionInvalidatedListener = (error: AppApiError) => void;
+const sessionInvalidatedListeners = new Set<SessionInvalidatedListener>();
+
+let inFlightRefresh: {
+  generation: number;
+  promise: Promise<string | null>;
+} | null = null;
+
+export function subscribeSessionInvalidated(
+  listener: SessionInvalidatedListener,
+): () => void {
+  sessionInvalidatedListeners.add(listener);
+  return () => {
+    sessionInvalidatedListeners.delete(listener);
+  };
+}
+
+function notifySessionInvalidated(error: AppApiError): void {
+  for (const listener of sessionInvalidatedListeners) {
+    listener(error);
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -62,6 +99,124 @@ function isValidMobileLoginResponse(value: unknown): value is MobileLoginRespons
 
   return true;
 }
+
+function isValidMobileRefreshResponse(value: unknown): value is MobileRefreshResponse {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyStringWithin(value.accessToken, 4096)) return false;
+  if (value.tokenType !== 'Bearer') return false;
+  if (
+    typeof value.expiresIn !== 'number' ||
+    !Number.isInteger(value.expiresIn) ||
+    value.expiresIn < 1 ||
+    value.expiresIn > 900
+  ) {
+    return false;
+  }
+  if (!isNonEmptyStringWithin(value.refreshToken, 4096)) return false;
+  if (!isValidUtcIso(value.sessionExpiresAt)) return false;
+  if (value.sessionScope !== 'standard') return false;
+
+  return true;
+}
+
+async function performSingleRefresh(
+  expectedGeneration: number,
+  currentRefreshToken: string,
+): Promise<string | null> {
+  try {
+    const response = await apiRequest<unknown>('/auth/refresh', {
+      method: 'POST',
+      bearerToken: currentRefreshToken,
+      skipAuthRefresh: true,
+    });
+
+    if (!isValidMobileRefreshResponse(response.data)) {
+      throw new AppApiError({
+        kind: 'invalid_response',
+        status: response.status,
+        requestId: response.requestId,
+        message: 'Dữ liệu làm mới phiên từ máy chủ không khớp hợp đồng MobileRefreshResponse.',
+      });
+    }
+
+    const saved = await saveRefreshedSession(
+      response.data,
+      expectedGeneration,
+      currentRefreshToken,
+    );
+    if (!saved) {
+      return null;
+    }
+
+    return response.data.accessToken;
+  } catch (err) {
+    if (
+      err instanceof AppApiError &&
+      err.code !== undefined &&
+      TERMINAL_REFRESH_ERROR_CODES.has(err.code)
+    ) {
+      if (getSessionGeneration() === expectedGeneration) {
+        await clearAllTokens();
+        notifySessionInvalidated(err);
+      }
+      return null;
+    }
+    // Lỗi mạng / timeout / 5xx / RATE_LIMITED / MAINTENANCE / invalid_response:
+    // giữ nguyên phiên hiện tại và ném lỗi ra ngoài.
+    throw err;
+  }
+}
+
+/**
+ * Đổi cặp access/refresh token mới (POST /api/v1/auth/refresh).
+ * Single-flight: nhiều request hết hạn cùng lúc chỉ gọi /auth/refresh đúng MỘT lần.
+ * Nếu accessToken trong RAM đã được request khác đổi xong thì tái sử dụng ngay.
+ */
+export async function refreshAccessToken(failedAccessToken?: string): Promise<string | null> {
+  const currentAccessToken = getAccessToken();
+  if (
+    failedAccessToken &&
+    currentAccessToken &&
+    currentAccessToken !== failedAccessToken
+  ) {
+    return currentAccessToken;
+  }
+
+  const currentGeneration = getSessionGeneration();
+  if (inFlightRefresh && inFlightRefresh.generation === currentGeneration) {
+    return inFlightRefresh.promise;
+  }
+
+  const currentRefreshToken = getRefreshToken();
+  if (!currentRefreshToken) {
+    return null;
+  }
+
+  const entry: { generation: number; promise: Promise<string | null> } = {
+    generation: currentGeneration,
+    promise: Promise.resolve(null),
+  };
+  entry.promise = performSingleRefresh(currentGeneration, currentRefreshToken).finally(() => {
+    if (inFlightRefresh === entry) {
+      inFlightRefresh = null;
+    }
+  });
+  inFlightRefresh = entry;
+
+  return entry.promise;
+}
+
+registerAuthInterceptor({
+  getSessionGeneration,
+  refreshAccessToken,
+  onSessionInvalidated: async (error, expectedGeneration) => {
+    if (expectedGeneration !== undefined && getSessionGeneration() !== expectedGeneration) {
+      return;
+    }
+    await clearAllTokens();
+    notifySessionInvalidated(error);
+  },
+});
 
 export type LoginValidationResult =
   | { ok: true; value: { identifier: string; password: string } }
@@ -126,6 +281,7 @@ export async function login(input: LoginRequest): Promise<AuthSession> {
   const response = await apiRequest<unknown>('/auth/login', {
     method: 'POST',
     body: payload,
+    skipAuthRefresh: true,
   });
 
   if (!isValidMobileLoginResponse(response.data)) {
@@ -154,10 +310,11 @@ export async function login(input: LoginRequest): Promise<AuthSession> {
 }
 
 /**
- * Tùy chọn gọi GET /api/v1/users/me bằng accessToken trong RAM
- * (đã dùng sẵn object user từ login, hàm này phục vụ kiểm tra phiên khi cần).
+ * Gọi GET /api/v1/users/me bằng accessToken trong RAM;
+ * tự động đổi token qua interceptor trong apiRequest nếu gặp ACCESS_TOKEN_EXPIRED.
  */
 export async function getCurrentUser(): Promise<CurrentUser> {
+  const startGeneration = getSessionGeneration();
   const token = getAccessToken();
   if (!token) {
     throw new AppApiError({
@@ -187,9 +344,11 @@ export async function getCurrentUser(): Promise<CurrentUser> {
   } catch (err) {
     if (
       err instanceof AppApiError &&
-      (err.code === 'SESSION_REVOKED' || err.code === 'SESSION_UNAVAILABLE')
+      (err.code === 'SESSION_REVOKED' || err.code === 'SESSION_UNAVAILABLE') &&
+      getSessionGeneration() === startGeneration
     ) {
       await clearAllTokens();
+      notifySessionInvalidated(err);
     }
     throw err;
   }
@@ -211,6 +370,7 @@ export async function logout(): Promise<{ serverRevoked: boolean; secureStoreCle
     const response = await apiRequest<void>('/auth/logout', {
       method: 'POST',
       bearerToken: currentRefreshToken,
+      skipAuthRefresh: true,
     });
     return { serverRevoked: response.status === 204, secureStoreCleared };
   } catch {

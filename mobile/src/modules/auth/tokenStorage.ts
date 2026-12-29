@@ -1,6 +1,11 @@
 import * as SecureStore from 'expo-secure-store';
 
-import type { CurrentUser, MobileLoginResponse, PersistedRefreshSession } from './types';
+import type {
+  CurrentUser,
+  MobileLoginResponse,
+  MobileRefreshResponse,
+  PersistedRefreshSession,
+} from './types';
 
 export const REFRESH_SESSION_SECURE_STORE_KEY = 'uth_chat.refresh_session.v1';
 
@@ -78,6 +83,64 @@ export async function saveLoginSession(
   return true;
 }
 
+/**
+ * Cập nhật cặp access/refresh token sau khi gọi POST /api/v1/auth/refresh.
+ * - Giữ nguyên currentUser và cờ rememberMe hiện tại.
+ * - Nếu rememberMe = true: ghi refreshToken mới vào SecureStore trước khi cập nhật RAM.
+ * - Generation fence chặn việc khôi phục phiên sau khi đã logout.
+ */
+export async function saveRefreshedSession(
+  response: MobileRefreshResponse,
+  expectedGeneration: number,
+  expectedRefreshToken: string,
+): Promise<boolean> {
+  if (expectedGeneration !== sessionGeneration || refreshToken !== expectedRefreshToken) {
+    return false;
+  }
+
+  if (remembered) {
+    const persisted: PersistedRefreshSession = {
+      refreshToken: response.refreshToken,
+      sessionExpiresAt: response.sessionExpiresAt,
+      sessionScope: response.sessionScope,
+    };
+
+    try {
+      await SecureStore.setItemAsync(REFRESH_SESSION_SECURE_STORE_KEY, JSON.stringify(persisted));
+    } catch {
+      // Server đã xoay token cũ; cố xóa bản chết trong SecureStore nhưng vẫn cập nhật RAM
+      // để phiên hiện tại tiếp tục dùng cặp token mới.
+      if (expectedGeneration === sessionGeneration && refreshToken === expectedRefreshToken) {
+        try {
+          await SecureStore.deleteItemAsync(REFRESH_SESSION_SECURE_STORE_KEY);
+        } catch {
+          // Bỏ qua lỗi xóa dọn dẹp.
+        }
+      }
+    }
+
+    if (expectedGeneration !== sessionGeneration) {
+      try {
+        await SecureStore.deleteItemAsync(REFRESH_SESSION_SECURE_STORE_KEY);
+      } catch {
+        // Bỏ qua lỗi xóa dọn dẹp; bộ nhớ vẫn không được cập nhật.
+      }
+      return false;
+    }
+
+    if (refreshToken !== expectedRefreshToken) {
+      return false;
+    }
+  }
+
+  accessToken = response.accessToken;
+  refreshToken = response.refreshToken;
+  sessionExpiresAt = response.sessionExpiresAt;
+  sessionScope = response.sessionScope;
+
+  return true;
+}
+
 export function getAccessToken(): string | null {
   return accessToken;
 }
@@ -102,7 +165,7 @@ export function getSessionMetadata(): {
 }
 
 /**
- * Đọc refreshToken đã lưu bền vững (phục vụ kiểm thử V04-08 hoặc refresh ở task sau).
+ * Đọc refreshToken đã lưu bền vững (phục vụ kiểm thử V04-08 hoặc mở lại app ở task sau).
  * Tự động xóa và trả null nếu dữ liệu hỏng hoặc đã quá sessionExpiresAt.
  */
 export async function readPersistedRefreshSession(): Promise<PersistedRefreshSession | null> {
