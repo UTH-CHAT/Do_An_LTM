@@ -74,6 +74,7 @@ export default function ConversationsRoute() {
           onPress={handleLogout}
         />
       }
+      onCreateGroup={() => router.push('/(app)/create-group')}
       onSelectConversation={(conversation) => {
         markConversationRead(conversation.id);
         router.push({

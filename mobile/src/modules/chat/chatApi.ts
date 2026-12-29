@@ -331,3 +331,122 @@ export function getMaxOtherMemberReadSeq(
 
   return maxSeq;
 }
+
+/**
+ * Tìm kiếm người dùng theo tên hoặc MSSV (`W3-BE-07`: `GET /api/v1/users/search`).
+ * Backend yêu cầu `q` tối thiểu 2 ký tự và tự loại trừ người dùng hiện tại.
+ */
+export interface ApiDirectoryUser {
+  id: string;
+  identifier: string;
+  displayName: string;
+  roleLabel?: string;
+}
+
+const DEFAULT_USER_SEARCH_LIMIT = 20;
+const MIN_USER_SEARCH_LIMIT = 1;
+const MAX_USER_SEARCH_LIMIT = 50;
+
+function parseDirectoryUser(value: unknown): ApiDirectoryUser | null {
+  if (!isRecord(value)) return null;
+  if (
+    !isNonEmptyString(value.id) ||
+    !isNonEmptyString(value.identifier) ||
+    typeof value.displayName !== 'string'
+  ) {
+    return null;
+  }
+
+  return {
+    id: value.id,
+    identifier: value.identifier,
+    displayName: value.displayName,
+  };
+}
+
+export interface SearchUsersOptions {
+  bearerToken: string;
+  limit?: number;
+}
+
+export async function searchUsers(
+  query: string,
+  options: SearchUsersOptions,
+): Promise<ApiDirectoryUser[]> {
+  const keyword = query.trim();
+  if (keyword.length < 2) {
+    return [];
+  }
+
+  const rawLimit =
+    options.limit !== undefined && Number.isFinite(options.limit)
+      ? Math.floor(options.limit)
+      : DEFAULT_USER_SEARCH_LIMIT;
+  const limit = Math.max(MIN_USER_SEARCH_LIMIT, Math.min(MAX_USER_SEARCH_LIMIT, rawLimit));
+
+  const path = `/users/search?q=${encodeURIComponent(keyword)}&limit=${encodeURIComponent(String(limit))}`;
+  const response = await apiRequest<unknown>(path, {
+    method: 'GET',
+    bearerToken: options.bearerToken,
+  });
+
+  if (!Array.isArray(response.data)) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: 'Dữ liệu tìm kiếm người dùng không đúng định dạng.',
+    });
+  }
+
+  const users: ApiDirectoryUser[] = [];
+  for (const rawUser of response.data) {
+    const user = parseDirectoryUser(rawUser);
+    if (!user) {
+      throw new AppApiError({
+        kind: 'invalid_response',
+        status: response.status,
+        requestId: response.requestId,
+        message: 'Dữ liệu tìm kiếm người dùng không đúng định dạng.',
+      });
+    }
+    users.push(user);
+  }
+
+  return users;
+}
+
+export interface CreateGroupConversationInput {
+  name: string;
+  memberIds: string[];
+}
+
+/**
+ * Tạo phòng chat nhóm mới (`W3-BE-07`: `POST /api/v1/conversations/group`).
+ * Server tự thêm người dùng hiện tại vào danh sách thành viên.
+ */
+export async function createGroupConversation(
+  input: CreateGroupConversationInput,
+  bearerToken: string,
+): Promise<ApiConversationItem> {
+  const response = await apiRequest<unknown>('/conversations/group', {
+    method: 'POST',
+    bearerToken,
+    body: {
+      name: input.name.trim(),
+      memberIds: input.memberIds,
+    },
+  });
+
+  const created = parseConversationItem(response.data);
+  if (!created) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: 'Dữ liệu nhóm vừa tạo không đúng định dạng.',
+    });
+  }
+
+  return created;
+}
