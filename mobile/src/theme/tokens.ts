@@ -20,6 +20,20 @@ export const colors = {
   bubbleOther: '#FFFFFF',
 } as const;
 
+/** Màu thanh báo trạng thái kết nối (giữ đúng màu đã hiển thị ở danh sách / chat). */
+export const statusColors = {
+  warningBackground: '#FEF3C7',
+  warningBorder: '#FDE68A',
+  warningText: '#92400E',
+  warningDot: '#D97706',
+  errorBackground: '#FEE2E2',
+  errorBorder: '#FECACA',
+  errorText: '#991B1B',
+  errorDot: '#DC2626',
+  actionBackground: '#24615F',
+  actionText: '#FFFFFF',
+} as const;
+
 export const spacing = {
   xs: 4,
   sm: 8,

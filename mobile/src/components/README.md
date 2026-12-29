@@ -10,3 +10,4 @@
 | `AppInput` | `AppInput.tsx` | Đã có stub + props interface |
 | `Avatar` | `Avatar.tsx` | Đã có stub + props interface |
 | `MessageBubble` | `MessageBubble.tsx` | Đã có stub + props interface |
+| `ConnectionBanner` | `ConnectionBanner.tsx` | Thanh báo kết nối realtime (chỉ hiển thị; props: status, errorMessage, isOffline, onReconnect, testIDPrefix) |

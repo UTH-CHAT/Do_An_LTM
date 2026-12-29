@@ -8,6 +8,7 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
+import * as Network from 'expo-network';
 
 import { getAccessToken, useAuth } from '@/modules/auth';
 import { AppApiError } from '@/services/api/errors';
@@ -78,6 +79,8 @@ type MessagesByConversation = Record<string, TimelineMessageItem[]>;
 export interface RealtimeChatContextValue {
   status: RealtimeStatus;
   statusError: string | null;
+  /** `true` khi máy không có mạng (expo-network: isConnected === false). */
+  isOffline: boolean;
   conversations: ConversationSummary[];
   conversationsLoading: boolean;
   conversationsError: string | null;
@@ -136,6 +139,9 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   const [statusError, setStatusError] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+  const isOfflineRef = useRef(false);
+  const isAuthRequiredRef = useRef(false);
   const [apiRooms, setApiRooms] = useState<ApiConversationItem[]>([]);
   const [conversationsLoading, setConversationsLoading] = useState(false);
   const [conversationsError, setConversationsError] = useState<string | null>(null);
@@ -860,9 +866,63 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     [sendLatestReadReceipt],
   );
 
+  // Theo dõi mạng của máy (dùng chung cho mọi màn trong nhóm `(app)`).
+  useEffect(() => {
+    let cancelled = false;
+    let receivedEvent = false;
+
+    const applyNetworkState = (offline: boolean) => {
+      const wasOffline = isOfflineRef.current;
+      isOfflineRef.current = offline;
+      setIsOffline(offline);
+      // Có mạng lại: client cũ có thể đã chết mà chưa đóng, nên buộc dựng lại.
+      // `force` chỉ giữ đúng một client tại một thời điểm (bỏ client cũ trước khi mở mới).
+      if (wasOffline && !offline && !isAuthRequiredRef.current) {
+        setStatusError(null);
+        connectionRef.current?.reconnect({ force: true });
+      }
+    };
+
+    const subscription = Network.addNetworkStateListener((state) => {
+      receivedEvent = true;
+      applyNetworkState(state.isConnected === false);
+    });
+
+    Network.getNetworkStateAsync()
+      .then((state) => {
+        if (cancelled || receivedEvent) return;
+        applyNetworkState(state.isConnected === false);
+      })
+      .catch(() => {
+        // Không đọc được trạng thái mạng: coi như có mạng.
+      });
+
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, []);
+
   const reconnect = useCallback(() => {
-    setStatusError(null);
-    connectionRef.current?.reconnect();
+    if (isAuthRequiredRef.current) return;
+    void (async () => {
+      // Kiểm tra lại mạng để nút "Kết nối lại" không dựng kết nối khi chắc chắn chưa có mạng.
+      try {
+        const state = await Network.getNetworkStateAsync();
+        if (state.isConnected === false) {
+          isOfflineRef.current = true;
+          setIsOffline(true);
+          return;
+        }
+      } catch {
+        // Bỏ qua, thử kết nối bình thường.
+      }
+      if (isAuthRequiredRef.current) return;
+      isOfflineRef.current = false;
+      setIsOffline(false);
+      setStatusError(null);
+      connectionRef.current?.reconnect({ force: true });
+    })();
   }, []);
 
   const memberCountByConversation = useMemo<Record<string, number>>(() => {
@@ -915,11 +975,13 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
   }, [activityOrderByConversation, apiRooms, messagesByConversation, unreadByConversation, user]);
 
   const effectiveStatus: RealtimeStatus = sessionExpired ? 'auth-required' : status;
+  isAuthRequiredRef.current = effectiveStatus === 'auth-required';
 
   const value = useMemo<RealtimeChatContextValue>(
     () => ({
       status: effectiveStatus,
       statusError,
+      isOffline,
       conversations,
       conversationsLoading,
       conversationsError,
@@ -941,6 +1003,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     [
       effectiveStatus,
       statusError,
+      isOffline,
       conversations,
       conversationsLoading,
       conversationsError,
