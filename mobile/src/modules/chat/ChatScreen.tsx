@@ -622,9 +622,10 @@ const styles = StyleSheet.create({
   backPressed: {
     opacity: 0.72,
   },
-  headerMeta: {
+headerMeta: {
     flex: 1,
     minWidth: 0,
+    paddingRight: 8,
   },
   headerTitle: {
     fontSize: typography.heading,
