@@ -4,6 +4,18 @@ export {
   type ConversationListScreenProps,
 } from './ConversationListScreen';
 export {
+  CreateGroupScreen,
+  type CreateGroupPayload,
+  type CreateGroupScreenProps,
+  type DirectoryUser,
+} from './CreateGroupScreen';
+export {
+  createGroupConversation,
+  searchUsers,
+  type ApiDirectoryUser,
+  type CreateGroupConversationInput,
+} from './chatApi';
+export {
   InAppNotificationBanner,
   type InAppNotificationBannerProps,
 } from './InAppNotificationBanner';
