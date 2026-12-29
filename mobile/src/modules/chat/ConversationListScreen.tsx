@@ -22,6 +22,7 @@ import { formatConversationListTime, getConversationSubtitle } from './messageTi
 export interface ConversationListScreenProps {
   conversations: ConversationSummary[];
   onSelectConversation: (conversation: ConversationSummary) => void;
+  onCreateGroup?: () => void;
   onBack?: () => void;
   subtitle?: string;
   headerRight?: ReactNode;
@@ -43,6 +44,7 @@ export interface ConversationListScreenProps {
 export function ConversationListScreen({
   conversations,
   onSelectConversation,
+  onCreateGroup,
   onBack,
   subtitle,
   headerRight,
@@ -207,6 +209,17 @@ export function ConversationListScreen({
                 {subtitle ?? 'UTH CHAT'}
               </Text>
             </View>
+            {onCreateGroup ? (
+              <Pressable
+                testID="conversations-create-group-button"
+                accessibilityRole="button"
+                accessibilityLabel="Tạo nhóm mới"
+                onPress={onCreateGroup}
+                style={({ pressed }) => [styles.backButton, pressed && styles.buttonPressed]}
+              >
+                <Ionicons name="create-outline" size={20} color={chatPalette.primaryDeep} />
+              </Pressable>
+            ) : null}
             {headerRight}
           </View>
 
