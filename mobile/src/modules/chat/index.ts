@@ -15,13 +15,18 @@ export {
   type RealtimeChatContextValue,
 } from './RealtimeChatContext';
 export { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
-export { getRealtimeConversations, resolveSenderName } from './realtimeRooms';
+export { type ApiConversationItem } from './chatApi';
+export { INITIAL_HISTORY_STATE, type RoomHistoryState } from './messageHistoryManager';
+export {
+  formatConversationListTime,
+  formatMessageTime,
+  getConversationSubtitle,
+  type TimelineMessageItem,
+} from './messageTimeline';
 export {
   MOCK_CONVERSATIONS,
   MOCK_CURRENT_USER,
   MOCK_MESSAGES_BY_CONVERSATION,
-  formatMessageTime,
-  getConversationSubtitle,
 } from './mockData';
 export {
   markConversationRead,

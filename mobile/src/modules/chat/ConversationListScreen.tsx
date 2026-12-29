@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Image,
   Pressable,
@@ -11,12 +12,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton, AppInput, Avatar } from '@/components';
+import type { RealtimeStatus } from '@/services/realtime/websocket';
 import { radius, spacing, typography } from '@/theme';
 import type { ConversationSummary } from '@/types/contracts';
 
 import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
-import { formatMessageTime, getConversationSubtitle } from './mockData';
-import type { RealtimeStatus } from '@/services/realtime/websocket';
+import { formatConversationListTime, getConversationSubtitle } from './messageTimeline';
 
 export interface ConversationListScreenProps {
   conversations: ConversationSummary[];
@@ -27,6 +28,11 @@ export interface ConversationListScreenProps {
   realtimeStatus?: RealtimeStatus;
   realtimeError?: string | null;
   onReconnect?: () => void;
+  loading?: boolean;
+  error?: string | null;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  onRetry?: () => void;
 }
 
 const LIST_STATUS_TEXT: Record<RealtimeStatus, string> = {
@@ -38,7 +44,7 @@ const LIST_STATUS_TEXT: Record<RealtimeStatus, string> = {
 };
 
 /**
- * Màn hình danh sách hội thoại (W2-IOS-03 / W2-IOS-04).
+ * Màn hình danh sách hội thoại (`W2-IOS-03` / `W3-IOS-02`).
  * Đồng bộ bảng màu Teal / Mint và logo robot UTH từ `dev/web` cùng component chung `W2-IOS-02`.
  */
 export function ConversationListScreen({
@@ -50,6 +56,11 @@ export function ConversationListScreen({
   realtimeStatus,
   realtimeError,
   onReconnect,
+  loading = false,
+  error = null,
+  refreshing = false,
+  onRefresh,
+  onRetry,
 }: ConversationListScreenProps) {
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -96,7 +107,7 @@ export function ConversationListScreen({
               </View>
             </View>
             <Text style={[styles.timeText, hasUnread && styles.timeTextUnread]}>
-              {formatMessageTime(item.lastMessageAt)}
+              {formatConversationListTime(item.lastMessageAt)}
             </Text>
           </View>
 
@@ -119,6 +130,59 @@ export function ConversationListScreen({
           </View>
         </View>
       </Pressable>
+    );
+  }
+
+  function renderEmptyState() {
+    if (loading) {
+      return (
+        <View testID="conversations-loading" style={styles.emptyBox}>
+          <ActivityIndicator size="large" color={chatPalette.primary} />
+          <Text style={styles.emptyTitle}>Đang tải danh sách hội thoại...</Text>
+        </View>
+      );
+    }
+
+    if (error) {
+      return (
+        <View testID="conversations-error" style={styles.emptyBox}>
+          <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
+          <Text style={styles.emptyTitle}>Không tải được hội thoại</Text>
+          <Text style={styles.emptySubtitle}>{error}</Text>
+          {onRetry ? (
+            <View style={styles.emptyAction}>
+              <AppButton title="Thử lại" variant="secondary" onPress={onRetry} />
+            </View>
+          ) : null}
+        </View>
+      );
+    }
+
+    if (searchQuery.trim().length > 0) {
+      return (
+        <View style={styles.emptyBox}>
+          <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
+          <Text style={styles.emptyTitle}>Không tìm thấy hội thoại</Text>
+          <Text style={styles.emptySubtitle}>Thử tìm với từ khóa khác.</Text>
+          <View style={styles.emptyAction}>
+            <AppButton
+              title="Xóa tìm kiếm"
+              variant="secondary"
+              onPress={() => setSearchQuery('')}
+            />
+          </View>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.emptyBox}>
+        <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
+        <Text style={styles.emptyTitle}>Chưa có hội thoại nào</Text>
+        <Text style={styles.emptySubtitle}>
+          Các phòng chat bạn tham gia sẽ hiển thị tại đây.
+        </Text>
+      </View>
     );
   }
 
@@ -146,7 +210,7 @@ export function ConversationListScreen({
                 Hội thoại
               </Text>
               <Text style={styles.headerSubtitle} numberOfLines={1}>
-                {subtitle ?? 'UTH CHAT · Phòng 101 & 103'}
+                {subtitle ?? 'UTH CHAT'}
               </Text>
             </View>
             {headerRight}
@@ -159,7 +223,7 @@ export function ConversationListScreen({
                 testID="conversations-search-input"
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                placeholder="Tìm theo tên hoặc mã (101, 103)..."
+                placeholder="Tìm kiếm hội thoại..."
                 placeholderTextColor={chatPalette.inkMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -233,6 +297,23 @@ export function ConversationListScreen({
           </View>
         ) : null}
 
+        {error && conversations.length > 0 ? (
+          <View testID="conversations-error-banner" style={styles.errorBanner}>
+            <Text style={styles.errorBannerText} numberOfLines={2}>
+              {error}
+            </Text>
+            {onRetry ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onRetry}
+                style={({ pressed }) => [styles.reconnectBtn, pressed && styles.buttonPressed]}
+              >
+                <Text style={styles.reconnectText}>Thử lại</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
         <View style={styles.listArea}>
           <View pointerEvents="none" style={styles.watermarkLayer}>
             <Image source={UTH_ROBOT_LOGO} style={styles.watermarkImage} resizeMode="contain" />
@@ -245,28 +326,13 @@ export function ConversationListScreen({
             keyExtractor={(item) => item.id}
             keyboardShouldPersistTaps="handled"
             renderItem={renderConversationItem}
+            refreshing={Boolean(refreshing)}
+            onRefresh={onRefresh}
             contentContainerStyle={
               filteredConversations.length === 0 ? styles.emptyContainer : styles.listContent
             }
             ItemSeparatorComponent={() => <View style={styles.cardGap} />}
-            ListEmptyComponent={
-              <View style={styles.emptyBox}>
-                <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
-                <Text style={styles.emptyTitle}>Không tìm thấy hội thoại</Text>
-                <Text style={styles.emptySubtitle}>
-                  Thử tìm với từ khóa &ldquo;101&rdquo; hoặc &ldquo;103&rdquo;.
-                </Text>
-                {searchQuery.trim().length > 0 ? (
-                  <View style={styles.emptyAction}>
-                    <AppButton
-                      title="Xóa tìm kiếm"
-                      variant="secondary"
-                      onPress={() => setSearchQuery('')}
-                    />
-                  </View>
-                ) : null}
-              </View>
-            }
+            ListEmptyComponent={renderEmptyState()}
           />
         </View>
       </View>
@@ -539,6 +605,24 @@ const styles = StyleSheet.create({
   statusError: {
     backgroundColor: '#FEE2E2',
     borderBottomColor: '#FECACA',
+  },
+  errorBanner: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    backgroundColor: '#FEF3C7',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FDE68A',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 8,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: typography.caption,
+    fontWeight: '500',
+    color: '#92400E',
   },
   statusLeft: {
     flex: 1,

@@ -1,11 +1,12 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect } from 'react';
-import { BackHandler, Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components';
 import {
   ChatScreen,
+  INITIAL_HISTORY_STATE,
   UTH_ROBOT_LOGO,
   chatPalette,
   useRealtimeChat,
@@ -13,8 +14,8 @@ import {
 import { spacing, typography } from '@/theme';
 
 /**
- * Route màn hình chat realtime theo ID phòng (W2-IOS-03 / W2-IOS-04).
- * Hỗ trợ phòng 101 (1–1) và phòng 103 (nhóm A, B, C) qua WebSocket STOMP 1.2.
+ * Route màn hình chat realtime theo ID phòng (`W2-IOS-03` / `W3-IOS-02`).
+ * Tải lịch sử tin nhắn phân trang từ `GET /api/v1/conversations/{id}/messages` và nối STOMP 1.2.
  */
 export default function ChatRoomRoute() {
   const router = useRouter();
@@ -25,10 +26,15 @@ export default function ChatRoomRoute() {
     status,
     statusError,
     conversations,
+    conversationsLoading,
     messagesByConversation,
+    historyByConversation,
+    memberCountByConversation,
     messageErrors,
     sendMessage,
     retryMessage,
+    loadOlderMessages,
+    retryHistory,
     markConversationRead,
     setActiveConversation,
     reconnect,
@@ -65,6 +71,17 @@ export default function ChatRoomRoute() {
     };
   }, [conversationId, markConversationRead, setActiveConversation]);
 
+  if (!conversation && conversationsLoading) {
+    return (
+      <SafeAreaView style={styles.notFoundSafe} edges={['top', 'right', 'bottom', 'left']}>
+        <View style={styles.notFoundContainer}>
+          <ActivityIndicator size="large" color={chatPalette.primary} />
+          <Text style={styles.notFoundSubtitle}>Đang tải hội thoại...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (!conversation) {
     return (
       <SafeAreaView style={styles.notFoundSafe} edges={['top', 'right', 'bottom', 'left']}>
@@ -72,7 +89,7 @@ export default function ChatRoomRoute() {
           <Image source={UTH_ROBOT_LOGO} style={styles.notFoundLogo} resizeMode="contain" />
           <Text style={styles.notFoundTitle}>Không tìm thấy hội thoại</Text>
           <Text style={styles.notFoundSubtitle}>
-            Mã phòng &ldquo;{conversationId ?? ''}&rdquo; không thuộc danh sách phòng hiện có (101, 103).
+            Mã phòng &ldquo;{conversationId ?? ''}&rdquo; không thuộc danh sách hội thoại của bạn.
           </Text>
           <AppButton
             title="Quay lại danh sách"
@@ -87,13 +104,17 @@ export default function ChatRoomRoute() {
   return (
     <ChatScreen
       conversation={conversation}
+      memberCount={memberCountByConversation[conversation.id]}
       messages={messagesByConversation[conversation.id] ?? []}
       realtimeStatus={status}
       realtimeError={statusError}
+      history={historyByConversation[conversation.id] ?? INITIAL_HISTORY_STATE}
       messageErrors={messageErrors}
       onBack={handleBackToList}
       onSendMessage={(text) => sendMessage(conversation.id, text)}
       onRetryMessage={(messageId) => retryMessage(conversation.id, messageId)}
+      onLoadOlder={() => loadOlderMessages(conversation.id)}
+      onRetryHistory={() => retryHistory(conversation.id)}
       onReconnect={reconnect}
     />
   );

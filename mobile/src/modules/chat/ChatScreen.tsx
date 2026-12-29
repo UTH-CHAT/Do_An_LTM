@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -15,26 +16,33 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppInput, Avatar, MessageBubble } from '@/components';
+import { AppButton, AppInput, Avatar, MessageBubble } from '@/components';
+import type { RealtimeStatus } from '@/services/realtime/websocket';
 import { radius, spacing, typography } from '@/theme';
 import type { ChatMessageItem, ConversationSummary } from '@/types/contracts';
 
 import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
-import { formatMessageTime, getConversationSubtitle } from './mockData';
+import type { RoomHistoryState } from './messageHistoryManager';
+import { formatMessageTime, getConversationSubtitle } from './messageTimeline';
 import type { MessageSendError } from './RealtimeChatContext';
-import type { RealtimeStatus } from '@/services/realtime/websocket';
 
 export interface ChatScreenProps {
   conversation: ConversationSummary;
   messages: ChatMessageItem[];
   onSendMessage: (text: string) => string | null | void;
   onBack: () => void;
+  memberCount?: number;
   realtimeStatus?: RealtimeStatus;
   realtimeError?: string | null;
+  history?: RoomHistoryState;
+  onLoadOlder?: () => void;
+  onRetryHistory?: () => void;
   messageErrors?: Record<string, MessageSendError>;
   onRetryMessage?: (messageId: string) => void;
   onReconnect?: () => void;
 }
+
+const LOAD_OLDER_THRESHOLD_PX = 80;
 
 const CHAT_STATUS_TEXT: Record<RealtimeStatus, string> = {
   ready: 'Đã kết nối máy chủ · Gửi nhận tin trực tiếp',
@@ -45,16 +53,20 @@ const CHAT_STATUS_TEXT: Record<RealtimeStatus, string> = {
 };
 
 /**
- * Màn hình chat (W2-IOS-03 / W2-IOS-04).
- * Hỗ trợ gửi nhận realtime STOMP 1.2 khi truyền `realtimeStatus` hoặc chạy dữ liệu mẫu cục bộ.
+ * Màn hình chat (`W2-IOS-03` / `W3-IOS-02`).
+ * Hỗ trợ gửi nhận realtime STOMP 1.2 và tải lịch sử phân trang khi kéo lên.
  */
 export function ChatScreen({
   conversation,
   messages,
   onSendMessage,
   onBack,
+  memberCount,
   realtimeStatus,
   realtimeError,
+  history,
+  onLoadOlder,
+  onRetryHistory,
   messageErrors,
   onRetryMessage,
   onReconnect,
@@ -68,6 +80,12 @@ export function ChatScreen({
   const forceBottomOnNextResizeRef = useRef(true);
   const prevScrollYRef = useRef(0);
   const prevMessageCountRef = useRef(messages.length);
+  const prevFirstMessageIdRef = useRef<string | undefined>(messages[0]?.messageId);
+  const prevLastMessageIdRef = useRef<string | undefined>(
+    messages[messages.length - 1]?.messageId,
+  );
+  const hasInitialScrollDoneRef = useRef(false);
+  const olderTriggerLockedRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
 
   const isRealtimeDisconnected = realtimeStatus !== undefined && realtimeStatus !== 'ready';
@@ -101,6 +119,7 @@ export function ChatScreen({
       if (shouldStickToBottomRef.current || forceBottomOnNextResizeRef.current) {
         scrollToBottom(false);
       }
+      hasInitialScrollDoneRef.current = true;
     });
   }, [scrollToBottom]);
 
@@ -113,22 +132,63 @@ export function ChatScreen({
   }, []);
 
   useEffect(() => {
+    if (!history?.loadingOlder) {
+      olderTriggerLockedRef.current = false;
+    }
+  }, [history?.loadingOlder]);
+
+  useEffect(() => {
+    if (history?.loaded && messages.length === 0) {
+      hasInitialScrollDoneRef.current = true;
+    }
+  }, [history?.loaded, messages.length]);
+
+  useEffect(() => {
     shouldStickToBottomRef.current = true;
     forceBottomOnNextResizeRef.current = true;
+    hasInitialScrollDoneRef.current = false;
+    olderTriggerLockedRef.current = false;
     prevScrollYRef.current = 0;
+    prevMessageCountRef.current = 0;
+    prevFirstMessageIdRef.current = undefined;
+    prevLastMessageIdRef.current = undefined;
     scheduleScrollToBottom();
   }, [conversation.id, scheduleScrollToBottom]);
 
   useEffect(() => {
-    if (messages.length > prevMessageCountRef.current) {
-      const lastMessage = messages[messages.length - 1];
+    const nextCount = messages.length;
+    const nextFirstId = messages[0]?.messageId;
+    const nextLastId = messages[nextCount - 1]?.messageId;
+
+    const prevCount = prevMessageCountRef.current;
+    const prevFirstId = prevFirstMessageIdRef.current;
+    const prevLastId = prevLastMessageIdRef.current;
+
+    const isInitialPopulate = prevCount === 0 && nextCount > 0;
+    const isPrependedOlder =
+      prevCount > 0 && nextFirstId !== prevFirstId && nextLastId === prevLastId;
+    const isAppendedTail = nextCount > 0 && nextLastId !== prevLastId;
+
+    if (isPrependedOlder) {
+      // Giữ nguyên vị trí đang đọc khi chèn thêm tin cũ ở đầu danh sách.
+      forceBottomOnNextResizeRef.current = false;
+      shouldStickToBottomRef.current = false;
+    } else if (isInitialPopulate) {
+      shouldStickToBottomRef.current = true;
+      forceBottomOnNextResizeRef.current = true;
+      scheduleScrollToBottom();
+    } else if (isAppendedTail) {
+      const lastMessage = messages[nextCount - 1];
       if (shouldStickToBottomRef.current || lastMessage?.isOwn) {
         shouldStickToBottomRef.current = true;
         forceBottomOnNextResizeRef.current = true;
         scheduleScrollToBottom();
       }
     }
-    prevMessageCountRef.current = messages.length;
+
+    prevMessageCountRef.current = nextCount;
+    prevFirstMessageIdRef.current = nextFirstId;
+    prevLastMessageIdRef.current = nextLastId;
   }, [messages, scheduleScrollToBottom]);
 
   function handleSend() {
@@ -188,7 +248,8 @@ export function ChatScreen({
       contentHeightRef.current = contentSize.height;
     }
 
-    if (contentOffset.y < prevScrollYRef.current - 2) {
+    const scrollingUp = contentOffset.y < prevScrollYRef.current - 2;
+    if (scrollingUp) {
       forceBottomOnNextResizeRef.current = false;
     }
     prevScrollYRef.current = contentOffset.y;
@@ -199,7 +260,99 @@ export function ChatScreen({
     if (!forceBottomOnNextResizeRef.current) {
       shouldStickToBottomRef.current = distanceFromBottom <= 48;
     }
+
+    if (
+      hasInitialScrollDoneRef.current &&
+      !forceBottomOnNextResizeRef.current &&
+      scrollingUp &&
+      contentOffset.y <= LOAD_OLDER_THRESHOLD_PX &&
+      history?.hasOlder &&
+      !history.loadingOlder &&
+      !history.error &&
+      !olderTriggerLockedRef.current &&
+      onLoadOlder
+    ) {
+      olderTriggerLockedRef.current = true;
+      onLoadOlder();
+    }
   }
+
+  function renderHeaderComponent() {
+    if (history?.loadingOlder) {
+      return (
+        <View testID="chat-loading-older" style={styles.historyHeaderRow}>
+          <ActivityIndicator size="small" color={chatPalette.primary} />
+          <Text style={styles.historyHeaderText}>Đang tải tin cũ hơn...</Text>
+        </View>
+      );
+    }
+
+    if (history?.hasOlder && !history.error && onLoadOlder) {
+      return (
+        <View style={styles.historyHeaderRow}>
+          <Pressable
+            testID="chat-load-older-button"
+            accessibilityRole="button"
+            onPress={() => {
+              olderTriggerLockedRef.current = true;
+              onLoadOlder();
+            }}
+            style={({ pressed }) => [styles.loadOlderButton, pressed && styles.backPressed]}
+          >
+            <Ionicons name="arrow-up-circle-outline" size={16} color={chatPalette.primary} />
+            <Text style={styles.loadOlderText}>Tải thêm tin nhắn cũ</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    if (history?.loaded && messages.length > 0 && !history.hasOlder) {
+      return (
+        <View style={styles.historyHeaderRow}>
+          <Text style={styles.historyHeaderText}>Đã hiển thị toàn bộ lịch sử tin nhắn</Text>
+        </View>
+      );
+    }
+
+    return undefined;
+  }
+
+  function renderEmptyComponent() {
+    if (history?.loading && !history.loaded) {
+      return (
+        <View testID="chat-history-loading" style={styles.emptyBox}>
+          <ActivityIndicator size="large" color={chatPalette.primary} />
+          <Text style={styles.emptyText}>Đang tải lịch sử tin nhắn...</Text>
+        </View>
+      );
+    }
+
+    if (history?.error && !history.loaded) {
+      return (
+        <View testID="chat-history-error" style={styles.emptyBox}>
+          <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
+          <Text style={styles.emptyText}>{history.error}</Text>
+          {onRetryHistory ? (
+            <View style={styles.emptyRetryWrap}>
+              <AppButton title="Thử lại" variant="secondary" onPress={onRetryHistory} />
+            </View>
+          ) : null}
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.emptyBox}>
+        <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
+        <Text style={styles.emptyText}>Chưa có tin nhắn trong phòng {conversation.id}.</Text>
+      </View>
+    );
+  }
+
+  const groupSubtitle =
+    memberCount && memberCount > 0
+      ? `${getConversationSubtitle(conversation)} · ${memberCount} thành viên`
+      : getConversationSubtitle(conversation);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
@@ -228,9 +381,7 @@ export function ChatScreen({
             <View style={styles.statusRow}>
               {!conversation.isGroup ? <View style={styles.onlineDot} /> : null}
               <Text style={styles.headerSubtitle} numberOfLines={1}>
-                {conversation.isGroup
-                  ? `${getConversationSubtitle(conversation)} · 3 thành viên`
-                  : `Phòng ${conversation.id} · Đang hoạt động`}
+                {conversation.isGroup ? groupSubtitle : `Phòng ${conversation.id} · Đang hoạt động`}
               </Text>
             </View>
           </View>
@@ -278,6 +429,23 @@ export function ChatScreen({
           </View>
         </View>
 
+        {history?.error && realtimeStatus !== 'auth-required' ? (
+          <View testID="chat-history-error-bar" style={styles.historyErrorBar}>
+            <Text style={styles.historyErrorText} numberOfLines={2}>
+              {history.error}
+            </Text>
+            {onRetryHistory ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onRetryHistory}
+                style={({ pressed }) => [styles.reconnectBtn, pressed && styles.backPressed]}
+              >
+                <Text style={styles.reconnectText}>Thử lại</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
         <View style={styles.chatBody}>
           <View pointerEvents="none" style={styles.watermarkLayer}>
             <Image source={UTH_ROBOT_LOGO} style={styles.watermarkImage} resizeMode="contain" />
@@ -291,6 +459,9 @@ export function ChatScreen({
             keyExtractor={(item) => item.messageId}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={16}
+            maintainVisibleContentPosition={
+              Platform.OS !== 'web' ? { minIndexForVisible: 0 } : undefined
+            }
             contentContainerStyle={
               messages.length === 0 ? styles.emptyContainer : styles.messagesContent
             }
@@ -298,11 +469,13 @@ export function ChatScreen({
             onContentSizeChange={handleContentSizeChange}
             onScroll={handleScroll}
             onScrollBeginDrag={handleScrollBeginDrag}
+            ListHeaderComponent={renderHeaderComponent()}
             ListFooterComponent={messages.length > 0 ? <View style={styles.listFooter} /> : undefined}
             renderItem={({ item }) => {
-              const sendError = item.isOwn && item.status === 'ERROR'
-                ? messageErrors?.[item.messageId]
-                : undefined;
+              const sendError =
+                item.isOwn && item.status === 'ERROR'
+                  ? messageErrors?.[item.messageId]
+                  : undefined;
               const canRetry = Boolean(
                 sendError?.retryable && onRetryMessage && realtimeStatus === 'ready',
               );
@@ -332,12 +505,7 @@ export function ChatScreen({
                 </View>
               );
             }}
-            ListEmptyComponent={
-              <View style={styles.emptyBox}>
-                <Image source={UTH_ROBOT_LOGO} style={styles.emptyLogo} resizeMode="contain" />
-                <Text style={styles.emptyText}>Chưa có tin nhắn trong phòng {conversation.id}.</Text>
-              </View>
-            }
+            ListEmptyComponent={renderEmptyComponent()}
           />
         </View>
 
@@ -499,6 +667,24 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEE2E2',
     borderBottomColor: '#FECACA',
   },
+  historyErrorBar: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    backgroundColor: '#FEF3C7',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FDE68A',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  historyErrorText: {
+    flex: 1,
+    fontSize: typography.caption,
+    fontWeight: '500',
+    color: '#92400E',
+  },
   noticeRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -537,6 +723,34 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     fontWeight: '600',
     color: chatPalette.textInverse,
+  },
+  historyHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  historyHeaderText: {
+    fontSize: typography.caption,
+    color: chatPalette.inkMuted,
+  },
+  loadOlderButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: chatPalette.surface,
+    borderWidth: 1,
+    borderColor: chatPalette.borderStrong,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  loadOlderText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: chatPalette.primary,
   },
   msgErrorRow: {
     flexDirection: 'row',
@@ -599,6 +813,10 @@ const styles = StyleSheet.create({
     fontSize: typography.body,
     color: chatPalette.inkSecondary,
     textAlign: 'center',
+  },
+  emptyRetryWrap: {
+    marginTop: spacing.xs,
+    minWidth: 140,
   },
   composer: {
     flexDirection: 'row',
