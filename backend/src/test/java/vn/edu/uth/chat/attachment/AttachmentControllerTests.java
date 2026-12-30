@@ -1,11 +1,11 @@
 package vn.edu.uth.chat.attachment;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -14,58 +14,34 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.io.ByteArrayResource;
-import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import vn.edu.uth.chat.common.web.RequestIdFilter;
 
-@ExtendWith(MockitoExtension.class)
 class AttachmentControllerTests {
 
-    @Mock
     private AttachmentService attachmentService;
-
     private MockMvc mockMvc;
-    private JwtAuthenticationToken authToken;
 
     @BeforeEach
     void setUp() {
-        Jwt jwt = new Jwt(
-                "test-token",
-                Instant.now(),
-                Instant.now().plusSeconds(3600),
-                Map.of("alg", "none"),
-                Map.of("sub", "1", "uid", 1L)
-        );
-        this.authToken = new JwtAuthenticationToken(jwt, List.of());
-        SecurityContextHolder.getContext().setAuthentication(this.authToken);
-
+        attachmentService = mock(AttachmentService.class);
         AttachmentController controller = new AttachmentController(attachmentService);
-        this.mockMvc = MockMvcBuilders.standaloneSetup(controller)
-                .setControllerAdvice(new AttachmentExceptionHandler(), new TestFallbackExceptionHandler())
-                .addFilters(new RequestIdFilter())
+
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new AttachmentExceptionHandler())
                 .build();
     }
 
@@ -74,52 +50,73 @@ class AttachmentControllerTests {
         SecurityContextHolder.clearContext();
     }
 
-    private RequestPostProcessor authPrincipal() {
-        return request -> {
-            request.setUserPrincipal(this.authToken);
-            return request;
-        };
+    @Test
+    void upload_validAttachment_returns201WithNoStore() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "photo.png",
+                MediaType.IMAGE_PNG_VALUE,
+                "png-bytes".getBytes(StandardCharsets.UTF_8)
+        );
+
+        AttachmentService.AttachmentMetadataResponse metadata =
+                mock(AttachmentService.AttachmentMetadataResponse.class);
+        when(attachmentService.upload(eq(10L), eq(100L), any())).thenReturn(metadata);
+
+        mockMvc.perform(multipart("/api/v1/conversations/{conversationId}/attachments", 10L)
+                        .file(file)
+                        .with(authUser(100L)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")));
     }
 
     @Test
     void upload_invalidContentType_returns400WithNoStoreAndRequestId() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
-                "payload.exe",
-                "application/x-msdownload",
-                "MZ".getBytes(StandardCharsets.UTF_8)
+                "malware.exe",
+                MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                "exe".getBytes(StandardCharsets.UTF_8)
         );
 
-        when(attachmentService.upload(eq(101L), any(), any()))
-                .thenThrow(new IllegalArgumentException("Unsupported content type"));
+        doThrow(new AttachmentValidationException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_CONTENT_TYPE",
+                "Định dạng tệp không được hỗ trợ."
+        )).when(attachmentService).upload(eq(10L), eq(100L), any());
 
-        mockMvc.perform(multipart("/api/v1/conversations/{conversationId}/attachments", 101L)
+        mockMvc.perform(multipart("/api/v1/conversations/{conversationId}/attachments", 10L)
                         .file(file)
-                        .with(authPrincipal())
-                        .header("X-Request-Id", "req-invalid-type"))
+                        .with(authUser(100L))
+                        .header("X-Request-Id", "req-400"))
                 .andExpect(status().isBadRequest())
-                .andExpect(header().string("Cache-Control", containsString("no-store")))
-                .andExpect(jsonPath("$.requestId").isNotEmpty());
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.code").value("INVALID_CONTENT_TYPE"))
+                .andExpect(jsonPath("$.requestId").value("req-400"));
     }
 
     @Test
     void upload_exceedingSizeLimit_returns413WithNoStoreAndRequestId() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
-                "video-60mb.mp4",
-                "video/mp4",
+                "big.bin",
+                MediaType.APPLICATION_OCTET_STREAM_VALUE,
                 new byte[16]
         );
 
-        when(attachmentService.upload(eq(101L), any(), any()))
-                .thenThrow(new MaxUploadSizeExceededException(50L * 1024 * 1024));
+        doThrow(new AttachmentValidationException(
+                HttpStatus.CONTENT_TOO_LARGE,
+                "FILE_TOO_LARGE",
+                "Kích thước tệp vượt quá giới hạn cho phép."
+        )).when(attachmentService).upload(eq(10L), eq(100L), any());
 
-        mockMvc.perform(multipart("/api/v1/conversations/{conversationId}/attachments", 101L)
+        mockMvc.perform(multipart("/api/v1/conversations/{conversationId}/attachments", 10L)
                         .file(file)
-                        .with(authPrincipal()))
-                .andExpect(status().is(413))
-                .andExpect(header().string("Cache-Control", containsString("no-store")))
-                .andExpect(jsonPath("$.requestId").isNotEmpty());
+                        .with(authUser(100L)))
+                .andExpect(status().isContentTooLarge())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.code").value("FILE_TOO_LARGE"))
+                .andExpect(jsonPath("$.requestId", notNullValue()));
     }
 
     @Test
@@ -127,65 +124,75 @@ class AttachmentControllerTests {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "doc.pdf",
-                "application/pdf",
-                "%PDF-1.4".getBytes(StandardCharsets.UTF_8)
+                MediaType.APPLICATION_PDF_VALUE,
+                "pdf".getBytes(StandardCharsets.UTF_8)
         );
 
-        when(attachmentService.upload(eq(999L), any(), any()))
-                .thenThrow(new AccessDeniedException("Not a member of conversation"));
+        doThrow(new AttachmentValidationException(
+                HttpStatus.FORBIDDEN,
+                "FORBIDDEN",
+                "Không có quyền tải tệp lên cuộc trò chuyện này."
+        )).when(attachmentService).upload(eq(10L), eq(100L), any());
 
-        mockMvc.perform(multipart("/api/v1/conversations/{conversationId}/attachments", 999L)
+        mockMvc.perform(multipart("/api/v1/conversations/{conversationId}/attachments", 10L)
                         .file(file)
-                        .with(authPrincipal()))
+                        .with(authUser(100L)))
                 .andExpect(status().isForbidden())
-                .andExpect(header().string("Cache-Control", containsString("no-store")))
-                .andExpect(jsonPath("$.requestId").isNotEmpty());
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.requestId", notNullValue()));
     }
 
     @Test
     void download_outsideConversation_returns403Forbidden() throws Exception {
-        when(attachmentService.download(eq(55L), any()))
-                .thenThrow(new AccessDeniedException("Not allowed to download attachment"));
+        doThrow(new AttachmentValidationException(
+                HttpStatus.FORBIDDEN,
+                "FORBIDDEN",
+                "Không có quyền tải tệp này."
+        )).when(attachmentService).download(55L, 100L);
 
         mockMvc.perform(get("/api/v1/attachments/{attachmentId}/download", 55L)
-                        .with(authPrincipal()))
+                        .with(authUser(100L)))
                 .andExpect(status().isForbidden())
-                .andExpect(header().string("Cache-Control", containsString("no-store")))
-                .andExpect(jsonPath("$.requestId").isNotEmpty());
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.requestId", notNullValue()));
     }
 
     @Test
     void download_validAttachment_returns200WithNoStore() throws Exception {
         AttachmentEntity entity = mock(AttachmentEntity.class);
-        ByteArrayResource resource = new ByteArrayResource("hello".getBytes(StandardCharsets.UTF_8));
-        var downloaded = new AttachmentService.DownloadedAttachment(entity, resource);
+        when(entity.getContentType()).thenReturn(MediaType.TEXT_PLAIN_VALUE);
+        when(entity.getOriginalFilename()).thenReturn("note.txt");
 
-        doReturn(downloaded).when(attachmentService).download(eq(1L), any());
+        AttachmentService.DownloadedAttachment downloaded =
+                new AttachmentService.DownloadedAttachment(
+                        entity,
+                        new ByteArrayResource("hello".getBytes(StandardCharsets.UTF_8))
+                );
 
-        mockMvc.perform(get("/api/v1/attachments/{attachmentId}/download", 1L)
-                        .with(authPrincipal())
-                        .accept(MediaType.APPLICATION_OCTET_STREAM))
+        when(attachmentService.download(55L, 100L)).thenReturn(downloaded);
+
+        mockMvc.perform(get("/api/v1/attachments/{attachmentId}/download", 55L)
+                        .with(authUser(100L)))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", containsString("no-store")));
-
-        verify(attachmentService).download(eq(1L), any());
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("note.txt")));
     }
 
-   @RestControllerAdvice
-    static class TestFallbackExceptionHandler {
-
-        @ExceptionHandler(IllegalArgumentException.class)
-        ResponseEntity<?> handleBadRequest(IllegalArgumentException ex) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .cacheControl(CacheControl.noStore())
-                    .body(Map.of("requestId", "test-req-400", "message", ex.getMessage()));
-        }
-
-        @ExceptionHandler(AccessDeniedException.class)
-        ResponseEntity<?> handleForbidden(AccessDeniedException ex) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .cacheControl(CacheControl.noStore())
-                    .body(Map.of("requestId", "test-req-403", "message", ex.getMessage()));
-        }
+    private RequestPostProcessor authUser(Long userId) {
+        return request -> {
+            UsernamePasswordAuthenticationToken auth =
+                    new UsernamePasswordAuthenticationToken(
+                            String.valueOf(userId),
+                            null,
+                            AuthorityUtils.NO_AUTHORITIES
+                    );
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(auth);
+            SecurityContextHolder.setContext(context);
+            request.setUserPrincipal(auth);
+            return request;
+        };
     }
-}    
+}

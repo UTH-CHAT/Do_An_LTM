@@ -120,8 +120,7 @@ public class AttachmentController {
         throw unauthorized("Không xác định được người dùng hiện tại.");
     }
 
-    private ApiException unauthorized(String message) {
-        // Nếu phần đầu ErrorCode.java có UNAUTHORIZED thì đổi ErrorCode.ACCESS_DENIED thành ErrorCode.UNAUTHORIZED
-        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorCode.ACCESS_DENIED, message);
+ private ApiException unauthorized(String message) {
+        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_TOKEN_INVALID, message);
     }
 }
