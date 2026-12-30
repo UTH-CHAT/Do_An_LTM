@@ -1311,11 +1311,18 @@ export function ChatPanel({
                     )}
                     <span>{msg.time}</span>
                     {msg.delivery ? (
-                      <DeliveryStatus
-                        delivery={msg.delivery}
-                        canRetry={realtime?.status === 'ready'}
-                        onRetry={() => realtime?.onRetryMessage(msg.id)}
-                      />
+                      msg.delivery.state === 'sent' && msg.seen ? (
+                        <span className="seen-icon" title="Đã xem">
+                          <Icon name="checkDouble" size={15} />
+                          Đã xem
+                        </span>
+                      ) : (
+                        <DeliveryStatus
+                          delivery={msg.delivery}
+                          canRetry={realtime?.status === 'ready'}
+                          onRetry={() => realtime?.onRetryMessage(msg.id)}
+                        />
+                      )
                     ) : !msg.recalled && (msg.seen ? (
                       <span className="seen-icon" title="Đã xem">
                         <Icon name="checkDouble" size={15} />

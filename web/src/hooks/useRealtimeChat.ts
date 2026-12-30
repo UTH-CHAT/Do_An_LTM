@@ -11,12 +11,14 @@ import {
   type ConversationSummary,
 } from '@/services/conversations';
 import {
+  compareSeq,
   dropOlderThan,
   formatListTime,
   formatTime,
   mergeMessages,
   sortTimeline,
 } from '@/lib/messageTimeline';
+import { fetchConversationReadStates } from '@/services/conversations';
 import type { AuthenticatedAccount } from '@/services/login';
 import {
   openMessageHistory,
@@ -116,11 +118,48 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   const prevMembersSnapshotRef = useRef<Record<string, ConversationMemberSummary[]>>({});
   const knownRoomIdsRef = useRef<Set<string>>(new Set());
   knownRoomIdsRef.current = new Set(baseRooms.map((room) => room.id));
+  const messagesByRoomRef = useRef<MessagesByRoom>({});
+  /** Mốc `lastReadSeq` lớn nhất của thành viên khác theo phòng, để F5 vẫn hiện "Đã xem". */
+  const peerReadSeqRef = useRef<Record<string, string>>({});
+  /** `messageId` mới nhất đã gửi biên nhận READ theo phòng, tránh gửi trùng. */
+  const lastSentReceiptRef = useRef(new Map<string, string>());
   /** Mọi messageId đã nhận qua realtime, để không đếm chưa đọc hai lần. Tin từ lịch sử không tính. */
   const seenIdsRef = useRef(new Set<string>());
   /** requestId của lần gửi mới nhất theo messageId, để ERROR của lần gửi cũ không ghi đè. */
   const lastRequestRef = useRef(new Map<string, string>());
   const ackTimersRef = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    messagesByRoomRef.current = messagesByRoom;
+  }, [messagesByRoom]);
+
+  const applyPeerReadSeq = useCallback((roomId: string, messages: ChatMessage[]): ChatMessage[] => {
+    const peerSeq = peerReadSeqRef.current[roomId];
+    if (!peerSeq || peerSeq === '0') return messages;
+    let changed = false;
+    const next = messages.map((message) => {
+      if (message.mine && !message.seen && message.seq && compareSeq(message.seq, peerSeq) <= 0) {
+        changed = true;
+        return { ...message, seen: true };
+      }
+      return message;
+    });
+    return changed ? next : messages;
+  }, []);
+
+  const markRoomRead = useCallback((roomId: string, list?: ChatMessage[]) => {
+    if (!chatVisibleRef.current || selectedIdRef.current !== roomId) return;
+    const messages = list ?? messagesByRoomRef.current[roomId] ?? [];
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const candidate = messages[i];
+      if (!candidate.mine) {
+        if (lastSentReceiptRef.current.get(roomId) === candidate.id) return;
+        const sent = connectionRef.current?.sendReadReceipt(toServerId(roomId), candidate.id);
+        if (sent) lastSentReceiptRef.current.set(roomId, candidate.id);
+        return;
+      }
+    }
+  }, []);
 
   const settle = useCallback((messageId: string) => {
     window.clearTimeout(ackTimersRef.current.get(messageId));
@@ -266,6 +305,42 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     const ackTimers = ackTimersRef.current;
     /** Phòng vừa bị từ chối quyền đọc. Bỏ qua tin tới muộn cho đến khi đọc lại được lịch sử. */
     const deniedRoomIds = new Set<string>();
+    const readStateAbort = new AbortController();
+
+    async function hydrateReadStates() {
+      const states = await fetchConversationReadStates(readStateAbort.signal);
+      if (!states || readStateAbort.signal.aborted) return;
+
+      const unreadUpdates: Record<string, number> = {};
+      for (const state of states) {
+        const roomId = toRoomId(state.conversationId);
+        if (!knownRoomIdsRef.current.has(roomId) || deniedRoomIds.has(roomId)) continue;
+        if (!(chatVisibleRef.current && selectedIdRef.current === roomId)) {
+          unreadUpdates[roomId] = state.unreadCount;
+        }
+        let maxPeerSeq = peerReadSeqRef.current[roomId] ?? '0';
+        for (const [memberId, seq] of Object.entries(state.memberReadSeq)) {
+          if (memberId !== account.id && compareSeq(seq, maxPeerSeq) > 0) {
+            maxPeerSeq = seq;
+          }
+        }
+        peerReadSeqRef.current[roomId] = maxPeerSeq;
+      }
+
+      if (Object.keys(unreadUpdates).length > 0) {
+        setUnread((all) => ({ ...all, ...unreadUpdates }));
+      }
+      setMessagesByRoom((all) => {
+        let anyChanged = false;
+        const next: MessagesByRoom = {};
+        for (const [roomId, list] of Object.entries(all)) {
+          const patched = applyPeerReadSeq(roomId, list);
+          if (patched !== list) anyChanged = true;
+          next[roomId] = patched;
+        }
+        return anyChanged ? next : all;
+      });
+    }
 
     const history = openMessageHistory(
       baseRooms.map((room) => toServerId(room.id)),
@@ -277,8 +352,12 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           setMessagesByRoom((all) => {
             const known = all[roomId] ?? [];
             const kept = startsOver && messages[0] ? dropOlderThan(known, messages[0]) : known;
-            return { ...all, [roomId]: mergeMessages(kept, messages) };
+            const merged = applyPeerReadSeq(roomId, mergeMessages(kept, messages));
+            return { ...all, [roomId]: merged };
           });
+          if (chatVisibleRef.current && selectedIdRef.current === roomId) {
+            markRoomRead(roomId, messages);
+          }
           // Có quyền trở lại: đọc thêm một lượt để bù tin đã bỏ qua trong lúc chờ kết quả này.
           if (deniedRoomIds.delete(roomId)) history.refresh(conversationId);
         },
@@ -301,7 +380,13 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
       onStatus(next) {
         setStatus(next);
         // Tin lưu sau lúc đọc lịch sử nhưng trước lúc subscribe không có ở cả hai nguồn, nên đọc lại.
-        if (next === 'ready') history.refresh();
+        if (next === 'ready') {
+          history.refresh();
+          void hydrateReadStates();
+          if (chatVisibleRef.current && selectedIdRef.current) {
+            markRoomRead(selectedIdRef.current);
+          }
+        }
       },
       onAck(messageId, conversationId, storedAt) {
         const roomId = toRoomId(conversationId);
@@ -344,14 +429,49 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           ...all,
           [roomId]: mergeMessages(all[roomId] ?? [], [message]),
         }));
-        if (!message.mine && !(chatVisibleRef.current && selectedIdRef.current === roomId)) {
-          setUnread((all) => ({ ...all, [roomId]: (all[roomId] ?? 0) + 1 }));
+        if (!message.mine) {
+          if (chatVisibleRef.current && selectedIdRef.current === roomId) {
+            markRoomRead(roomId, [message]);
+          } else {
+            setUnread((all) => ({ ...all, [roomId]: (all[roomId] ?? 0) + 1 }));
+          }
         }
+      },
+      onReceipt(receipt) {
+        const roomId = toRoomId(receipt.conversationId);
+        if (deniedRoomIds.has(roomId)) return;
+        if (receipt.userId === account.id) {
+          setUnread((all) => (all[roomId] ? { ...all, [roomId]: 0 } : all));
+          return;
+        }
+        setMessagesByRoom((all) => {
+          const list = all[roomId];
+          if (!list || list.length === 0) return all;
+          const targetIndex = list.findIndex((item) => item.id === receipt.messageId);
+          const targetSeq = targetIndex >= 0 ? list[targetIndex].seq : undefined;
+          if (targetSeq) {
+            const currentPeerSeq = peerReadSeqRef.current[roomId] ?? '0';
+            if (compareSeq(targetSeq, currentPeerSeq) > 0) {
+              peerReadSeqRef.current[roomId] = targetSeq;
+            }
+          }
+          if (targetIndex < 0) return all;
+          let changed = false;
+          const next = list.map((item, idx) => {
+            if (item.mine && !item.seen && idx <= targetIndex) {
+              changed = true;
+              return { ...item, seen: true };
+            }
+            return item;
+          });
+          return changed ? { ...all, [roomId]: next } : all;
+        });
       },
     });
     connectionRef.current = connection;
 
     return () => {
+      readStateAbort.abort();
       history.stop();
       historyRef.current = null;
       connection.stop();
@@ -359,7 +479,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
       ackTimers.forEach((timer) => window.clearTimeout(timer));
       ackTimers.clear();
     };
-  }, [account, baseRooms, confirmStored, enabled, refreshRooms, settle]);
+  }, [account, applyPeerReadSeq, baseRooms, confirmStored, enabled, markRoomRead, refreshRooms, settle]);
 
   /** Gửi một lần với requestId mới. Trả về false nếu kết nối chưa sẵn sàng. */
   function transmit(messageId: string, roomId: string, text: string): boolean {
@@ -432,7 +552,10 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   function select(roomId: string | null) {
     selectedIdRef.current = roomId;
     setSelectedId(roomId);
-    if (roomId) setUnread((all) => ({ ...all, [roomId]: 0 }));
+    if (roomId) {
+      setUnread((all) => ({ ...all, [roomId]: 0 }));
+      markRoomRead(roomId);
+    }
   }
 
   const loadOlder = useCallback(
@@ -444,13 +567,17 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     setDrafts((all) => ({ ...all, [roomId]: value }));
   }
 
-  const setChatVisible = useCallback((visible: boolean) => {
-    chatVisibleRef.current = visible;
-    const currentRoomId = selectedIdRef.current;
-    if (visible && currentRoomId) {
-      setUnread((all) => (all[currentRoomId] ? { ...all, [currentRoomId]: 0 } : all));
-    }
-  }, []);
+  const setChatVisible = useCallback(
+    (visible: boolean) => {
+      chatVisibleRef.current = visible;
+      const currentRoomId = selectedIdRef.current;
+      if (visible && currentRoomId) {
+        setUnread((all) => (all[currentRoomId] ? { ...all, [currentRoomId]: 0 } : all));
+        markRoomRead(currentRoomId);
+      }
+    },
+    [markRoomRead],
+  );
 
   const totalUnread = useMemo(
     () => Object.values(unread).reduce((sum, count) => sum + count, 0),

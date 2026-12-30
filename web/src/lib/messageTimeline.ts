@@ -34,7 +34,12 @@ export function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): 
   const byId = new Map(current.map((message) => [message.id, message]));
   for (const message of incoming) {
     const known = byId.get(message.id);
-    byId.set(message.id, { ...known, ...message, seq: message.seq ?? known?.seq });
+    byId.set(message.id, {
+      ...known,
+      ...message,
+      seq: message.seq ?? known?.seq,
+      seen: message.seen || known?.seen,
+    });
   }
   return sortTimeline([...byId.values()]);
 }
