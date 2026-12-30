@@ -1,6 +1,5 @@
 package vn.edu.uth.chat.attachment;
 
-import java.time.Instant;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,26 +27,21 @@ public class AttachmentService {
         this.conversationService = conversationService;
     }
 
-    public record AttachmentMetadataResponse(
-            Long id,
-            Long conversationId,
-            Long uploaderId,
-            AttachmentKind kind,
-            String originalFilename,
+   public record AttachmentMetadataResponse(
+            String id,
+            String fileName,
             String contentType,
-            long sizeBytes,
-            Instant createdAt
+            long size
     ) {
         static AttachmentMetadataResponse from(AttachmentEntity entity) {
+            if (entity == null) {
+                return null;
+            }
             return new AttachmentMetadataResponse(
-                    entity.getId(),
-                    entity.getConversationId(),
-                    entity.getUploaderId(),
-                    entity.getKind(),
+                    entity.getId() == null ? null : String.valueOf(entity.getId()),
                     entity.getOriginalFilename(),
                     entity.getContentType(),
-                    entity.getSizeBytes(),
-                    entity.getCreatedAt()
+                    entity.getSizeBytes()
             );
         }
     }
