@@ -5,6 +5,7 @@ import {
   getAccessToken,
   getRefreshToken,
   getSessionGeneration,
+  persistRefreshSession,
   readPersistedRefreshSession,
   saveLoginSession,
   saveRefreshedSession,
@@ -336,6 +337,13 @@ export async function restoreSession(): Promise<AuthSession | null> {
     }
 
     if (getSessionGeneration() !== startGeneration) {
+      return null;
+    }
+
+    // Lưu ngay refreshToken mới đã được backend xoay vào SecureStore trước khi gọi /users/me,
+    // tránh mất phiên nếu /users/me lỗi mạng/timeout/5xx hoặc user đóng app giữa chừng.
+    const persistedRotated = await persistRefreshSession(refreshResponse.data, startGeneration);
+    if (!persistedRotated) {
       return null;
     }
 
