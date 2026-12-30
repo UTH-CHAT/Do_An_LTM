@@ -1,12 +1,12 @@
 import { Client, Versions, type IFrame, type IMessage } from '@stomp/stompjs';
-import { Platform } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 
 import { getApiBaseUrl } from '../api/config';
 
 /**
- * Kết nối STOMP 1.2 thuần tới `/ws/v1/realtime` (không SockJS)
- * Bám sát `docs/contracts/realtime-protocol.md`, `dev/backend` và `dev/web/src/services/realtime.ts`.
- * Không dùng `expo-crypto` hay `text-encoding` để chạy thẳng trên Expo Go không cần rebuild native.
+- Kết nối STOMP 1.2 thuần tới `/ws/v1/realtime` (không SockJS)
+- Bám sát `docs/contracts/realtime-protocol.md`, `dev/backend` và `dev/web/src/services/realtime.ts`.
+- Không dùng `expo-crypto` hay `text-encoding` để chạy thẳng trên Expo Go không cần rebuild native.
  */
 
 const QUEUE_DESTINATION = '/user/queue/realtime';
@@ -322,6 +322,7 @@ export interface ReadReceiptEvent {
 
 export interface RealtimeHandlers {
   getAccessToken: () => string | null;
+  refreshAccessToken?: () => Promise<string | null>;
   onStatus: (status: RealtimeStatus, detail?: string) => void;
   onMessage: (message: IncomingMessage) => void;
   onAck: (messageId: string, conversationId: string, storedAt?: string) => void;
@@ -401,6 +402,8 @@ export function openRealtimeConnection(
   let ready = false;
   let stopped = false;
   let attempts = 0;
+  let refreshing = false;
+  let lastAppState: AppStateStatus = (AppState.currentState ?? 'active') as AppStateStatus;
   let stageTimer: ReturnType<typeof setTimeout> | null = null;
   let pingTimer: ReturnType<typeof setInterval> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -433,6 +436,37 @@ export function openRealtimeConnection(
   function halt(status: 'failed' | 'auth-required', detail?: string) {
     dropClient();
     handlers.onStatus(status, detail);
+  }
+
+  function handleAuthExpired(detail?: string) {
+    dropClient();
+    if (stopped) return;
+    if (!handlers.refreshAccessToken || refreshing || attempts >= MAX_RECONNECT_ATTEMPTS) {
+      halt('auth-required', detail);
+      return;
+    }
+
+    refreshing = true;
+    attempts += 1;
+    handlers.onStatus('reconnecting', detail ?? 'Đang làm mới phiên đăng nhập...');
+
+    void handlers
+      .refreshAccessToken()
+      .then((newToken) => {
+        refreshing = false;
+        if (stopped) return;
+        if (!newToken) {
+          halt('auth-required', detail);
+          return;
+        }
+        connect();
+      })
+      .catch(() => {
+        refreshing = false;
+        if (!stopped) {
+          halt('auth-required', detail);
+        }
+      });
   }
 
   function scheduleReconnect(detail?: string) {
@@ -597,7 +631,7 @@ export function openRealtimeConnection(
       const code = frame.headers['x-uth-error-code'] ?? '';
       const message = frame.headers['message'] || 'Lỗi xác thực kết nối STOMP.';
       if (AUTH_ERROR_CODES.has(code)) {
-        halt('auth-required', message);
+        handleAuthExpired(message);
       } else if (code === 'ACCESS_DENIED') {
         halt('failed', message);
       } else {
@@ -608,7 +642,7 @@ export function openRealtimeConnection(
     client.onWebSocketClose = (event: CloseEvent) => {
       if (current !== client) return;
       if (event?.reason && AUTH_ERROR_CODES.has(event.reason)) {
-        halt('auth-required');
+        handleAuthExpired();
       } else {
         scheduleReconnect();
       }
@@ -617,6 +651,20 @@ export function openRealtimeConnection(
     startStage();
     client.activate();
   }
+
+  const appStateSub = AppState.addEventListener('change', (nextState) => {
+    const cameToForeground =
+      (lastAppState === 'background' || lastAppState === 'inactive') &&
+      nextState === 'active';
+    lastAppState = nextState;
+
+    if (cameToForeground && !stopped && (!current || !current.connected || !ready)) {
+      attempts = 0;
+      dropClient();
+      handlers.onStatus('reconnecting', 'Đang kết nối lại sau khi mở lại ứng dụng...');
+      connect();
+    }
+  });
 
   handlers.onStatus('connecting');
   connect();
@@ -669,6 +717,7 @@ export function openRealtimeConnection(
     },
     stop() {
       stopped = true;
+      appStateSub.remove();
       dropClient();
     },
   };

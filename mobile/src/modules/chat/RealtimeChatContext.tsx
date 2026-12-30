@@ -10,7 +10,7 @@ import {
 } from 'react';
 import * as Network from 'expo-network';
 
-import { getAccessToken, useAuth } from '@/modules/auth';
+import { getAccessToken, refreshAccessToken, useAuth } from '@/modules/auth';
 import { AppApiError } from '@/services/api/errors';
 import {
   createUuid,
@@ -522,6 +522,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
 
     const connection = openRealtimeConnection({
       getAccessToken,
+      refreshAccessToken,
       onStatus(nextStatus, detail) {
         setStatus(nextStatus);
         setStatusError(detail ?? null);
