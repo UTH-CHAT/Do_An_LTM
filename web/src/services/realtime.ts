@@ -13,6 +13,7 @@ import {
 const QUEUE_DESTINATION = '/user/queue/realtime';
 const PING_DESTINATION = '/app/realtime/ping';
 const MESSAGES_DESTINATION = '/app/realtime/messages';
+const RECEIPTS_DESTINATION = '/app/realtime/receipts';
 const PROTOCOL_VERSION = '1.0';
 const CONTROL_CONVERSATION = '_control';
 
@@ -43,6 +44,14 @@ export interface IncomingMessage {
   sentAt: string;
 }
 
+export interface IncomingReceipt {
+  messageId: string;
+  conversationId: string;
+  userId: string;
+  status: 'READ';
+  occurredAt: string;
+}
+
 export interface RealtimeError {
   requestId: string;
   message: string;
@@ -54,6 +63,7 @@ interface RealtimeHandlers {
   onMessage: (message: IncomingMessage) => void;
   /** `storedAt` là giờ server lưu tin lần đầu. */
   onAck: (messageId: string, conversationId: string, storedAt?: string) => void;
+  onReceipt: (receipt: IncomingReceipt) => void;
   onError: (error: RealtimeError) => void;
 }
 
@@ -67,6 +77,8 @@ export interface OutgoingMessage {
 export interface RealtimeConnection {
   /** Chỉ gửi khi đã nhận PONG. Trả về false nếu frame chưa được đưa vào socket. */
   send: (message: OutgoingMessage) => boolean;
+  /** Gửi biên nhận đã đọc tới `/app/realtime/receipts`. Trả về false nếu socket chưa sẵn sàng. */
+  sendReadReceipt: (conversationId: string, messageId: string) => boolean;
   /** Bắt đầu đợt kết nối mới sau khi đã hết lượt tự động. */
   reconnect: () => void;
   stop: () => void;
@@ -297,6 +309,16 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
         ) {
           handlers.onMessage({ messageId, conversationId, senderId, text, sentAt });
         }
+      } else if (type === 'RECEIPT_UPDATE') {
+        const { status: receiptStatus, userId, occurredAt } = payload;
+        if (
+          messageId &&
+          receiptStatus === 'READ' &&
+          typeof userId === 'string' &&
+          typeof occurredAt === 'string'
+        ) {
+          handlers.onReceipt({ messageId, conversationId, userId, status: 'READ', occurredAt });
+        }
       }
     }
 
@@ -349,6 +371,26 @@ export function openRealtimeConnection(handlers: RealtimeHandlers): RealtimeConn
           destination: MESSAGES_DESTINATION,
           headers: { 'content-type': 'application/json' },
           body: encodeMessage(message),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    sendReadReceipt(conversationId, messageId) {
+      if (!ready || !current?.connected) return false;
+      try {
+        current.publish({
+          destination: RECEIPTS_DESTINATION,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            protocolVersion: PROTOCOL_VERSION,
+            type: 'RECEIPT_UPDATE',
+            requestId: createUuid(),
+            messageId,
+            conversationId,
+            payload: { status: 'READ' },
+          }),
         });
         return true;
       } catch {
