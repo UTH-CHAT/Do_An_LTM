@@ -1,8 +1,8 @@
 import { useCallback, useEffect } from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, Pressable, StyleSheet } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 
-import { AppButton } from '@/components';
+import { Avatar } from '@/components';
 import { useAuth } from '@/modules/auth';
 import {
   ConversationListScreen,
@@ -12,12 +12,12 @@ import {
 /**
  * Route màn hình chính / danh sách hội thoại (`W2-AND-04` / `W3-IOS-02`).
  * - Hiển thị tên người dùng đang đăng nhập (xác nhận lại qua `GET /api/v1/users/me`).
- * - Nút Đăng xuất xóa sạch token (RAM + SecureStore), ngắt WebSocket và quay về `/(auth)/login`.
+ * - Nút avatar góc phải mở màn hình cá nhân (`/(app)/profile`, `W3-AND-04`) để xem thông tin và đăng xuất.
  * - Lấy danh sách phòng chat từ `GET /api/v1/conversations` và đồng bộ realtime STOMP 1.2.
  */
 export default function ConversationsRoute() {
   const router = useRouter();
-  const { user, isLoggingOut, logout, refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const {
     status,
     statusError,
@@ -43,11 +43,6 @@ export default function ConversationsRoute() {
     }, []),
   );
 
-  async function handleLogout() {
-    await logout();
-    router.replace('/(auth)/login');
-  }
-
   const subtitle = user ? `${user.displayName} (${user.identifier})` : 'UTH CHAT';
 
   return (
@@ -68,13 +63,16 @@ export default function ConversationsRoute() {
       }}
       onReconnect={reconnect}
       headerRight={
-        <AppButton
-          testID="logout-button"
-          title="Đăng xuất"
-          variant="danger"
-          loading={isLoggingOut}
-          onPress={handleLogout}
-        />
+        <Pressable
+          testID="profile-button"
+          accessibilityRole="button"
+          accessibilityLabel="Mở hồ sơ cá nhân"
+          accessibilityHint="Xem thông tin tài khoản và đăng xuất"
+          onPress={() => router.push('/(app)/profile')}
+          style={({ pressed }) => [styles.profileButton, pressed && styles.profileButtonPressed]}
+        >
+          <Avatar name={user?.displayName ?? '?'} size={38} />
+        </Pressable>
       }
       onCreateGroup={() => router.push('/(app)/create-group')}
       onSelectConversation={(conversation) => {
@@ -87,3 +85,16 @@ export default function ConversationsRoute() {
     />
   );
 }
+
+const styles = StyleSheet.create({
+  profileButton: {
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#C5DCD9',
+    padding: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  profileButtonPressed: {
+    opacity: 0.78,
+  },
+});
