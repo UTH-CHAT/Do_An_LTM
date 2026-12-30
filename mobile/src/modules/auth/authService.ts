@@ -5,6 +5,8 @@ import {
   getAccessToken,
   getRefreshToken,
   getSessionGeneration,
+  persistRefreshSession,
+  readPersistedRefreshSession,
   saveLoginSession,
   saveRefreshedSession,
 } from './tokenStorage';
@@ -307,6 +309,82 @@ export async function login(input: LoginRequest): Promise<AuthSession> {
     ...response.data,
     rememberMe: payload.rememberMe,
   };
+}
+
+/**
+ * Khôi phục phiên đăng nhập khi mở lại app (W3-AND-05).
+ * - Nếu đã chọn "Ghi nhớ đăng nhập" (`rememberMe = true`), đọc `refreshToken` từ `SecureStore`,
+ *   gọi `POST /api/v1/auth/refresh` và `GET /api/v1/users/me` để vào thẳng hội thoại.
+ * - Nếu không có phiên lưu trong `SecureStore` (`rememberMe = false` hoặc hết hạn/hỏng),
+ *   trả `null` để điều hướng về màn hình đăng nhập.
+ */
+export async function restoreSession(): Promise<AuthSession | null> {
+  const startGeneration = getSessionGeneration();
+  const persisted = await readPersistedRefreshSession();
+  if (!persisted || getSessionGeneration() !== startGeneration) {
+    return null;
+  }
+
+  try {
+    const refreshResponse = await apiRequest<unknown>('/auth/refresh', {
+      method: 'POST',
+      bearerToken: persisted.refreshToken,
+      skipAuthRefresh: true,
+    });
+
+    if (!isValidMobileRefreshResponse(refreshResponse.data)) {
+      return null;
+    }
+
+    if (getSessionGeneration() !== startGeneration) {
+      return null;
+    }
+
+    // Lưu ngay refreshToken mới đã được backend xoay vào SecureStore trước khi gọi /users/me,
+    // tránh mất phiên nếu /users/me lỗi mạng/timeout/5xx hoặc user đóng app giữa chừng.
+    const persistedRotated = await persistRefreshSession(refreshResponse.data, startGeneration);
+    if (!persistedRotated) {
+      return null;
+    }
+
+    const meResponse = await apiRequest<unknown>('/users/me', {
+      method: 'GET',
+      bearerToken: refreshResponse.data.accessToken,
+      skipAuthRefresh: true,
+    });
+
+    if (!isValidCurrentUser(meResponse.data)) {
+      return null;
+    }
+
+    const loginLike: MobileLoginResponse = {
+      ...refreshResponse.data,
+      user: meResponse.data,
+    };
+
+    const committed = await saveLoginSession(loginLike, true, startGeneration);
+    if (!committed) {
+      return null;
+    }
+
+    return {
+      ...loginLike,
+      rememberMe: true,
+    };
+  } catch (err) {
+    if (
+      err instanceof AppApiError &&
+      err.code !== undefined &&
+      TERMINAL_REFRESH_ERROR_CODES.has(err.code)
+    ) {
+      if (getSessionGeneration() === startGeneration) {
+        await clearAllTokens();
+      }
+      return null;
+    }
+    // Lỗi mạng/timeout/5xx: giữ nguyên refreshToken trong SecureStore cho lần mở lại sau.
+    return null;
+  }
 }
 
 /**

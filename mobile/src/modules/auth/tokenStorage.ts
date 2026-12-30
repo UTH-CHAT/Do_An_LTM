@@ -165,6 +165,37 @@ export function getSessionMetadata(): {
 }
 
 /**
+ * Lưu ngay refreshToken mới vào SecureStore sau khi `/auth/refresh` xoay token thành công
+ * (trước khi gọi `/users/me` khi khôi phục phiên lúc mở lại app — W3-AND-05).
+ */
+export async function persistRefreshSession(
+  response: MobileRefreshResponse,
+  expectedGeneration: number,
+): Promise<boolean> {
+  if (expectedGeneration !== sessionGeneration) {
+    return false;
+  }
+
+  const persisted: PersistedRefreshSession = {
+    refreshToken: response.refreshToken,
+    sessionExpiresAt: response.sessionExpiresAt,
+    sessionScope: response.sessionScope,
+  };
+  await SecureStore.setItemAsync(REFRESH_SESSION_SECURE_STORE_KEY, JSON.stringify(persisted));
+
+  if (expectedGeneration !== sessionGeneration) {
+    try {
+      await SecureStore.deleteItemAsync(REFRESH_SESSION_SECURE_STORE_KEY);
+    } catch {
+      // Bỏ qua lỗi xóa dọn dẹp.
+    }
+    return false;
+  }
+
+  return true;
+}
+
+/**
  * Đọc refreshToken đã lưu bền vững (phục vụ kiểm thử V04-08 hoặc mở lại app ở task sau).
  * Tự động xóa và trả null nếu dữ liệu hỏng hoặc đã quá sessionExpiresAt.
  */
