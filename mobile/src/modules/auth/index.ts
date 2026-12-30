@@ -1,5 +1,6 @@
 export { AuthProvider, useAuth, type AuthContextValue } from './AuthContext';
 export { LoginScreen, type LoginScreenProps } from './LoginScreen';
+export { ProfileScreen, type ProfileScreenProps } from './ProfileScreen';
 export {
   getCurrentUser,
   isAdminOnlyAccount,

@@ -1,23 +1,20 @@
-import { useCallback, useEffect } from 'react';
-import { BackHandler } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
 
-import { AppButton } from '@/components';
+import { AppBottomTabBar } from '@/components';
 import { useAuth } from '@/modules/auth';
-import {
-  ConversationListScreen,
-  useRealtimeChat,
-} from '@/modules/chat';
+import { ConversationListScreen, useRealtimeChat } from '@/modules/chat';
 
 /**
  * Route màn hình chính / danh sách hội thoại (`W2-AND-04` / `W3-IOS-02`).
  * - Hiển thị tên người dùng đang đăng nhập (xác nhận lại qua `GET /api/v1/users/me`).
- * - Nút Đăng xuất xóa sạch token (RAM + SecureStore), ngắt WebSocket và quay về `/(auth)/login`.
+ * - Truy cập màn hình cá nhân (`/(app)/profile`, `W3-AND-04`) qua thanh tab dưới cùng.
  * - Lấy danh sách phòng chat từ `GET /api/v1/conversations` và đồng bộ realtime STOMP 1.2.
  */
 export default function ConversationsRoute() {
   const router = useRouter();
-  const { user, isLoggingOut, logout, refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const {
     status,
     statusError,
@@ -43,47 +40,48 @@ export default function ConversationsRoute() {
     }, []),
   );
 
-  async function handleLogout() {
-    await logout();
-    router.replace('/(auth)/login');
-  }
-
   const subtitle = user ? `${user.displayName} (${user.identifier})` : 'UTH CHAT';
 
   return (
-    <ConversationListScreen
-      conversations={conversations}
-      subtitle={subtitle}
-      realtimeStatus={status}
-      realtimeError={statusError}
-      isOffline={isOffline}
-      loading={conversationsLoading && conversations.length === 0}
-      refreshing={conversationsLoading && conversations.length > 0}
-      error={conversationsError}
-      onRefresh={() => {
-        void refreshConversations();
-      }}
-      onRetry={() => {
-        void refreshConversations();
-      }}
-      onReconnect={reconnect}
-      headerRight={
-        <AppButton
-          testID="logout-button"
-          title="Đăng xuất"
-          variant="danger"
-          loading={isLoggingOut}
-          onPress={handleLogout}
+    <View style={styles.container}>
+      <View style={styles.content}>
+        <ConversationListScreen
+          conversations={conversations}
+          subtitle={subtitle}
+          realtimeStatus={status}
+          realtimeError={statusError}
+          isOffline={isOffline}
+          loading={conversationsLoading && conversations.length === 0}
+          refreshing={conversationsLoading && conversations.length > 0}
+          error={conversationsError}
+          onRefresh={() => {
+            void refreshConversations();
+          }}
+          onRetry={() => {
+            void refreshConversations();
+          }}
+          onReconnect={reconnect}
+          onCreateGroup={() => router.push('/(app)/create-group')}
+          onSelectConversation={(conversation) => {
+            markConversationRead(conversation.id);
+            router.push({
+              pathname: '/(app)/chat/[id]',
+              params: { id: conversation.id },
+            });
+          }}
         />
-      }
-      onCreateGroup={() => router.push('/(app)/create-group')}
-      onSelectConversation={(conversation) => {
-        markConversationRead(conversation.id);
-        router.push({
-          pathname: '/(app)/chat/[id]',
-          params: { id: conversation.id },
-        });
-      }}
-    />
+      </View>
+      <AppBottomTabBar activeTab="conversations" />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  content: {
+    flex: 1,
+  },
+});

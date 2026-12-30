@@ -183,7 +183,7 @@ export function ConversationListScreen({
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'left']}>
       <View style={styles.container}>
         <View style={styles.header}>
           <View style={styles.headerTop}>

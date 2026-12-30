@@ -54,9 +54,16 @@ export default function AppLayout() {
   return (
     <RealtimeChatProvider>
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="conversations" options={{ gestureEnabled: false }} />
+        <Stack.Screen
+          name="conversations"
+          options={{ gestureEnabled: false, animation: 'none' }}
+        />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="create-group" />
+        <Stack.Screen
+          name="profile"
+          options={{ gestureEnabled: false, animation: 'none' }}
+        />
       </Stack>
       <InAppNotificationOverlay />
     </RealtimeChatProvider>
