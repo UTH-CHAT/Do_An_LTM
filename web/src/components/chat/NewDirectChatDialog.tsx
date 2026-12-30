@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Loader2, MessageSquarePlus, Search, Users } from 'lucide-react';
 import { AvatarBadge } from '@/components/AvatarBadge';
 import { Badge } from '@/components/ui/badge';
@@ -19,9 +19,15 @@ import {
 } from '@/data/mockChat';
 import { useDebounce } from '@/hooks/useDebounce';
 import { cn } from '@/lib/utils';
+import {
+  getInitialsFromName,
+  pickAvatarKind,
+  searchUsers,
+} from '@/services/conversations';
 
 export interface NewDirectChatDialogProps {
   open: boolean;
+  useApiUsers?: boolean;
   existingDirectUserIds: Set<string>;
   onOpenChange: (open: boolean) => void;
   onSelectUser: (user: DirectoryUser) => void;
@@ -36,6 +42,7 @@ const statusDotClasses: Record<UserStatus, string> = {
 
 export function NewDirectChatDialog({
   open,
+  useApiUsers = false,
   existingDirectUserIds,
   onOpenChange,
   onSelectUser,
@@ -43,9 +50,48 @@ export function NewDirectChatDialog({
 }: NewDirectChatDialogProps) {
   const [query, setQuery] = useState('');
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
-  const debouncedQuery = useDebounce(query, 180);
+  const [apiUsers, setApiUsers] = useState<DirectoryUser[]>([]);
+  const [searching, setSearching] = useState(false);
+  const debouncedQuery = useDebounce(query, 200);
+
+  useEffect(() => {
+    if (!useApiUsers || !open) return;
+    const trimmed = debouncedQuery.trim();
+    if (trimmed.length < 2) {
+      setApiUsers([]);
+      setSearching(false);
+      return;
+    }
+    const controller = new AbortController();
+    setSearching(true);
+    searchUsers(trimmed, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setApiUsers(
+          items.map((item) => ({
+            id: item.id,
+            name: item.displayName || item.identifier,
+            initials: getInitialsFromName(item.displayName || item.identifier),
+            avatarKind: pickAvatarKind(item.id),
+            title: 'Sinh viên',
+            studentCode: item.identifier,
+            email: item.identifier,
+            department: 'UTH',
+            status: 'online' as const,
+          })),
+        );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setApiUsers([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSearching(false);
+      });
+    return () => controller.abort();
+  }, [debouncedQuery, open, useApiUsers]);
 
   const filteredUsers = useMemo(() => {
+    if (useApiUsers) return apiUsers;
     const q = debouncedQuery.trim().toLowerCase();
     if (!q) return directoryUsers;
     return directoryUsers.filter((user) =>
@@ -53,7 +99,7 @@ export function NewDirectChatDialog({
         .toLowerCase()
         .includes(q),
     );
-  }, [debouncedQuery]);
+  }, [apiUsers, debouncedQuery, useApiUsers]);
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
@@ -109,11 +155,18 @@ export function NewDirectChatDialog({
         </div>
 
         <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
-          {filteredUsers.length === 0 ? (
+          {searching ? (
+            <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              Đang tìm kiếm...
+            </div>
+          ) : filteredUsers.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-10 text-center">
               <Search className="mb-2 h-8 w-8 text-muted-foreground/60" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">
-                Không tìm thấy người dùng phù hợp
+                {useApiUsers && debouncedQuery.trim().length < 2
+                  ? 'Nhập tối thiểu 2 ký tự để tìm người dùng'
+                  : 'Không tìm thấy người dùng phù hợp'}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 Thử tìm lại với họ tên, mã sinh viên hoặc email @ut.edu.vn khác.

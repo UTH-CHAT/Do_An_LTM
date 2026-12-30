@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createGroupMessage } from '@/data/groupMembership';
 import type { ChatMessage, ConversationItem } from '@/data/mockChat';
 import {
-  describeSender,
-  getRealtimeRooms,
+  describeSenderFromMembers,
+  fetchConversations,
+  toConversationItem,
   toRoomId,
   toServerId,
-} from '@/data/realtimeRooms';
+  type ConversationMemberSummary,
+  type ConversationSummary,
+} from '@/services/conversations';
 import {
   dropOlderThan,
   formatListTime,
@@ -56,15 +60,17 @@ function patchMessage(
 function toStoredMessage(
   account: AuthenticatedAccount,
   stored: IncomingMessage & { seq?: string },
+  membersByRoom: Record<string, ConversationMemberSummary[]>,
 ): ChatMessage {
+  const roomId = toRoomId(stored.conversationId);
   const mine = stored.senderId === account.id;
   return {
     id: stored.messageId,
-    conversationId: toRoomId(stored.conversationId),
+    conversationId: roomId,
     mine,
     ...(mine
       ? { delivery: { state: 'sent' as const } }
-      : describeSender(account, stored.conversationId, stored.senderId)),
+      : describeSenderFromMembers(membersByRoom[roomId], stored.senderId)),
     time: formatTime(stored.sentAt),
     sentAt: stored.sentAt,
     text: stored.text,
@@ -77,9 +83,10 @@ function toStoredMessage(
  * không ghi localStorage, để hai tài khoản mở chung trình duyệt không thấy tin của nhau.
  */
 export function useRealtimeChat(account: AuthenticatedAccount) {
-  const baseRooms = useMemo(() => getRealtimeRooms(account), [account]);
-  const enabled = baseRooms.length > 0;
+  const enabled = Boolean(account.id);
 
+  const [serverSummaries, setServerSummaries] = useState<ConversationSummary[]>([]);
+  const [roomsVersion, setRoomsVersion] = useState(0);
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   const [messagesByRoom, setMessagesByRoom] = useState<MessagesByRoom>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -87,10 +94,28 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [historyByRoom, setHistoryByRoom] = useState<Record<string, RoomHistoryState>>({});
 
+  const membersByRoom = useMemo<Record<string, ConversationMemberSummary[]>>(() => {
+    const map: Record<string, ConversationMemberSummary[]> = {};
+    for (const summary of serverSummaries) {
+      map[toRoomId(summary.id)] = summary.members;
+    }
+    return map;
+  }, [serverSummaries]);
+
+  const baseRooms = useMemo<ConversationItem[]>(
+    () => serverSummaries.map((summary) => toConversationItem(summary, account)),
+    [account, serverSummaries],
+  );
+
   const connectionRef = useRef<RealtimeConnection | null>(null);
   const historyRef = useRef<MessageHistory | null>(null);
   const selectedIdRef = useRef<string | null>(null);
   const chatVisibleRef = useRef(true);
+  const membersByRoomRef = useRef<Record<string, ConversationMemberSummary[]>>({});
+  membersByRoomRef.current = membersByRoom;
+  const prevMembersSnapshotRef = useRef<Record<string, ConversationMemberSummary[]>>({});
+  const knownRoomIdsRef = useRef<Set<string>>(new Set());
+  knownRoomIdsRef.current = new Set(baseRooms.map((room) => room.id));
   /** Mọi messageId đã nhận qua realtime, để không đếm chưa đọc hai lần. Tin từ lịch sử không tính. */
   const seenIdsRef = useRef(new Set<string>());
   /** requestId của lần gửi mới nhất theo messageId, để ERROR của lần gửi cũ không ghi đè. */
@@ -111,9 +136,133 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     [settle],
   );
 
+  const refreshRooms = useCallback(() => {
+    setRoomsVersion((version) => version + 1);
+  }, []);
+
+  const upsertRoom = useCallback((summary: ConversationSummary) => {
+    prevMembersSnapshotRef.current[toRoomId(summary.id)] = summary.members;
+    setServerSummaries((prev) => {
+      const idx = prev.findIndex((item) => item.id === summary.id);
+      if (idx === -1) return [summary, ...prev];
+      const next = [...prev];
+      next[idx] = summary;
+      return next;
+    });
+  }, []);
+
+  const removeRoom = useCallback((roomId: string) => {
+    const serverId = toServerId(roomId);
+    setServerSummaries((prev) => prev.filter((item) => item.id !== serverId));
+    setUnread((all) => {
+      if (!(roomId in all)) return all;
+      const next = { ...all };
+      delete next[roomId];
+      return next;
+    });
+    if (selectedIdRef.current === roomId) {
+      selectedIdRef.current = null;
+      setSelectedId(null);
+    }
+  }, []);
+
+  const appendSystemMessages = useCallback((roomId: string, messages: ChatMessage[]) => {
+    if (messages.length === 0) return;
+    setMessagesByRoom((all) => ({
+      ...all,
+      [roomId]: mergeMessages(all[roomId] ?? [], messages),
+    }));
+  }, []);
+
   useEffect(() => {
     if (!enabled) return;
-    const roomIds = new Set(baseRooms.map((room) => room.id));
+    const controller = new AbortController();
+    fetchConversations(controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        const occurredAt = new Date().toISOString();
+        const systemEventsByRoom: Record<string, ChatMessage[]> = {};
+
+        for (const item of items) {
+          const roomId = toRoomId(item.id);
+          const prevMembers = prevMembersSnapshotRef.current[roomId];
+          if (item.type === 'GROUP' && prevMembers) {
+            const nextIds = new Set(item.members.map((m) => m.id));
+            const prevIds = new Set(prevMembers.map((m) => m.id));
+            const events: ChatMessage[] = [];
+
+            for (const left of prevMembers) {
+              if (!nextIds.has(left.id)) {
+                const name = left.displayName?.trim() || left.identifier;
+                events.push(
+                  createGroupMessage(roomId, {
+                    type: 'member-left',
+                    member: { userId: left.id, name },
+                    occurredAt,
+                  }),
+                );
+              }
+            }
+            for (const added of item.members) {
+              if (!prevIds.has(added.id)) {
+                const name = added.displayName?.trim() || added.identifier;
+                events.push(
+                  createGroupMessage(roomId, {
+                    type: 'member-added',
+                    actor: { userId: added.id, name },
+                    member: { userId: added.id, name },
+                    occurredAt,
+                  }),
+                );
+              }
+            }
+            if (events.length > 0) {
+              systemEventsByRoom[roomId] = events;
+            }
+          }
+          prevMembersSnapshotRef.current[roomId] = item.members;
+        }
+
+        setServerSummaries(items);
+        if (Object.keys(systemEventsByRoom).length > 0) {
+          setMessagesByRoom((all) => {
+            const next = { ...all };
+            for (const [roomId, events] of Object.entries(systemEventsByRoom)) {
+              next[roomId] = mergeMessages(next[roomId] ?? [], events);
+            }
+            return next;
+          });
+        }
+        setUnread((prev) => {
+          const next = { ...prev };
+          for (const item of items) {
+            const roomId = toRoomId(item.id);
+            if (!(roomId in next) && item.unreadCount > 0) {
+              next[roomId] = item.unreadCount;
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Giữ danh sách hiện có khi lỗi mạng tạm thời.
+      });
+    return () => controller.abort();
+  }, [enabled, roomsVersion]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const interval = window.setInterval(refreshRooms, 8_000);
+    const onFocus = () => refreshRooms();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [enabled, refreshRooms]);
+
+  useEffect(() => {
+    if (!enabled) return;
     const ackTimers = ackTimersRef.current;
     /** Phòng vừa bị từ chối quyền đọc. Bỏ qua tin tới muộn cho đến khi đọc lại được lịch sử. */
     const deniedRoomIds = new Set<string>();
@@ -124,7 +273,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
         onMessages(conversationId, items, startsOver) {
           const roomId = toRoomId(conversationId);
           items.forEach((item) => confirmStored(item.messageId));
-          const messages = items.map((item) => toStoredMessage(account, item));
+          const messages = items.map((item) => toStoredMessage(account, item, membersByRoomRef.current));
           setMessagesByRoom((all) => {
             const known = all[roomId] ?? [];
             const kept = startsOver && messages[0] ? dropOlderThan(known, messages[0]) : known;
@@ -183,11 +332,14 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
       },
       onMessage(incoming) {
         const roomId = toRoomId(incoming.conversationId);
-        if (!roomIds.has(roomId) || deniedRoomIds.has(roomId)) return;
+        if (deniedRoomIds.has(roomId)) return;
+        if (!knownRoomIdsRef.current.has(roomId)) {
+          refreshRooms();
+        }
         if (seenIdsRef.current.has(incoming.messageId)) return;
         seenIdsRef.current.add(incoming.messageId);
         confirmStored(incoming.messageId);
-        const message = toStoredMessage(account, incoming);
+        const message = toStoredMessage(account, incoming, membersByRoomRef.current);
         setMessagesByRoom((all) => ({
           ...all,
           [roomId]: mergeMessages(all[roomId] ?? [], [message]),
@@ -207,7 +359,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
       ackTimers.forEach((timer) => window.clearTimeout(timer));
       ackTimers.clear();
     };
-  }, [account, baseRooms, confirmStored, enabled, settle]);
+  }, [account, baseRooms, confirmStored, enabled, refreshRooms, settle]);
 
   /** Gửi một lần với requestId mới. Trả về false nếu kết nối chưa sẵn sàng. */
   function transmit(messageId: string, roomId: string, text: string): boolean {
@@ -339,12 +491,17 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     status,
     rooms,
     totalUnread,
+    membersByRoom,
     selectedRoom: rooms.find((room) => room.id === selectedId) ?? null,
     messagesByRoom,
     historyByRoom,
     drafts,
     select,
     setChatVisible,
+    refreshRooms,
+    upsertRoom,
+    removeRoom,
+    appendSystemMessages,
     loadOlder,
     retryHistory: (roomId: string) => historyRef.current?.retry(toServerId(roomId)),
     setDraft,
