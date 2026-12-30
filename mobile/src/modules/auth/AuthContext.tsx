@@ -13,6 +13,7 @@ import { AppApiError } from '../../services/api/errors';
 import {
   getCurrentUser,
   logout as logoutRequest,
+  restoreSession,
   subscribeSessionInvalidated,
 } from './authService';
 import {
@@ -25,6 +26,7 @@ import type { AuthSession, CurrentUser } from './types';
 export interface AuthContextValue {
   user: CurrentUser | null;
   isAuthenticated: boolean;
+  isHydrating: boolean;
   isLoggingOut: boolean;
   logoutNotice: string | null;
   setSession: (session: AuthSession) => void;
@@ -43,6 +45,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: PropsWithChildren) {
   const [accessToken, setAccessToken] = useState<string | null>(() => getAccessToken());
   const [user, setUser] = useState<CurrentUser | null>(() => getCurrentUserSnapshot());
+  const [isHydrating, setIsHydrating] = useState<boolean>(() => getAccessToken() === null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutNotice, setLogoutNotice] = useState<string | null>(null);
   const logoutInFlightRef = useRef(false);
@@ -51,6 +54,30 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setAccessToken(getAccessToken());
     setUser(getCurrentUserSnapshot());
   }, []);
+
+  // W3-AND-05: Khi mở lại app, tự khôi phục phiên nếu đã chọn "Ghi nhớ đăng nhập".
+  useEffect(() => {
+    if (getAccessToken() !== null) {
+      setIsHydrating(false);
+      return;
+    }
+
+    let active = true;
+    void restoreSession()
+      .then((session) => {
+        if (!active || !session) return;
+        syncFromStorage();
+      })
+      .finally(() => {
+        if (active) {
+          setIsHydrating(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [syncFromStorage]);
 
   useEffect(() => {
     return subscribeSessionInvalidated((err) => {
@@ -141,6 +168,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     () => ({
       user,
       isAuthenticated: accessToken !== null,
+      isHydrating,
       isLoggingOut,
       logoutNotice,
       setSession,
@@ -151,6 +179,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [
       user,
       accessToken,
+      isHydrating,
       isLoggingOut,
       logoutNotice,
       setSession,
