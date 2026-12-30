@@ -91,6 +91,9 @@ export interface RealtimeChatContextValue {
   messageErrors: Record<string, MessageSendError>;
   activeNotification: IncomingNotification | null;
   dismissNotification: () => void;
+  /** Nháp chưa gửi theo từng phòng; chỉ nằm trong RAM. */
+  draftsByConversation: Record<string, string>;
+  setDraft: (conversationId: string, text: string) => void;
   sendMessage: (conversationId: string, text: string) => string | null;
   retryMessage: (conversationId: string, messageId: string) => void;
   loadOlderMessages: (conversationId: string) => void;
@@ -155,6 +158,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     Record<string, number>
   >({});
   const [activeNotification, setActiveNotification] = useState<IncomingNotification | null>(null);
+  const [draftsByConversation, setDraftsByConversation] = useState<Record<string, string>>({});
 
   const connectionRef = useRef<RealtimeConnection | null>(null);
   const historyManagerRef = useRef<MessageHistoryManager | null>(null);
@@ -766,6 +770,23 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     [settleAckTimer],
   );
 
+  const setDraft = useCallback((conversationId: string, text: string) => {
+    setDraftsByConversation((all) => {
+      if (text === '') {
+        if (!(conversationId in all)) return all;
+        const { [conversationId]: _removed, ...rest } = all;
+        return rest;
+      }
+      return all[conversationId] === text ? all : { ...all, [conversationId]: text };
+    });
+  }, []);
+
+  // Xóa nháp khi đổi/thoát tài khoản. Cố ý tách khỏi effect kết nối realtime (phụ thuộc `user`,
+  // có thể chạy lại khi refreshUser()) để không mất nháp của cùng tài khoản.
+  useEffect(() => {
+    setDraftsByConversation({});
+  }, [userId]);
+
   const sendMessage = useCallback(
     (conversationId: string, rawText: string): string | null => {
       if (!user) return 'Vui lòng đăng nhập lại.';
@@ -991,6 +1012,8 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       historyByConversation,
       memberCountByConversation,
       messageErrors,
+      draftsByConversation,
+      setDraft,
       activeNotification,
       dismissNotification,
       sendMessage,
@@ -1013,6 +1036,8 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       historyByConversation,
       memberCountByConversation,
       messageErrors,
+      draftsByConversation,
+      setDraft,
       activeNotification,
       dismissNotification,
       sendMessage,
