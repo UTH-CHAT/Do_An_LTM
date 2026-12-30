@@ -1,7 +1,8 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, BackHandler } from 'react-native';
+import { Alert, BackHandler, StyleSheet, View } from 'react-native';
 
+import { AppBottomTabBar } from '@/components';
 import {
   getCurrentUser,
   ProfileScreen,
@@ -41,7 +42,7 @@ function formatProfileError(error: unknown): string {
 /**
  * Route màn hình cá nhân (W3-AND-04):
  * - Gọi `GET /api/v1/users/me` qua `getCurrentUser()` (tự refresh token nhờ W3-AND-03).
- * - Hiển thị tên, MSSV/tên đăng nhập, vai trò, mã tài khoản và nút đăng xuất.
+ * - Hiển thị tên, MSSV/tên đăng nhập, vai trò, mã tài khoản, nút đăng xuất và thanh tab dưới cùng.
  */
 export default function ProfileRoute() {
   const router = useRouter();
@@ -98,23 +99,16 @@ export default function ProfileRoute() {
     }, [loadProfile]),
   );
 
-  const handleBack = useCallback(() => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/(app)/conversations');
-    }
-  }, [router]);
-
+  // Nút Back của Android ở tab Cá nhân quay về tab Trò chuyện.
   useFocusEffect(
     useCallback(() => {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         if (isLoggingOut) return true;
-        handleBack();
+        router.replace('/(app)/conversations');
         return true;
       });
       return () => subscription.remove();
-    }, [handleBack, isLoggingOut]),
+    }, [isLoggingOut, router]),
   );
 
   const performLogout = useCallback(async () => {
@@ -141,22 +135,36 @@ export default function ProfileRoute() {
   }, [isLoggingOut, performLogout]);
 
   return (
-    <ProfileScreen
-      user={liveUser ?? user}
-      loading={isLoading}
-      syncing={isSyncing}
-      refreshing={isRefreshing}
-      error={error}
-      isFromCache={liveUser === null && user !== null}
-      isLoggingOut={isLoggingOut}
-      onBack={handleBack}
-      onRefresh={() => {
-        void loadProfile('refresh');
-      }}
-      onRetry={() => {
-        void loadProfile('retry');
-      }}
-      onLogout={handleLogoutPress}
-    />
+    <View style={styles.container}>
+      <View style={styles.content}>
+        <ProfileScreen
+          user={liveUser ?? user}
+          loading={isLoading}
+          syncing={isSyncing}
+          refreshing={isRefreshing}
+          error={error}
+          isFromCache={liveUser === null && user !== null}
+          isLoggingOut={isLoggingOut}
+          onRefresh={() => {
+            void loadProfile('refresh');
+          }}
+          onRetry={() => {
+            void loadProfile('retry');
+          }}
+          onLogout={handleLogoutPress}
+        />
+      </View>
+      <AppBottomTabBar activeTab="profile" />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  content: {
+    flex: 1,
+  },
+});

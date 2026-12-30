@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,31 +12,30 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppButton, Avatar } from '@/components';
+import { Avatar } from '@/components';
 import { radius, spacing, typography } from '@/theme';
 
 import type { CurrentUser, UserRole } from './types';
 
-// Đồng bộ tone Teal / Mint với module Chat mà không tạo phụ thuộc chéo từ auth sang chat.
 const profilePalette = {
   primary: '#24615F',
   canvas: '#F3F8F7',
   surface: '#FFFFFF',
   surfaceTint: '#EBF3F2',
-  border: '#DCE9E7',
-  borderStrong: '#C5DCD9',
+  border: '#E5EEEC',
   ink: '#1C2A2B',
   inkSecondary: '#5B6E70',
   inkMuted: '#829395',
-  roleBg: '#E3F2EF',
-  roleBorder: '#BCD9D4',
-  roleText: '#1E5654',
+  chevron: '#94A3A8',
   warningBg: '#FEF3C7',
   warningBorder: '#FDE68A',
   warningText: '#92400E',
   errorBg: '#FEE2E2',
   errorBorder: '#FECACA',
   errorText: '#991B1B',
+  logoutBg: '#FEF2F2',
+  logoutBorder: '#FECACA',
+  logoutText: '#DC2626',
 } as const;
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -48,6 +48,25 @@ const ROLE_LABELS: Record<UserRole, string> = {
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
+interface MenuEntry {
+  key: 'account' | 'notifications' | 'privacy' | 'storage' | 'help' | 'theme';
+  label: string;
+  icon: IoniconName;
+}
+
+const MENU_ENTRIES: readonly MenuEntry[] = [
+  { key: 'account', label: 'Thông tin tài khoản', icon: 'person-circle-outline' },
+  {
+    key: 'notifications',
+    label: 'Cài đặt thông báo & âm thanh',
+    icon: 'notifications-outline',
+  },
+  { key: 'privacy', label: 'Quyền riêng tư & Bảo mật', icon: 'shield-checkmark-outline' },
+  { key: 'storage', label: 'Tệp đã lưu & Quản lý dung lượng', icon: 'document-outline' },
+  { key: 'help', label: 'Hỗ trợ & Trợ giúp', icon: 'help-circle-outline' },
+  { key: 'theme', label: 'Cài đặt giao diện (Sáng / Tối)', icon: 'sunny-outline' },
+];
+
 export interface ProfileScreenProps {
   user: CurrentUser | null;
   loading?: boolean;
@@ -56,39 +75,40 @@ export interface ProfileScreenProps {
   error?: string | null;
   isFromCache?: boolean;
   isLoggingOut?: boolean;
-  onBack: () => void;
   onRefresh: () => void;
   onRetry: () => void;
   onLogout: () => void;
 }
 
-interface InfoRowProps {
-  icon: IoniconName;
+function formatRoleSubtitle(user: CurrentUser): string {
+  const roleLabel = user.roles.map((role) => ROLE_LABELS[role]).join(', ');
+  if (user.roles.includes('STUDENT')) {
+    return `${roleLabel} - MSSV: ${user.identifier}`;
+  }
+  return `${roleLabel} - ${user.identifier}`;
+}
+
+interface DetailRowProps {
   label: string;
   value: string;
   selectable?: boolean;
   isLast?: boolean;
 }
 
-function InfoRow({ icon, label, value, selectable = false, isLast = false }: InfoRowProps) {
+function DetailRow({ label, value, selectable = false, isLast = false }: DetailRowProps) {
   return (
-    <View style={[styles.infoRow, !isLast && styles.infoRowBorder]}>
-      <View style={styles.infoIconWrap}>
-        <Ionicons name={icon} size={18} color={profilePalette.primary} />
-      </View>
-      <View style={styles.infoContent}>
-        <Text style={styles.infoLabel}>{label}</Text>
-        <Text style={styles.infoValue} selectable={selectable}>
-          {value}
-        </Text>
-      </View>
+    <View style={[styles.detailRow, !isLast && styles.detailRowBorder]}>
+      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={styles.detailValue} selectable={selectable}>
+        {value}
+      </Text>
     </View>
   );
 }
 
 /**
- * Màn hình thông tin cá nhân (W3-AND-04):
- * hiển thị tên, MSSV/tên đăng nhập, vai trò, mã tài khoản từ GET /api/v1/users/me và nút đăng xuất.
+ * Màn hình cá nhân sát mẫu `08 - CÁ NHÂN` (W3-AND-04):
+ * dữ liệu tài khoản (tên, MSSV/tên đăng nhập, vai trò, mã tài khoản) lấy từ GET /api/v1/users/me.
  */
 export function ProfileScreen({
   user,
@@ -98,27 +118,38 @@ export function ProfileScreen({
   error = null,
   isFromCache = false,
   isLoggingOut = false,
-  onBack,
   onRefresh,
   onRetry,
   onLogout,
 }: ProfileScreenProps) {
-  return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'bottom', 'left']}>
-      <View style={styles.header}>
-        <Pressable
-          testID="profile-back-button"
-          accessibilityRole="button"
-          accessibilityLabel="Quay lại"
-          disabled={isLoggingOut}
-          onPress={onBack}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
-        >
-          <Ionicons name="arrow-back" size={22} color={profilePalette.ink} />
-        </Pressable>
+  const [accountExpanded, setAccountExpanded] = useState(false);
 
+  function handleEditPress() {
+    Alert.alert('Chỉnh sửa hồ sơ', 'Tính năng chỉnh sửa hồ sơ hiện chưa khả dụng.');
+  }
+
+  function handleMenuPress(entry: MenuEntry) {
+    if (entry.key === 'account') {
+      setAccountExpanded((prev) => !prev);
+      return;
+    }
+    Alert.alert(entry.label, 'Tính năng đang được phát triển và sẽ sớm ra mắt.');
+  }
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'right', 'left']}>
+      <View style={styles.header}>
         <Text style={styles.headerTitle}>Cá nhân</Text>
-        <View style={styles.headerSpacer} />
+        <Pressable
+          testID="profile-edit-button"
+          accessibilityRole="button"
+          accessibilityLabel="Chỉnh sửa hồ sơ"
+          disabled={isLoggingOut}
+          onPress={handleEditPress}
+          style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
+        >
+          <Ionicons name="create-outline" size={23} color={profilePalette.primary} />
+        </Pressable>
       </View>
 
       {loading && !user ? (
@@ -130,26 +161,38 @@ export function ProfileScreen({
       ) : !user ? (
         <View testID="profile-error" style={styles.centeredBox}>
           <View style={styles.errorCircle}>
-            <Ionicons name="warning-outline" size={30} color={profilePalette.errorText} />
+            <Ionicons name="warning-outline" size={28} color={profilePalette.errorText} />
           </View>
           <Text style={styles.stateTitle}>Không tải được hồ sơ</Text>
           <Text style={styles.stateSubtitle}>
             {error ?? 'Không thể lấy thông tin tài khoản lúc này. Vui lòng thử lại.'}
           </Text>
           <View style={styles.stateActions}>
-            <AppButton
+            <Pressable
               testID="profile-retry-button"
-              title="Thử lại"
-              variant="secondary"
+              accessibilityRole="button"
               onPress={onRetry}
-            />
-            <AppButton
+              style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.retryButtonText}>Thử lại</Text>
+            </Pressable>
+            <Pressable
               testID="logout-button"
-              title="Đăng xuất"
-              variant="danger"
-              loading={isLoggingOut}
+              accessibilityRole="button"
+              disabled={isLoggingOut}
               onPress={onLogout}
-            />
+              style={({ pressed }) => [
+                styles.logoutButton,
+                pressed && !isLoggingOut && styles.pressed,
+                isLoggingOut && styles.disabled,
+              ]}
+            >
+              {isLoggingOut ? (
+                <ActivityIndicator color={profilePalette.logoutText} size="small" />
+              ) : (
+                <Text style={styles.logoutButtonText}>Đăng xuất</Text>
+              )}
+            </Pressable>
           </View>
         </View>
       ) : (
@@ -165,6 +208,22 @@ export function ProfileScreen({
             />
           }
         >
+          <View style={styles.heroSection}>
+            <Avatar name={user.displayName} size={88} />
+            <Text testID="profile-display-name" style={styles.displayName} selectable>
+              {user.displayName}
+            </Text>
+            <Text testID="profile-identifier-subtitle" style={styles.subtitle} selectable>
+              {formatRoleSubtitle(user)}
+            </Text>
+            {syncing ? (
+              <View style={styles.syncInline}>
+                <ActivityIndicator size="small" color={profilePalette.primary} />
+                <Text style={styles.syncInlineText}>Đang đồng bộ...</Text>
+              </View>
+            ) : null}
+          </View>
+
           {error ? (
             <View testID="profile-error-banner" style={styles.warningBanner}>
               <Ionicons
@@ -187,89 +246,97 @@ export function ProfileScreen({
             </View>
           ) : null}
 
-          <View style={styles.heroCard}>
-            <Avatar name={user.displayName} size={84} />
-            <Text testID="profile-display-name" style={styles.displayName} selectable>
-              {user.displayName}
-            </Text>
-            <Text testID="profile-identifier-subtitle" style={styles.identifierSubtitle} selectable>
-              {user.identifier}
-            </Text>
+          <View style={styles.menuCard}>
+            {MENU_ENTRIES.map((entry, index) => {
+              const isLast = index === MENU_ENTRIES.length - 1;
+              const isAccount = entry.key === 'account';
 
-            <View testID="profile-roles" style={styles.rolesWrap}>
-              {user.roles.map((role) => (
-                <View key={role} style={styles.roleBadge}>
-                  <Text style={styles.roleBadgeText}>{ROLE_LABELS[role]}</Text>
+              return (
+                <View key={entry.key}>
+                  <Pressable
+                    testID={`profile-menu-${entry.key}`}
+                    accessibilityRole="button"
+                    accessibilityState={isAccount ? { expanded: accountExpanded } : undefined}
+                    onPress={() => handleMenuPress(entry)}
+                    style={({ pressed }) => [
+                      styles.menuRow,
+                      (!isLast || (isAccount && accountExpanded)) && styles.menuRowBorder,
+                      pressed && styles.menuRowPressed,
+                    ]}
+                  >
+                    <Ionicons name={entry.icon} size={20} color={profilePalette.inkSecondary} />
+                    <Text style={styles.menuLabel}>{entry.label}</Text>
+                    <Ionicons
+                      name={isAccount && accountExpanded ? 'chevron-down' : 'chevron-forward'}
+                      size={18}
+                      color={profilePalette.chevron}
+                    />
+                  </Pressable>
+
+                  {isAccount && accountExpanded ? (
+                    <View
+                      testID="profile-account-details"
+                      style={[styles.detailsBox, !isLast && styles.menuRowBorder]}
+                    >
+                      <DetailRow label="Họ và tên" value={user.displayName} selectable />
+                      <DetailRow
+                        label="MSSV / Tên đăng nhập"
+                        value={user.identifier}
+                        selectable
+                      />
+                      <DetailRow
+                        label="Vai trò"
+                        value={user.roles.map((role) => ROLE_LABELS[role]).join(', ')}
+                      />
+                      <DetailRow label="Mã tài khoản" value={user.id} selectable isLast />
+
+                      <View style={styles.syncFooter}>
+                        <Text
+                          style={[
+                            styles.syncFooterText,
+                            isFromCache && styles.syncFooterWarning,
+                          ]}
+                        >
+                          {syncing
+                            ? 'Đang đồng bộ từ máy chủ...'
+                            : isFromCache
+                              ? 'Đang hiển thị dữ liệu tạm'
+                              : 'Đã đồng bộ từ máy chủ'}
+                        </Text>
+                        <Pressable
+                          testID="profile-refresh-inline-button"
+                          accessibilityRole="button"
+                          onPress={onRefresh}
+                          style={({ pressed }) => pressed && styles.pressed}
+                        >
+                          <Text style={styles.syncFooterLink}>Làm mới</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
-              ))}
-            </View>
-
-            <View style={styles.syncStatusPill}>
-              {syncing ? (
-                <>
-                  <ActivityIndicator size="small" color={profilePalette.primary} />
-                  <Text style={styles.syncStatusText}>Đang đồng bộ từ máy chủ...</Text>
-                </>
-              ) : isFromCache ? (
-                <>
-                  <Ionicons
-                    name="warning-outline"
-                    size={14}
-                    color={profilePalette.warningText}
-                  />
-                  <Text style={[styles.syncStatusText, styles.syncStatusWarning]}>
-                    Đang hiển thị dữ liệu tạm
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Ionicons
-                    name="cloud-done-outline"
-                    size={14}
-                    color={profilePalette.primary}
-                  />
-                  <Text style={styles.syncStatusText}>Đã đồng bộ từ máy chủ</Text>
-                </>
-              )}
-            </View>
+              );
+            })}
           </View>
 
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Thông tin tài khoản</Text>
-            <InfoRow
-              icon="person-outline"
-              label="Họ và tên"
-              value={user.displayName}
-              selectable
-            />
-            <InfoRow
-              icon="id-card-outline"
-              label="MSSV / Tên đăng nhập"
-              value={user.identifier}
-              selectable
-            />
-            <InfoRow
-              icon="shield-checkmark-outline"
-              label="Vai trò"
-              value={user.roles.map((role) => ROLE_LABELS[role]).join(', ')}
-            />
-            <InfoRow
-              icon="key-outline"
-              label="Mã tài khoản"
-              value={user.id}
-              selectable
-              isLast
-            />
-          </View>
-
-          <View style={styles.footer}>
-            <AppButton
+          <View style={styles.logoutWrap}>
+            <Pressable
               testID="logout-button"
-              title="Đăng xuất"
-              variant="danger"
-              loading={isLoggingOut}
+              accessibilityRole="button"
+              disabled={isLoggingOut}
               onPress={onLogout}
-            />
+              style={({ pressed }) => [
+                styles.logoutButton,
+                pressed && !isLoggingOut && styles.pressed,
+                isLoggingOut && styles.disabled,
+              ]}
+            >
+              {isLoggingOut ? (
+                <ActivityIndicator color={profilePalette.logoutText} size="small" />
+              ) : (
+                <Text style={styles.logoutButtonText}>Đăng xuất</Text>
+              )}
+            </Pressable>
           </View>
         </ScrollView>
       )}
@@ -280,43 +347,209 @@ export function ProfileScreen({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: profilePalette.canvas,
+    backgroundColor: profilePalette.surface,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
     backgroundColor: profilePalette.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: profilePalette.border,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: profilePalette.surfaceTint,
   },
   headerTitle: {
-    fontSize: typography.title - 2,
+    fontSize: 22,
     fontWeight: '700',
     color: profilePalette.ink,
   },
-  headerSpacer: {
-    width: 40,
-    height: 40,
+  editButton: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pressed: {
     opacity: 0.72,
+  },
+  disabled: {
+    opacity: 0.6,
+  },
+  scroll: {
+    flex: 1,
+    backgroundColor: profilePalette.canvas,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingBottom: spacing.xl,
+  },
+  heroSection: {
+    alignItems: 'center',
+    backgroundColor: profilePalette.surface,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xl,
+    paddingHorizontal: spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: profilePalette.border,
+  },
+  displayName: {
+    marginTop: spacing.md,
+    fontSize: typography.title,
+    fontWeight: '700',
+    color: profilePalette.ink,
+    textAlign: 'center',
+  },
+  subtitle: {
+    marginTop: spacing.xs,
+    fontSize: typography.body - 1,
+    color: profilePalette.inkSecondary,
+    textAlign: 'center',
+  },
+  syncInline: {
+    marginTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+  },
+  syncInlineText: {
+    fontSize: typography.caption,
+    color: profilePalette.primary,
+  },
+  warningBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: spacing.md,
+    marginHorizontal: spacing.lg,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: profilePalette.warningBg,
+    borderWidth: 1,
+    borderColor: profilePalette.warningBorder,
+    gap: spacing.sm,
+  },
+  bannerIcon: {
+    marginTop: 1,
+  },
+  bannerTextWrap: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  warningText: {
+    fontSize: typography.body - 1,
+    color: profilePalette.warningText,
+    lineHeight: 20,
+  },
+  retryLink: {
+    alignSelf: 'flex-start',
+    paddingVertical: 2,
+  },
+  retryLinkText: {
+    fontSize: typography.body - 1,
+    fontWeight: '700',
+    color: profilePalette.warningText,
+    textDecorationLine: 'underline',
+  },
+  menuCard: {
+    marginTop: spacing.md,
+    backgroundColor: profilePalette.surface,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: profilePalette.border,
+  },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md + 3,
+    gap: spacing.md,
+    backgroundColor: profilePalette.surface,
+  },
+  menuRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: profilePalette.border,
+  },
+  menuRowPressed: {
+    backgroundColor: profilePalette.surfaceTint,
+  },
+  menuLabel: {
+    flex: 1,
+    fontSize: typography.body,
+    color: profilePalette.ink,
+    fontWeight: '500',
+  },
+  detailsBox: {
+    backgroundColor: '#F7FBFA',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.sm,
+    gap: spacing.md,
+  },
+  detailRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: profilePalette.border,
+  },
+  detailLabel: {
+    fontSize: typography.caption + 1,
+    color: profilePalette.inkMuted,
+  },
+  detailValue: {
+    flexShrink: 1,
+    fontSize: typography.body - 1,
+    color: profilePalette.ink,
+    fontWeight: '600',
+    textAlign: 'right',
+  },
+  syncFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
+  },
+  syncFooterText: {
+    fontSize: typography.caption,
+    color: profilePalette.inkMuted,
+  },
+  syncFooterWarning: {
+    color: profilePalette.warningText,
+  },
+  syncFooterLink: {
+    fontSize: typography.caption + 1,
+    fontWeight: '600',
+    color: profilePalette.primary,
+  },
+  logoutWrap: {
+    marginTop: 'auto',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.xl,
+  },
+  logoutButton: {
+    minHeight: 46,
+    borderRadius: radius.md,
+    backgroundColor: profilePalette.logoutBg,
+    borderWidth: 1,
+    borderColor: profilePalette.logoutBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  logoutButtonText: {
+    fontSize: typography.body,
+    fontWeight: '600',
+    color: profilePalette.logoutText,
   },
   centeredBox: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xl,
+    backgroundColor: profilePalette.canvas,
   },
   errorCircle: {
     width: 60,
@@ -348,153 +581,19 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: spacing.md,
   },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xl,
-    gap: spacing.lg,
-  },
-  warningBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: spacing.md,
+  retryButton: {
+    minHeight: 46,
     borderRadius: radius.md,
-    backgroundColor: profilePalette.warningBg,
-    borderWidth: 1,
-    borderColor: profilePalette.warningBorder,
-    gap: spacing.sm,
-  },
-  bannerIcon: {
-    marginTop: 1,
-  },
-  bannerTextWrap: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  warningText: {
-    fontSize: typography.body - 1,
-    color: profilePalette.warningText,
-    lineHeight: 20,
-  },
-  retryLink: {
-    alignSelf: 'flex-start',
-    paddingVertical: 2,
-  },
-  retryLinkText: {
-    fontSize: typography.body - 1,
-    fontWeight: '700',
-    color: profilePalette.warningText,
-    textDecorationLine: 'underline',
-  },
-  heroCard: {
-    alignItems: 'center',
     backgroundColor: profilePalette.surface,
-    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: profilePalette.border,
-    paddingVertical: spacing.xl,
-    paddingHorizontal: spacing.lg,
-  },
-  displayName: {
-    marginTop: spacing.md,
-    fontSize: typography.title,
-    fontWeight: '700',
-    color: profilePalette.ink,
-    textAlign: 'center',
-  },
-  identifierSubtitle: {
-    marginTop: spacing.xs,
-    fontSize: typography.body,
-    color: profilePalette.inkSecondary,
-    textAlign: 'center',
-  },
-  rolesWrap: {
-    marginTop: spacing.md,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  roleBadge: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 1,
-    borderRadius: radius.pill,
-    backgroundColor: profilePalette.roleBg,
-    borderWidth: 1,
-    borderColor: profilePalette.roleBorder,
-  },
-  roleBadgeText: {
-    fontSize: typography.caption + 1,
-    fontWeight: '600',
-    color: profilePalette.roleText,
-  },
-  syncStatusPill: {
-    marginTop: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.pill,
-    backgroundColor: profilePalette.surfaceTint,
-  },
-  syncStatusText: {
-    fontSize: typography.caption,
-    color: profilePalette.primary,
-    fontWeight: '500',
-  },
-  syncStatusWarning: {
-    color: profilePalette.warningText,
-  },
-  sectionCard: {
-    backgroundColor: profilePalette.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: profilePalette.border,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xs,
-  },
-  sectionTitle: {
-    fontSize: typography.heading - 1,
-    fontWeight: '700',
-    color: profilePalette.ink,
-    marginBottom: spacing.sm,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-    gap: spacing.md,
-  },
-  infoRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: profilePalette.border,
-  },
-  infoIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.md,
-    backgroundColor: profilePalette.surfaceTint,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
   },
-  infoContent: {
-    flex: 1,
-  },
-  infoLabel: {
-    fontSize: typography.caption,
-    color: profilePalette.inkMuted,
-    marginBottom: 2,
-  },
-  infoValue: {
+  retryButtonText: {
     fontSize: typography.body,
-    color: profilePalette.ink,
     fontWeight: '600',
-  },
-  footer: {
-    marginTop: spacing.xs,
+    color: profilePalette.ink,
   },
 });
