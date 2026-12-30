@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -44,10 +45,40 @@ export interface ChatScreenProps {
 }
 
 const LOAD_OLDER_THRESHOLD_PX = 80;
+const SCROLL_BOTTOM_BUTTON_THRESHOLD_PX = 120;
+
+function getDateKey(value?: string | number | Date): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function formatDateSeparatorLabel(value?: string | number | Date): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const now = new Date();
+  const todayKey = getDateKey(now);
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const yesterdayKey = getDateKey(yesterday);
+
+  const itemKey = getDateKey(date);
+  if (itemKey === todayKey) return 'Hôm nay';
+  if (itemKey === yesterdayKey) return 'Hôm qua';
+
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getFullYear()}`;
+}
 
 /**
- * Màn hình chat (`W2-IOS-03` / `W3-IOS-02`).
- * Hỗ trợ gửi nhận realtime STOMP 1.2 và tải lịch sử phân trang khi kéo lên.
+ * Màn hình chat (`W2-IOS-03` / `W3-IOS-02` / `W3-IOS-08`).
+ * Hỗ trợ gửi nhận realtime STOMP 1.2, tải lịch sử phân trang khi kéo lên,
+ * chia tin theo ngày, nhấn giữ để sao chép và nút cuộn về tin mới nhất.
  */
 export function ChatScreen({
   conversation,
@@ -67,6 +98,9 @@ export function ChatScreen({
 }: ChatScreenProps) {
   const [draft, setDraft] = useState('');
   const [composerError, setComposerError] = useState<string | null>(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
+
   const listRef = useRef<FlatList<ChatMessageItem>>(null);
   const listHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
@@ -81,6 +115,7 @@ export function ChatScreen({
   const hasInitialScrollDoneRef = useRef(false);
   const olderTriggerLockedRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isRealtimeDisconnected =
     isOffline || (realtimeStatus !== undefined && realtimeStatus !== 'ready');
@@ -118,10 +153,34 @@ export function ChatScreen({
     });
   }, [scrollToBottom]);
 
+  const handleCopyMessage = useCallback(async (text: string) => {
+    if (!text.trim()) return;
+    await Clipboard.setStringAsync(text);
+    setCopiedNotice('Đã sao chép tin nhắn');
+
+    if (copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = setTimeout(() => {
+      setCopiedNotice(null);
+      copiedTimerRef.current = null;
+    }, 1800);
+  }, []);
+
+  const handleScrollToLatestPress = useCallback(() => {
+    shouldStickToBottomRef.current = true;
+    forceBottomOnNextResizeRef.current = false;
+    setShowScrollToBottom(false);
+    scrollToBottom(true);
+  }, [scrollToBottom]);
+
   useEffect(() => {
     return () => {
       if (scrollFrameRef.current !== null) {
         cancelAnimationFrame(scrollFrameRef.current);
+      }
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
       }
     };
   }, []);
@@ -147,6 +206,7 @@ export function ChatScreen({
     prevMessageCountRef.current = 0;
     prevFirstMessageIdRef.current = undefined;
     prevLastMessageIdRef.current = undefined;
+    setShowScrollToBottom(false);
     scheduleScrollToBottom();
   }, [conversation.id, scheduleScrollToBottom]);
 
@@ -171,12 +231,14 @@ export function ChatScreen({
     } else if (isInitialPopulate) {
       shouldStickToBottomRef.current = true;
       forceBottomOnNextResizeRef.current = true;
+      setShowScrollToBottom(false);
       scheduleScrollToBottom();
     } else if (isAppendedTail) {
       const lastMessage = messages[nextCount - 1];
       if (shouldStickToBottomRef.current || lastMessage?.isOwn) {
         shouldStickToBottomRef.current = true;
         forceBottomOnNextResizeRef.current = true;
+        setShowScrollToBottom(false);
         scheduleScrollToBottom();
       }
     }
@@ -195,6 +257,7 @@ export function ChatScreen({
     }
     shouldStickToBottomRef.current = true;
     forceBottomOnNextResizeRef.current = true;
+    setShowScrollToBottom(false);
     const sendError = onSendMessage(text);
     if (typeof sendError === 'string' && sendError.length > 0) {
       setComposerError(sendError);
@@ -254,6 +317,7 @@ export function ChatScreen({
 
     if (!forceBottomOnNextResizeRef.current) {
       shouldStickToBottomRef.current = distanceFromBottom <= 48;
+      setShowScrollToBottom(distanceFromBottom > SCROLL_BOTTOM_BUTTON_THRESHOLD_PX);
     }
 
     if (
@@ -432,7 +496,13 @@ export function ChatScreen({
             onScrollBeginDrag={handleScrollBeginDrag}
             ListHeaderComponent={renderHeaderComponent()}
             ListFooterComponent={messages.length > 0 ? <View style={styles.listFooter} /> : undefined}
-            renderItem={({ item }) => {
+            renderItem={({ item, index }) => {
+              const currentDateKey = getDateKey(item.sentAt);
+              const prevDateKey = index > 0 ? getDateKey(messages[index - 1]?.sentAt) : '';
+              const showDateSeparator =
+                Boolean(currentDateKey) && (index === 0 || currentDateKey !== prevDateKey);
+              const dateLabel = showDateSeparator ? formatDateSeparatorLabel(item.sentAt) : '';
+
               const sendError =
                 item.isOwn && item.status === 'ERROR'
                   ? messageErrors?.[item.messageId]
@@ -443,13 +513,28 @@ export function ChatScreen({
 
               return (
                 <View>
-                  <MessageBubble
-                    text={item.text}
-                    isOwn={item.isOwn}
-                    senderName={conversation.isGroup ? item.senderName : undefined}
-                    sentAtLabel={formatMessageTime(item.sentAt)}
-                    status={item.isOwn ? item.status : undefined}
-                  />
+                  {showDateSeparator && dateLabel ? (
+                    <View testID="chat-date-separator" style={styles.dateSeparator}>
+                      <Text style={styles.dateSeparatorText}>{dateLabel}</Text>
+                    </View>
+                  ) : null}
+
+                  <Pressable
+                    onLongPress={() => {
+                      void handleCopyMessage(item.text);
+                    }}
+                    delayLongPress={300}
+                    style={({ pressed }) => [pressed && styles.bubblePressed]}
+                  >
+                    <MessageBubble
+                      text={item.text}
+                      isOwn={item.isOwn}
+                      senderName={conversation.isGroup ? item.senderName : undefined}
+                      sentAtLabel={formatMessageTime(item.sentAt)}
+                      status={item.isOwn ? item.status : undefined}
+                    />
+                  </Pressable>
+
                   {sendError ? (
                     <View style={styles.msgErrorRow}>
                       <Text style={styles.msgErrorText}>{sendError.reason}</Text>
@@ -468,6 +553,28 @@ export function ChatScreen({
             }}
             ListEmptyComponent={renderEmptyComponent()}
           />
+
+          {copiedNotice ? (
+            <View testID="chat-copied-toast" pointerEvents="none" style={styles.copiedToast}>
+              <Ionicons name="checkmark-circle" size={16} color={chatPalette.textInverse} />
+              <Text style={styles.copiedToastText}>{copiedNotice}</Text>
+            </View>
+          ) : null}
+
+          {showScrollToBottom && messages.length > 0 ? (
+            <Pressable
+              testID="chat-scroll-to-bottom-button"
+              accessibilityRole="button"
+              accessibilityLabel="Cuộn về tin nhắn mới nhất"
+              onPress={handleScrollToLatestPress}
+              style={({ pressed }) => [
+                styles.scrollBottomButton,
+                pressed && styles.scrollBottomButtonPressed,
+              ]}
+            >
+              <Ionicons name="chevron-down" size={20} color={chatPalette.textInverse} />
+            </Pressable>
+          ) : null}
         </View>
 
         {composerError ? (
@@ -583,7 +690,7 @@ const styles = StyleSheet.create({
   backPressed: {
     opacity: 0.72,
   },
-headerMeta: {
+  headerMeta: {
     flex: 1,
     minWidth: 0,
     paddingRight: 8,
@@ -666,6 +773,58 @@ headerMeta: {
     fontSize: typography.caption,
     fontWeight: '600',
     color: chatPalette.primary,
+  },
+  dateSeparator: {
+    alignSelf: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.08)',
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 4,
+    marginVertical: spacing.sm,
+  },
+  dateSeparatorText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: chatPalette.inkSecondary,
+  },
+  bubblePressed: {
+    opacity: 0.85,
+  },
+  copiedToast: {
+    position: 'absolute',
+    alignSelf: 'center',
+    bottom: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+  },
+  copiedToastText: {
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: chatPalette.textInverse,
+  },
+  scrollBottomButton: {
+    position: 'absolute',
+    right: spacing.md,
+    bottom: spacing.md,
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    backgroundColor: chatPalette.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  scrollBottomButtonPressed: {
+    backgroundColor: chatPalette.primaryDeep,
   },
   msgErrorRow: {
     flexDirection: 'row',
