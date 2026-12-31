@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   type ApiConversationItem,
@@ -20,7 +21,7 @@ import {
 import { chatPalette } from './chatTheme';
 
 export interface NewDirectChatScreenProps {
-  bearerToken: string;
+  getBearerToken: () => string;
   onBack: () => void;
   onOpenConversation: (conversation: ApiConversationItem) => void;
 }
@@ -28,7 +29,7 @@ export interface NewDirectChatScreenProps {
 const SEARCH_DEBOUNCE_MS = 350;
 
 export function NewDirectChatScreen({
-  bearerToken,
+  getBearerToken,
   onBack,
   onOpenConversation,
 }: NewDirectChatScreenProps) {
@@ -54,6 +55,7 @@ export function NewDirectChatScreen({
       setSearching(true);
       setSearchError(null);
       try {
+        const bearerToken = getBearerToken();
         const users = await searchUsers(trimmedQuery, { bearerToken });
         if (!cancelled) {
           setResults(users);
@@ -76,13 +78,14 @@ export function NewDirectChatScreen({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmedQuery, bearerToken]);
+  }, [trimmedQuery, getBearerToken]);
 
   async function handleSelectUser(user: ApiDirectoryUser) {
     if (openingUserId) return;
     setOpeningUserId(user.id);
     setOpenError(null);
     try {
+      const bearerToken = getBearerToken();
       const conversation = await createOrGetDirectConversation(user.id, bearerToken);
       onOpenConversation(conversation);
     } catch (err) {
@@ -95,106 +98,112 @@ export function NewDirectChatScreen({
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <View style={styles.header}>
-        <Pressable onPress={onBack} hitSlop={8} style={styles.backButton}>
-          <Text style={styles.backText}>← Quay lại</Text>
-        </Pressable>
-        <Text style={styles.title}>Tin nhắn mới</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.header}>
+          <Pressable onPress={onBack} hitSlop={8} style={styles.backButton}>
+            <Text style={styles.backText}>← Quay lại</Text>
+          </Pressable>
+          <Text style={styles.title}>Tin nhắn mới</Text>
+          <View style={styles.headerSpacer} />
+        </View>
 
-      <View style={styles.searchBox}>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Nhập tên hoặc MSSV (tối thiểu 2 ký tự)..."
-          placeholderTextColor={chatPalette.inkMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoFocus
-          clearButtonMode="while-editing"
-          style={styles.searchInput}
-        />
-      </View>
+        <View style={styles.searchBox}>
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Nhập tên hoặc MSSV (tối thiểu 2 ký tự)..."
+            placeholderTextColor={chatPalette.inkMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoFocus
+            clearButtonMode="while-editing"
+            style={styles.searchInput}
+          />
+        </View>
 
-      {openError ? (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorText}>{openError}</Text>
-        </View>
-      ) : null}
+        {openError ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{openError}</Text>
+          </View>
+        ) : null}
 
-      {trimmedQuery.length < 2 ? (
-        <View style={styles.centerBox}>
-          <Text style={styles.hintText}>
-            Nhập ít nhất 2 ký tự (tên hoặc mã số sinh viên) để tìm người dùng.
-          </Text>
-        </View>
-      ) : searching ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="small" color={chatPalette.primary} />
-          <Text style={styles.hintText}>Đang tìm kiếm...</Text>
-        </View>
-      ) : searchError ? (
-        <View style={styles.centerBox}>
-          <Text style={styles.errorText}>{searchError}</Text>
-        </View>
-      ) : results.length === 0 ? (
-        <View style={styles.centerBox}>
-          <Text style={styles.hintText}>Không tìm thấy người dùng phù hợp.</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={results}
-          keyExtractor={(item) => item.id}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => {
-            const isOpening = openingUserId === item.id;
-            const label = item.displayName.trim() || item.identifier;
-            return (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.userRow,
-                  pressed && styles.userRowPressed,
-                  openingUserId && !isOpening && styles.userRowDisabled,
-                ]}
-                disabled={Boolean(openingUserId)}
-                onPress={() => handleSelectUser(item)}
-              >
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>
-                    {label.charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-                <View style={styles.userInfo}>
-                  <Text style={styles.userName} numberOfLines={1}>
-                    {label}
-                  </Text>
-                  <Text style={styles.userIdentifier} numberOfLines={1}>
-                    {item.identifier}
-                  </Text>
-                </View>
-                {isOpening ? (
-                  <ActivityIndicator size="small" color={chatPalette.primary} />
-                ) : (
-                  <View style={styles.directBadge}>
-                    <Text style={styles.openText}>Nhắn tin</Text>
+        {trimmedQuery.length < 2 ? (
+          <View style={styles.centerBox}>
+            <Text style={styles.hintText}>
+              Nhập ít nhất 2 ký tự (tên hoặc mã số sinh viên) để tìm người dùng.
+            </Text>
+          </View>
+        ) : searching ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="small" color={chatPalette.primary} />
+            <Text style={styles.hintText}>Đang tìm kiếm...</Text>
+          </View>
+        ) : searchError ? (
+          <View style={styles.centerBox}>
+            <Text style={styles.errorText}>{searchError}</Text>
+          </View>
+        ) : results.length === 0 ? (
+          <View style={styles.centerBox}>
+            <Text style={styles.hintText}>Không tìm thấy người dùng phù hợp.</Text>
+          </View>
+        ) : (
+          <FlatList
+            data={results}
+            keyExtractor={(item) => item.id}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.listContent}
+            renderItem={({ item }) => {
+              const isOpening = openingUserId === item.id;
+              const label = item.displayName.trim() || item.identifier;
+              return (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.userRow,
+                    pressed && styles.userRowPressed,
+                    openingUserId && !isOpening && styles.userRowDisabled,
+                  ]}
+                  disabled={Boolean(openingUserId)}
+                  onPress={() => handleSelectUser(item)}
+                >
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarText}>
+                      {label.charAt(0).toUpperCase()}
+                    </Text>
                   </View>
-                )}
-              </Pressable>
-            );
-          }}
-        />
-      )}
-    </KeyboardAvoidingView>
+                  <View style={styles.userInfo}>
+                    <Text style={styles.userName} numberOfLines={1}>
+                      {label}
+                    </Text>
+                    <Text style={styles.userIdentifier} numberOfLines={1}>
+                      {item.identifier}
+                    </Text>
+                  </View>
+                  {isOpening ? (
+                    <ActivityIndicator size="small" color={chatPalette.primary} />
+                  ) : (
+                    <View style={styles.directBadge}>
+                      <Text style={styles.openText}>Nhắn tin</Text>
+                    </View>
+                  )}
+                </Pressable>
+              );
+            }}
+          />
+        )}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: chatPalette.surface,
+  },
   container: {
     flex: 1,
     backgroundColor: chatPalette.canvas,
@@ -204,7 +213,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 54,
+    paddingTop: 12,
     paddingBottom: 12,
     backgroundColor: chatPalette.surface,
     borderBottomWidth: 1,

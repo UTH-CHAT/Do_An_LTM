@@ -11,7 +11,7 @@ import {
 export default function NewDirectChatRoute() {
   const router = useRouter();
   const { refreshConversations } = useRealtimeChat();
-  const bearerToken = getAccessToken() ?? '';
+  const getBearerToken = useCallback(() => getAccessToken() ?? '', []);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -34,7 +34,7 @@ export default function NewDirectChatRoute() {
 
   return (
     <NewDirectChatScreen
-      bearerToken={bearerToken}
+      getBearerToken={getBearerToken}
       onBack={handleBack}
       onOpenConversation={handleOpenConversation}
     />

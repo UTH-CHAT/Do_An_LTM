@@ -459,7 +459,7 @@ export async function createOrGetDirectConversation(
   targetUserId: string,
   bearerToken: string,
 ): Promise<ApiConversationItem> {
- 
+
   const response = await apiRequest<unknown>('/conversations/direct', {
     method: 'POST',
     bearerToken,
