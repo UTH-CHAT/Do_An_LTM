@@ -1,0 +1,20 @@
+$kind: http-request
+url: http://localhost:8080/api/v1/conversations/101/messages
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{accessTokenC}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Non-member - 403 Forbidden", function () {
+          pm.response.to.have.status(403);
+      });
+
+      pm.test("Correct error code", function () {
+          pm.expect(pm.response.json().code)
+              .to.eql("ACCESS_DENIED");
+      });
+    language: text/javascript
+order: 8000
