@@ -1,12 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
+  Linking,
+  Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -18,11 +22,26 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton, AppInput, Avatar, ConnectionBanner, MessageBubble } from '@/components';
+import { ImageViewerModal } from '@/components/ImageViewerModal';
+import { getAccessToken, refreshAccessToken } from '@/modules/auth';
 import type { RealtimeStatus } from '@/services/realtime/websocket';
 import { radius, spacing, typography } from '@/theme';
 import type { ChatMessageItem, ConversationSummary } from '@/types/contracts';
 
+import {
+  encodeAttachmentMessageText,
+  formatByteSize,
+  parseAttachmentMessageText,
+} from './attachmentMessage';
+import {
+  isUploadCancelledError,
+  uploadConversationAttachment,
+  type UploadFileCandidate,
+} from './attachmentUpload';
+import { ChatImageBubble } from './ChatImageBubble';
 import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
+import { pickDocumentFile, type PickedDocument } from './fileAttachment';
+import { captureImageFromCamera, pickImageFromLibrary } from './imagePicker';
 import type { RoomHistoryState } from './messageHistoryManager';
 import { formatMessageTime, getConversationSubtitle } from './messageTimeline';
 import type { MessageSendError } from './RealtimeChatContext';
@@ -49,6 +68,7 @@ export interface ChatScreenProps {
 
 const LOAD_OLDER_THRESHOLD_PX = 80;
 const SCROLL_BOTTOM_BUTTON_THRESHOLD_PX = 120;
+const MAX_DOC_BYTES = 50 * 1024 * 1024;
 
 function getDateKey(value?: string | number | Date): string {
   if (!value) return '';
@@ -78,10 +98,19 @@ function formatDateSeparatorLabel(value?: string | number | Date): string {
   return `${day}/${month}/${date.getFullYear()}`;
 }
 
+interface ImageUploadState {
+  asset: UploadFileCandidate;
+  percent: number;
+  status: 'uploading' | 'error';
+  errorMessage?: string;
+}
+
 /**
- * Màn hình chat (`W2-IOS-03` / `W3-IOS-02` / `W3-IOS-08`).
+ * Màn hình chat (`W2-IOS-03` / `W3-IOS-02` / `W3-IOS-08` / `W3-IOS-12` / `W3-IOS-13`).
  * Hỗ trợ gửi nhận realtime STOMP 1.2, tải lịch sử phân trang khi kéo lên,
- * chia tin theo ngày, nhấn giữ để sao chép và nút cuộn về tin mới nhất.
+ * chia tin theo ngày, nhấn giữ để sao chép, nút cuộn về tin mới nhất,
+ * gửi ảnh từ thư viện / máy ảnh kèm thanh tiến trình tải lên
+ * và chọn/xem thử tệp đính kèm PDF, DOCX, XLSX (tối đa 50 MB).
  */
 export function ChatScreen({
   conversation,
@@ -104,6 +133,10 @@ export function ChatScreen({
   const [composerError, setComposerError] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
+  const [pickerSheetVisible, setPickerSheetVisible] = useState(false);
+  const [viewerImageUri, setViewerImageUri] = useState<string | null>(null);
+  const [imageUpload, setImageUpload] = useState<ImageUploadState | null>(null);
+  const [selectedDoc, setSelectedDoc] = useState<PickedDocument | null>(null);
 
   const listRef = useRef<FlatList<ChatMessageItem>>(null);
   const listHeightRef = useRef(0);
@@ -120,10 +153,58 @@ export function ChatScreen({
   const olderTriggerLockedRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const draftRef = useRef(draft);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   const isRealtimeDisconnected =
     isOffline || (realtimeStatus !== undefined && realtimeStatus !== 'ready');
-  const canSend = draft.trim().length > 0 && !isRealtimeDisconnected;
+  const isUploadingImage = imageUpload?.status === 'uploading';
+  const canSend = (draft.trim().length > 0 || selectedDoc !== null) && !isRealtimeDisconnected;
+  const canPickImage = !isRealtimeDisconnected && !isUploadingImage;
+
+  const handlePickDocument = useCallback(async () => {
+    try {
+      const doc = await pickDocumentFile();
+      if (!doc) return;
+
+      if (doc.size && doc.size > MAX_DOC_BYTES) {
+        setComposerError('Chỉ hỗ trợ tài liệu PDF, DOCX, XLSX tối đa 50 MB.');
+        return;
+      }
+
+      setComposerError(null);
+      setSelectedDoc(doc);
+    } catch (err) {
+      Alert.alert(
+        'Không thể chọn tệp',
+        err instanceof Error ? err.message : 'Vui lòng thử lại.',
+      );
+    }
+  }, []);
+
+  const handlePreviewSelectedDoc = useCallback(async () => {
+    if (!selectedDoc) return;
+    try {
+      const canShare = await Sharing.isAvailableAsync();
+      if (!canShare) {
+        Alert.alert('Không hỗ trợ', 'Thiết bị không hỗ trợ mở/chia sẻ tệp.');
+        return;
+      }
+      await Sharing.shareAsync(selectedDoc.uri, {
+        mimeType: selectedDoc.mimeType,
+        dialogTitle: selectedDoc.name,
+      });
+    } catch (err) {
+      Alert.alert(
+        'Không thể mở tệp',
+        err instanceof Error ? err.message : 'Vui lòng thử lại.',
+      );
+    }
+  }, [selectedDoc]);
 
   const scrollToBottom = useCallback((animated: boolean) => {
     const list = listRef.current;
@@ -178,6 +259,145 @@ export function ChatScreen({
     scrollToBottom(true);
   }, [scrollToBottom]);
 
+  const cancelImageUpload = useCallback(() => {
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setImageUpload(null);
+  }, []);
+
+  const startImageUpload = useCallback(
+    async (asset: UploadFileCandidate) => {
+      if (isRealtimeDisconnected) {
+        setComposerError('Chưa kết nối được tới máy chủ. Không thể gửi ảnh.');
+        return;
+      }
+
+      if (uploadAbortRef.current) {
+        uploadAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
+
+      setComposerError(null);
+      setImageUpload({
+        asset,
+        percent: 0,
+        status: 'uploading',
+      });
+
+      try {
+        const metadata = await uploadConversationAttachment(conversation.id, asset, {
+          getAccessToken,
+          refreshAccessToken,
+          expectedKind: 'image',
+          signal: controller.signal,
+          onProgress: ({ percent }) => {
+            if (controller.signal.aborted) return;
+            setImageUpload((prev) =>
+              prev && prev.asset.uri === asset.uri && prev.status === 'uploading'
+                ? { ...prev, percent }
+                : prev,
+            );
+          },
+        });
+
+        if (controller.signal.aborted) return;
+
+        const caption = draftRef.current.trim();
+        const encoded = encodeAttachmentMessageText(
+          {
+            kind: 'image',
+            id: metadata.id,
+            fileName: metadata.fileName,
+            contentType: metadata.contentType,
+            size: metadata.size,
+          },
+          caption,
+        );
+
+        shouldStickToBottomRef.current = true;
+        forceBottomOnNextResizeRef.current = true;
+        setShowScrollToBottom(false);
+
+        const sendError = onSendMessage(encoded);
+        if (typeof sendError === 'string' && sendError.length > 0) {
+          setComposerError(sendError);
+          setImageUpload({
+            asset,
+            percent: 100,
+            status: 'error',
+            errorMessage: sendError,
+          });
+          return;
+        }
+
+        setImageUpload(null);
+        if (caption) {
+          onDraftChange('');
+        }
+      } catch (error) {
+        if (isUploadCancelledError(error) || controller.signal.aborted) {
+          setImageUpload(null);
+          return;
+        }
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'Không thể tải ảnh lên. Vui lòng thử lại.';
+        setImageUpload({
+          asset,
+          percent: 0,
+          status: 'error',
+          errorMessage: message,
+        });
+      } finally {
+        if (uploadAbortRef.current === controller) {
+          uploadAbortRef.current = null;
+        }
+      }
+    },
+    [conversation.id, isRealtimeDisconnected, onSendMessage],
+  );
+
+  const handleSelectImageSource = useCallback(
+    async (source: 'library' | 'camera') => {
+      setPickerSheetVisible(false);
+
+      const result =
+        source === 'library'
+          ? await pickImageFromLibrary()
+          : await captureImageFromCamera();
+
+      if (result.status === 'canceled') {
+        return;
+      }
+
+      if (result.status === 'permission-denied') {
+        setComposerError(result.message);
+        Alert.alert('Cần cấp quyền truy cập', result.message, [
+          { text: 'Đóng', style: 'cancel' },
+          {
+            text: 'Mở Cài đặt',
+            onPress: () => {
+              void Linking.openSettings();
+            },
+          },
+        ]);
+        return;
+      }
+
+      if (result.status === 'error') {
+        setComposerError(result.message);
+        return;
+      }
+
+      void startImageUpload(result.asset);
+    },
+    [startImageUpload],
+  );
+
   useEffect(() => {
     return () => {
       if (scrollFrameRef.current !== null) {
@@ -185,6 +405,10 @@ export function ChatScreen({
       }
       if (copiedTimerRef.current) {
         clearTimeout(copiedTimerRef.current);
+      }
+      if (uploadAbortRef.current) {
+        uploadAbortRef.current.abort();
+        uploadAbortRef.current = null;
       }
     };
   }, []);
@@ -210,6 +434,14 @@ export function ChatScreen({
     prevMessageCountRef.current = 0;
     prevFirstMessageIdRef.current = undefined;
     prevLastMessageIdRef.current = undefined;
+    if (uploadAbortRef.current) {
+      uploadAbortRef.current.abort();
+      uploadAbortRef.current = null;
+    }
+    setImageUpload(null);
+    setSelectedDoc(null);
+    setPickerSheetVisible(false);
+    setViewerImageUri(null);
     setShowScrollToBottom(false);
     scheduleScrollToBottom();
   }, [conversation.id, scheduleScrollToBottom]);
@@ -254,21 +486,32 @@ export function ChatScreen({
 
   function handleSend() {
     const text = draft.trim();
-    if (!text) return;
+    if (!text && !selectedDoc) return;
     if (isRealtimeDisconnected) {
       setComposerError('Chưa kết nối được tới máy chủ. Tin nhắn chưa được gửi.');
       return;
     }
+
+    const docPrefix = selectedDoc
+      ? `📎 ${selectedDoc.name}${
+          selectedDoc.size
+            ? ` (${(selectedDoc.size / (1024 * 1024)).toFixed(2)} MB)`
+            : ''
+        }`
+      : '';
+    const outgoingText = docPrefix && text ? `${docPrefix}\n${text}` : docPrefix || text;
+
     shouldStickToBottomRef.current = true;
     forceBottomOnNextResizeRef.current = true;
     setShowScrollToBottom(false);
-    const sendError = onSendMessage(text);
+    const sendError = onSendMessage(outgoingText);
     if (typeof sendError === 'string' && sendError.length > 0) {
       setComposerError(sendError);
       return;
     }
     setComposerError(null);
     onDraftChange('');
+    setSelectedDoc(null);
   }
 
   function handleListLayout(event: LayoutChangeEvent) {
@@ -507,6 +750,11 @@ export function ChatScreen({
                 Boolean(currentDateKey) && (index === 0 || currentDateKey !== prevDateKey);
               const dateLabel = showDateSeparator ? formatDateSeparatorLabel(item.sentAt) : '';
 
+              const parsedAttachment = parseAttachmentMessageText(item.text);
+              const copyValue = parsedAttachment
+                ? parsedAttachment.caption || parsedAttachment.attachment.fileName
+                : item.text;
+
               const sendError =
                 item.isOwn && item.status === 'ERROR'
                   ? messageErrors?.[item.messageId]
@@ -525,18 +773,30 @@ export function ChatScreen({
 
                   <Pressable
                     onLongPress={() => {
-                      void handleCopyMessage(item.text);
+                      void handleCopyMessage(copyValue);
                     }}
                     delayLongPress={300}
                     style={({ pressed }) => [pressed && styles.bubblePressed]}
                   >
-                    <MessageBubble
-                      text={item.text}
-                      isOwn={item.isOwn}
-                      senderName={conversation.isGroup ? item.senderName : undefined}
-                      sentAtLabel={formatMessageTime(item.sentAt)}
-                      status={item.isOwn ? item.status : undefined}
-                    />
+                    {parsedAttachment?.attachment.kind === 'image' ? (
+                      <ChatImageBubble
+                        attachment={parsedAttachment.attachment}
+                        caption={parsedAttachment.caption}
+                        isOwn={item.isOwn}
+                        senderName={conversation.isGroup ? item.senderName : undefined}
+                        sentAtLabel={formatMessageTime(item.sentAt)}
+                        status={item.isOwn ? item.status : undefined}
+                        onPressImage={(uri) => setViewerImageUri(uri)}
+                      />
+                    ) : (
+                      <MessageBubble
+                        text={item.text}
+                        isOwn={item.isOwn}
+                        senderName={conversation.isGroup ? item.senderName : undefined}
+                        sentAtLabel={formatMessageTime(item.sentAt)}
+                        status={item.isOwn ? item.status : undefined}
+                      />
+                    )}
                   </Pressable>
 
                   {sendError ? (
@@ -581,6 +841,68 @@ export function ChatScreen({
           ) : null}
         </View>
 
+        {imageUpload ? (
+          <View testID="chat-image-upload-bar" style={styles.uploadBar}>
+            <Image
+              source={{ uri: imageUpload.asset.uri }}
+              style={styles.uploadThumb}
+              resizeMode="cover"
+            />
+            <View style={styles.uploadBody}>
+              <View style={styles.uploadTitleRow}>
+                <Text style={styles.uploadFileName} numberOfLines={1}>
+                  {imageUpload.asset.fileName}
+                </Text>
+                {imageUpload.asset.size !== undefined ? (
+                  <Text style={styles.uploadSizeText}>
+                    {formatByteSize(imageUpload.asset.size)}
+                  </Text>
+                ) : null}
+              </View>
+
+              {imageUpload.status === 'uploading' ? (
+                <>
+                  <View style={styles.progressTrack}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${Math.max(4, imageUpload.percent)}%` },
+                      ]}
+                    />
+                  </View>
+                  <Text testID="chat-image-upload-percent" style={styles.uploadStatusText}>
+                    Đang tải ảnh lên... {imageUpload.percent}%
+                  </Text>
+                </>
+              ) : (
+                <View style={styles.uploadErrorRow}>
+                  <Text style={styles.uploadErrorText} numberOfLines={2}>
+                    {imageUpload.errorMessage ?? 'Tải ảnh thất bại.'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void startImageUpload(imageUpload.asset);
+                    }}
+                  >
+                    <Text style={styles.retryLink}>Thử lại</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+            <Pressable
+              testID="chat-image-upload-cancel"
+              accessibilityRole="button"
+              accessibilityLabel="Hủy tải ảnh"
+              onPress={cancelImageUpload}
+              hitSlop={8}
+              style={({ pressed }) => [pressed && styles.backPressed]}
+            >
+              <Ionicons name="close-circle" size={22} color={chatPalette.inkMuted} />
+            </Pressable>
+          </View>
+        ) : null}
+
         {composerError ? (
           <View testID="chat-composer-error" style={styles.composerErrorBar}>
             <Text style={styles.composerErrorText}>{composerError}</Text>
@@ -595,7 +917,62 @@ export function ChatScreen({
           </View>
         ) : null}
 
+        {selectedDoc ? (
+          <View testID="chat-selected-doc" style={styles.selectedDocBar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Xem thử tệp ${selectedDoc.name}`}
+              onPress={() => {
+                void handlePreviewSelectedDoc();
+              }}
+              style={styles.selectedDocInfo}
+            >
+              <Ionicons name="document-text-outline" size={18} color={chatPalette.primary} />
+              <Text style={styles.selectedDocName} numberOfLines={1}>
+                {selectedDoc.name}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Bỏ chọn tệp"
+              onPress={() => setSelectedDoc(null)}
+              hitSlop={8}
+            >
+              <Ionicons name="close-circle" size={18} color={chatPalette.inkMuted} />
+            </Pressable>
+          </View>
+        ) : null}
+
         <View style={styles.composer}>
+          <Pressable
+            testID="chat-attach-button"
+            accessibilityRole="button"
+            accessibilityLabel="Đính kèm tệp PDF, DOCX, XLSX"
+            onPress={() => {
+              void handlePickDocument();
+            }}
+            style={({ pressed }) => [styles.attachButton, pressed && styles.backPressed]}
+          >
+            <Ionicons name="attach" size={22} color={chatPalette.inkSecondary} />
+          </Pressable>
+          <Pressable
+            testID="chat-image-picker-button"
+            accessibilityRole="button"
+            accessibilityLabel="Gửi ảnh từ thư viện hoặc máy ảnh"
+            disabled={!canPickImage}
+            onPress={() => setPickerSheetVisible(true)}
+            style={({ pressed }) => [
+              styles.imagePickerButton,
+              !canPickImage && styles.imagePickerButtonDisabled,
+              pressed && canPickImage && styles.backPressed,
+            ]}
+          >
+            <Ionicons
+              name="image-outline"
+              size={22}
+              color={canPickImage ? chatPalette.primary : chatPalette.inkMuted}
+            />
+          </Pressable>
           <View style={styles.inputWrap}>
             <AppInput
               testID="chat-message-input"
@@ -633,6 +1010,67 @@ export function ChatScreen({
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={pickerSheetVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerSheetVisible(false)}
+      >
+        <Pressable
+          style={styles.sheetBackdrop}
+          onPress={() => setPickerSheetVisible(false)}
+        >
+          <Pressable style={styles.sheetCard} onPress={() => {}}>
+            <Text style={styles.sheetTitle}>Gửi hình ảnh</Text>
+            <Text style={styles.sheetSubtitle}>
+              Hỗ trợ JPG, JPEG, PNG, WEBP, GIF · Tối đa 20 MB
+            </Text>
+
+            <Pressable
+              testID="chat-pick-library-option"
+              accessibilityRole="button"
+              onPress={() => {
+                void handleSelectImageSource('library');
+              }}
+              style={({ pressed }) => [styles.sheetOption, pressed && styles.sheetOptionPressed]}
+            >
+              <View style={styles.sheetOptionIcon}>
+                <Ionicons name="images-outline" size={20} color={chatPalette.primary} />
+              </View>
+              <Text style={styles.sheetOptionText}>Chọn từ thư viện ảnh</Text>
+            </Pressable>
+
+            <Pressable
+              testID="chat-pick-camera-option"
+              accessibilityRole="button"
+              onPress={() => {
+                void handleSelectImageSource('camera');
+              }}
+              style={({ pressed }) => [styles.sheetOption, pressed && styles.sheetOptionPressed]}
+            >
+              <View style={styles.sheetOptionIcon}>
+                <Ionicons name="camera-outline" size={20} color={chatPalette.primary} />
+              </View>
+              <Text style={styles.sheetOptionText}>Chụp ảnh bằng máy ảnh</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setPickerSheetVisible(false)}
+              style={({ pressed }) => [styles.sheetCancelBtn, pressed && styles.backPressed]}
+            >
+              <Text style={styles.sheetCancelText}>Hủy</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <ImageViewerModal
+        visible={viewerImageUri !== null}
+        imageUri={viewerImageUri}
+        onClose={() => setViewerImageUri(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -865,6 +1303,39 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     color: '#991B1B',
   },
+  selectedDocBar: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    backgroundColor: chatPalette.surfaceTint,
+    borderTopWidth: 1,
+    borderTopColor: chatPalette.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+  },
+  selectedDocInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+  },
+  selectedDocName: {
+    flex: 1,
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: chatPalette.ink,
+  },
+  attachButton: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: chatPalette.surfaceTint,
+  },
   messagesContent: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
@@ -899,7 +1370,7 @@ const styles = StyleSheet.create({
   composer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 6,
     flexShrink: 0,
     backgroundColor: chatPalette.surface,
     paddingHorizontal: spacing.md,
@@ -935,5 +1406,144 @@ const styles = StyleSheet.create({
   },
   sendIcon: {
     marginLeft: 2,
+  },
+  imagePickerButton: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.pill,
+    backgroundColor: chatPalette.surfaceTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  imagePickerButtonDisabled: {
+    opacity: 0.45,
+  },
+  uploadBar: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: chatPalette.surfaceTint,
+    borderTopWidth: 1,
+    borderTopColor: chatPalette.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+  },
+  uploadThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.sm,
+    backgroundColor: chatPalette.border,
+  },
+  uploadBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  uploadTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  uploadFileName: {
+    flex: 1,
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: chatPalette.ink,
+  },
+  uploadSizeText: {
+    fontSize: 11,
+    color: chatPalette.inkSecondary,
+  },
+  progressTrack: {
+    height: 5,
+    borderRadius: radius.pill,
+    backgroundColor: chatPalette.border,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: radius.pill,
+    backgroundColor: chatPalette.primary,
+  },
+  uploadStatusText: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: chatPalette.directText,
+  },
+  uploadErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  uploadErrorText: {
+    flex: 1,
+    fontSize: 11,
+    color: '#B91C1C',
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    backgroundColor: chatPalette.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xl,
+    gap: spacing.sm,
+  },
+  sheetTitle: {
+    fontSize: typography.heading,
+    fontWeight: '700',
+    color: chatPalette.ink,
+  },
+  sheetSubtitle: {
+    fontSize: typography.caption,
+    color: chatPalette.inkSecondary,
+    marginBottom: spacing.xs,
+  },
+  sheetOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: 12,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: chatPalette.canvas,
+  },
+  sheetOptionPressed: {
+    backgroundColor: chatPalette.surfaceTint,
+  },
+  sheetOptionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: chatPalette.surfaceTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetOptionText: {
+    fontSize: typography.body,
+    fontWeight: '600',
+    color: chatPalette.ink,
+  },
+  sheetCancelBtn: {
+    marginTop: spacing.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: chatPalette.border,
+  },
+  sheetCancelText: {
+    fontSize: typography.body,
+    fontWeight: '600',
+    color: chatPalette.inkSecondary,
   },
 });

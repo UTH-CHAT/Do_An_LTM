@@ -21,6 +21,8 @@ import {
 } from '@/services/realtime/websocket';
 import type { ConversationSummary } from '@/types/contracts';
 
+import { formatAttachmentPreviewText } from './attachmentMessage';
+import { clearAttachmentImageCache } from './attachmentUpload';
 import {
   fetchConversations,
   getMaxOtherMemberReadSeq,
@@ -415,6 +417,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       conversationsLoadedRef.current = false;
       conversationsInFlightRef.current = null;
       activeConversationIdRef.current = null;
+      clearAttachmentImageCache();
       dismissNotification();
       setApiRooms([]);
       setConversationsLoading(false);
@@ -443,6 +446,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     apiRoomsByIdRef.current.clear();
     conversationsLoadedRef.current = false;
     conversationsInFlightRef.current = null;
+    clearAttachmentImageCache();
     dismissNotification();
     setApiRooms([]);
     setConversationsError(null);
@@ -697,7 +701,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
               : `Phòng ${incoming.conversationId}`,
             isGroup: room?.type === 'GROUP',
             senderName,
-            text: incoming.text,
+            text: formatAttachmentPreviewText(incoming.text),
             sentAt: incoming.sentAt,
           });
         }
@@ -970,12 +974,12 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
         const senderLabel = latestConfirmed.isOwn
           ? 'Bạn'
           : latestConfirmed.senderName ?? resolveMemberDisplayName(room, user, latestConfirmed.senderId);
-        lastMessagePreview = `${senderLabel}: ${latestConfirmed.text}`;
+        lastMessagePreview = `${senderLabel}: ${formatAttachmentPreviewText(latestConfirmed.text)}`;
         lastMessageAt = latestConfirmed.sentAt;
       } else if (room.lastMessage) {
         const senderLabel =
           room.lastMessage.senderId === user.id ? 'Bạn' : room.lastMessage.senderDisplayName;
-        lastMessagePreview = `${senderLabel}: ${room.lastMessage.text}`;
+        lastMessagePreview = `${senderLabel}: ${formatAttachmentPreviewText(room.lastMessage.text)}`;
         lastMessageAt = room.lastMessage.sentAt ?? undefined;
       }
 
