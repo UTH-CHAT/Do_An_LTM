@@ -51,6 +51,18 @@ class MessageHistoryController {
 					parseLimit(limit), beforeCursor));
 	}
 
+	/** Đồng bộ tin nhắn tăng dần sau mốc {@code afterCursor}. */
+	@GetMapping("/api/v1/conversations/{conversationId}/messages/sync")
+	ResponseEntity<ConversationMessagePage> sync(Authentication authentication, @PathVariable String conversationId,
+			@Parameter(schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "50"))
+			@RequestParam(required = false) String limit,
+			@RequestParam(required = false) String afterCursor) {
+		return ResponseEntity.ok()
+			.cacheControl(CacheControl.noStore())
+			.body(history.syncPage(Long.valueOf(authentication.getName()), parseConversationId(conversationId),
+					parseLimit(limit), afterCursor));
+	}
+
 	private static Long parseConversationId(String raw) {
 		if (!CONVERSATION_ID.matcher(raw).matches()) {
 			throw invalidRequest();

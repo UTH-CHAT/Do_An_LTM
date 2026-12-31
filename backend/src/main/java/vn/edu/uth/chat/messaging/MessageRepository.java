@@ -52,4 +52,16 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
 			""")
 	List<Object[]> countUnreadByConversationIds(@Param("conversationIds") Collection<Long> conversationIds,
 			@Param("userId") Long userId);
+
+	@Query("""
+			SELECT COALESCE(MAX(m.seq), 0)
+			FROM Message m
+			WHERE m.conversationId = :conversationId
+			""")
+	Optional<Long> findLatestSeq(@Param("conversationId") Long conversationId);
+
+	List<Message> findByConversationIdAndSeqGreaterThanOrderBySeqAsc(
+			Long conversationId,
+			Long afterSeq,
+			Limit limit);
 }

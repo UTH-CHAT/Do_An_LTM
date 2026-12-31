@@ -948,7 +948,6 @@ paths:
             minLength: 1
             maxLength: 2048
           description: Cursor resume hoặc nextCursor của sync.
-      x-implementation-status: NOT IMPLEMENTED
       x-milestone: sau tuần 2, trước nghiệm thu reconnect
       responses:
         "200":
@@ -1642,7 +1641,7 @@ components:
                   code:
                     const: ACCESS_DENIED
     CursorResetRequired:
-      description: Cursor hết hạn hoặc snapshot không còn khả dụng.
+      description: Cursor sai, hết hạn hoặc snapshot không còn khả dụng.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
