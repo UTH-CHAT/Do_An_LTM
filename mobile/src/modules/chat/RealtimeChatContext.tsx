@@ -8,6 +8,7 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import * as Network from 'expo-network';
 
 import { getAccessToken, refreshAccessToken, useAuth } from '@/modules/auth';
@@ -131,9 +132,9 @@ function isAuthError(error: unknown): boolean {
 }
 
 /**
- * Quản lý kết nối WebSocket STOMP 1.2 và dữ liệu REST (`W3-BE-01`, `W3-BE-02`) cho nhóm `(app)`.
- * - Tự tải danh sách hội thoại và lịch sử tin nhắn từ API sau khi đăng nhập.
- * - Gộp mượt tin lịch sử với tin realtime theo `messageId` và `seq`, không trùng tin.
+ * Quản lý kết nối WebSocket STOMP 1.2 và dữ liệu REST (`W3-BE-01`, `W3-BE-02`, `W3-BE-04`) cho nhóm `(app)`.
+ * - Tự tải danh sách hội thoại, lịch sử tin nhắn và đồng bộ tin bị lỡ sau khi reconnect / quay lại app (`W3-IOS-11`).
+ * - Gộp mượt tin lịch sử / đồng bộ với tin realtime theo `messageId` và `seq`, không trùng tin.
  * - Tự ngắt kết nối và xóa toàn bộ state RAM khi đăng xuất hoặc đổi tài khoản.
  */
 export function RealtimeChatProvider({ children }: PropsWithChildren) {
@@ -147,6 +148,9 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
   const [isOffline, setIsOffline] = useState(false);
   const isOfflineRef = useRef(false);
   const isAuthRequiredRef = useRef(false);
+  const statusRef = useRef<RealtimeStatus>('connecting');
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
   const [apiRooms, setApiRooms] = useState<ApiConversationItem[]>([]);
   const [conversationsLoading, setConversationsLoading] = useState(false);
   const [conversationsError, setConversationsError] = useState<string | null>(null);
@@ -462,7 +466,10 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       getAccessToken,
       handlers: {
         onMessages(conversationId, items, startsOver) {
-          items.forEach((item) => confirmStored(item.messageId));
+          items.forEach((item) => {
+            seenIdsRef.current.add(item.messageId);
+            confirmStored(item.messageId);
+          });
           const room = apiRoomsByIdRef.current.get(conversationId);
           const maxOtherReadSeq = getMaxOtherMemberReadSeq(room, user.id);
 
@@ -1000,8 +1007,36 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     return sortConversationsByLatestActivity(candidates);
   }, [activityOrderByConversation, apiRooms, messagesByConversation, unreadByConversation, user]);
 
+  // Khi app quay lại foreground từ background mà kết nối WS đang `ready`,
+  // chủ động gọi sync để không bỏ lỡ tin gửi trong lúc app tạm dừng (W3-IOS-11).
+  useEffect(() => {
+    if (!isAuthenticated || !userId) return;
+    let lastAppState: AppStateStatus = (AppState.currentState ?? 'active') as AppStateStatus;
+
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const resumedFromBackground = lastAppState === 'background' && nextState === 'active';
+      lastAppState = nextState;
+
+      if (
+        resumedFromBackground &&
+        isAuthenticatedRef.current &&
+        !isOfflineRef.current &&
+        !isAuthRequiredRef.current &&
+        statusRef.current === 'ready'
+      ) {
+        historyManagerRef.current?.refresh();
+        void refreshConversations();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [isAuthenticated, refreshConversations, userId]);
+
   const effectiveStatus: RealtimeStatus = sessionExpired ? 'auth-required' : status;
   isAuthRequiredRef.current = effectiveStatus === 'auth-required';
+  statusRef.current = effectiveStatus;
 
   const value = useMemo<RealtimeChatContextValue>(
     () => ({
