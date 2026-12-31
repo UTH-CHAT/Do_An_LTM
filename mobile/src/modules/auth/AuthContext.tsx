@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { AppApiError } from '../../services/api/errors';
+import { wsService } from '../../services/realtime/websocket';
 import {
   getCurrentUser,
   logout as logoutRequest,
@@ -49,7 +50,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutNotice, setLogoutNotice] = useState<string | null>(null);
   const logoutInFlightRef = useRef(false);
-
+  
   const syncFromStorage = useCallback(() => {
     setAccessToken(getAccessToken());
     setUser(getCurrentUserSnapshot());
@@ -81,6 +82,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     return subscribeSessionInvalidated((err) => {
+      wsService.disconnect();
       syncFromStorage();
       if (err.code === 'REFRESH_TOKEN_INVALID') {
         setLogoutNotice('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
@@ -141,7 +143,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setIsLoggingOut(true);
 
     try {
-      // TODO (W2-IOS-04): ngắt kết nối WebSocket tại đây khi realtime client được nối vào app.
+      wsService.disconnect();
       const result = await logoutRequest();
       if (!result.secureStoreCleared) {
         setLogoutNotice(
