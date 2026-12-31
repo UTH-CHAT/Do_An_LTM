@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Camera,
@@ -28,7 +28,13 @@ import {
   type MemberItem,
 } from '@/data/mockChat';
 import { matchesMemberSearch, MAX_GROUP_MEMBERS } from '@/data/groupMembership';
+import { useDebounce } from '@/hooks/useDebounce';
 import { cn } from '@/lib/utils';
+import {
+  getInitialsFromName,
+  pickAvatarKind,
+  searchUsers,
+} from '@/services/conversations';
 
 export type GroupManageTab = 'add' | 'members' | 'edit';
 
@@ -43,6 +49,8 @@ export interface AddMemberModalProps {
   conversation: ConversationItem;
   members: MemberItem[];
   canManageGroup: boolean;
+  canAddMembers?: boolean;
+  useApiUsers?: boolean;
   onClose: () => void;
   onAddMembers: (userIds: string[]) => boolean;
   onRemoveMember: (memberId: string) => boolean;
@@ -166,15 +174,19 @@ export function AddMemberModal({
   conversation,
   members,
   canManageGroup,
+  canAddMembers = canManageGroup,
+  useApiUsers = false,
   onClose,
   onAddMembers,
   onRemoveMember,
   onUpdateGroup,
 }: AddMemberModalProps) {
   const [tab, setTab] = useState(initialTab);
-  const activeTab = canManageGroup ? tab : 'members';
+  const activeTab = canManageGroup || (tab === 'add' && canAddMembers) ? tab : 'members';
   const [search, setSearch] = useState('');
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [apiUsers, setApiUsers] = useState<typeof directoryUsers>([]);
+  const debouncedSearch = useDebounce(search, 200);
   const [openMemberMenuId, setOpenMemberMenuId] = useState<string | null>(null);
   const [memberToView, setMemberToView] = useState<MemberItem | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<MemberItem | null>(null);
@@ -196,9 +208,42 @@ export function AddMemberModal({
   const existingUserIds = new Set(members.map((member) => member.userId));
   const reachedMemberLimit = members.length >= MAX_GROUP_MEMBERS;
   const remainingSlots = Math.max(0, MAX_GROUP_MEMBERS - members.length);
-  const availableUsers = directoryUsers.filter((user) =>
+
+  useEffect(() => {
+    if (!useApiUsers || activeTab !== 'add') return;
+    const trimmed = debouncedSearch.trim();
+    if (trimmed.length < 2) {
+      setApiUsers([]);
+      return;
+    }
+    const controller = new AbortController();
+    searchUsers(trimmed, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        setApiUsers(
+          items.map((item) => ({
+            id: item.id,
+            name: item.displayName || item.identifier,
+            initials: getInitialsFromName(item.displayName || item.identifier),
+            avatarKind: pickAvatarKind(item.id),
+            title: 'Sinh viên',
+            studentCode: item.identifier,
+            email: item.identifier,
+            department: 'UTH',
+            status: 'online' as const,
+          })),
+        );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setApiUsers([]);
+      });
+    return () => controller.abort();
+  }, [activeTab, debouncedSearch, useApiUsers]);
+
+  const availableUsers = (useApiUsers ? apiUsers : directoryUsers).filter((user) =>
     !existingUserIds.has(user.id)
-    && matchesMemberSearch(search, `${user.name} ${user.studentCode} ${user.email} ${user.department}`),
+    && (useApiUsers
+      || matchesMemberSearch(search, `${user.name} ${user.studentCode} ${user.email} ${user.department}`)),
   );
   const filteredMembers = members.filter((member) =>
     matchesMemberSearch(search, `${member.name} ${member.email ?? ''} ${member.department ?? ''} ${member.groupRole}`),
@@ -224,7 +269,7 @@ export function AddMemberModal({
   }
 
   function handleConfirmAdd() {
-    if (!canManageGroup || selectedUserIds.length === 0) return;
+    if (!canAddMembers || selectedUserIds.length === 0) return;
     if (onAddMembers(selectedUserIds)) showTab('members');
     else setMembershipError('Không thể thêm thành viên. Vui lòng thử lại.');
   }

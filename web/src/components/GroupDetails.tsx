@@ -59,6 +59,7 @@ interface GroupDetailsProps {
   members: MemberItem[];
   files: SharedFileItem[];
   canManageGroup: boolean;
+  canAddMembers?: boolean;
   isBlocked: boolean;
   onClose: () => void;
   onOpenGroupManager: (tab: GroupManageTab) => void;
@@ -79,6 +80,7 @@ export function GroupDetails({
   members,
   files,
   canManageGroup,
+  canAddMembers = canManageGroup,
   isBlocked,
   onClose,
   onOpenGroupManager,
@@ -569,17 +571,19 @@ export function GroupDetails({
             <Icon name="chevronRight" />
           </button>
         )}
+        {canAddMembers && (
+          <button
+            type="button"
+            className="detailrow cursor-pointer"
+            onClick={() => onOpenGroupManager('add')}
+          >
+            <Icon name="contacts" />
+            <span>Thêm thành viên</span>
+            <Icon name="chevronRight" />
+          </button>
+        )}
         {canManageGroup && (
           <>
-            <button
-              type="button"
-              className="detailrow cursor-pointer"
-              onClick={() => onOpenGroupManager('add')}
-            >
-              <Icon name="contacts" />
-              <span>Thêm thành viên</span>
-              <Icon name="chevronRight" />
-            </button>
             {conversation.isGroup && memberCount > 1 && (
               <button
                 type="button"

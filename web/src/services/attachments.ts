@@ -7,7 +7,21 @@ export const MAX_REALTIME_DOCUMENT_BYTES = 50 * 1024 * 1024;
 
 const REALTIME_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif']);
 const REALTIME_DOCUMENT_EXTENSIONS = new Set(['pdf', 'docx', 'xlsx']);
-const ATTACHMENT_MARKER_REGEX = /\n?\[uth-att:([^|\]]+)\|([^|\]]*)\|(\d+)\|([^\]]+)\]$/;
+const ATTACHMENT_HEADER_PATTERN =
+  /^\[uth-attachment:(image|file)\|id=([1-9][0-9]{0,63})\|name=([^|\]]*)\|type=([^|\]]*)\|size=([0-9]+)\]$/;
+const MARKDOWN_ATTACHMENT_PATTERN =
+  /^!\[([^\]]*)\]\((?:https?:\/\/[^/\s]+)?\/api\/v1\/attachments\/([1-9][0-9]{0,63})\/download\)$/;
+const DIRECT_DOWNLOAD_URL_PATTERN =
+  /^(?:https?:\/\/[^/\s]+)?\/api\/v1\/attachments\/([1-9][0-9]{0,63})\/download$/;
+const IMAGE_EXTENSION_PATTERN = /\.(jpe?g|png|webp|gif)$/i;
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
 
 export interface UploadedAttachment {
   id: string;
@@ -56,32 +70,99 @@ export function validateRealtimeFile(file: File): string | null {
 }
 
 export function encodeAttachmentMessage(text: string, uploaded: UploadedAttachment): string {
-  const cleanName = uploaded.fileName.replace(/[|\]]/g, '_');
-  const marker = `[uth-att:${uploaded.id}|${uploaded.contentType}|${uploaded.size}|${cleanName}]`;
+  const kind =
+    attachmentKindFromMeta(uploaded.fileName, uploaded.contentType) === 'picture'
+      ? 'image'
+      : 'file';
+  const safeSize =
+    Number.isFinite(uploaded.size) && uploaded.size >= 0 ? Math.floor(uploaded.size) : 0;
+  const header = [
+    `[uth-attachment:${kind}`,
+    `id=${uploaded.id}`,
+    `name=${encodeURIComponent(uploaded.fileName)}`,
+    `type=${encodeURIComponent(uploaded.contentType)}`,
+    `size=${safeSize}]`,
+  ].join('|');
+
   const trimmed = text.trim();
-  return trimmed ? `${trimmed}\n${marker}` : marker;
+  return trimmed ? `${header}\n${trimmed}` : header;
 }
 
 export function parseAttachmentMessage(rawText: string): {
   text: string;
   attachment?: AttachmentItem;
 } {
-  const match = ATTACHMENT_MARKER_REGEX.exec(rawText);
-  if (!match) {
-    return { text: rawText };
+  if (!rawText) return { text: '' };
+
+  const newlineIdx = rawText.indexOf('\n');
+  const firstLine = (newlineIdx === -1 ? rawText : rawText.slice(0, newlineIdx)).trim();
+  const rest = newlineIdx === -1 ? '' : rawText.slice(newlineIdx + 1).trim();
+
+  const headerMatch = ATTACHMENT_HEADER_PATTERN.exec(firstLine);
+  if (headerMatch) {
+    const [, kindRaw, id, encodedName, encodedType, sizeRaw] = headerMatch;
+    const size = Number(sizeRaw);
+    if (Number.isSafeInteger(size) && size >= 0) {
+      const isImage = kindRaw === 'image';
+      const fileName =
+        safeDecodeURIComponent(encodedName) || (isImage ? `image-${id}.jpg` : `file-${id}`);
+      const contentType =
+        safeDecodeURIComponent(encodedType) ||
+        (isImage ? 'image/jpeg' : 'application/octet-stream');
+
+      return {
+        text: rest,
+        attachment: {
+          attachmentId: id,
+          kind: isImage ? 'picture' : attachmentKindFromMeta(fileName, contentType),
+          fileName,
+          size: formatAttachmentSize(size),
+        },
+      };
+    }
   }
-  const [, id, contentType, rawSize, fileName] = match;
-  const sizeNum = Number(rawSize);
-  const text = rawText.slice(0, match.index).trimEnd();
-  return {
-    text,
-    attachment: {
-      attachmentId: id,
-      kind: attachmentKindFromMeta(fileName, contentType),
-      fileName,
-      size: Number.isFinite(sizeNum) ? formatAttachmentSize(sizeNum) : rawSize,
-    },
-  };
+
+  const markdownMatch = MARKDOWN_ATTACHMENT_PATTERN.exec(firstLine);
+  if (markdownMatch) {
+    const [, altRaw, id] = markdownMatch;
+    const fileName = altRaw.trim() || `image-${id}.jpg`;
+    return {
+      text: rest,
+      attachment: {
+        attachmentId: id,
+        kind: 'picture',
+        fileName,
+        size: '0 B',
+      },
+    };
+  }
+
+  const directMatch = DIRECT_DOWNLOAD_URL_PATTERN.exec(firstLine);
+  if (directMatch) {
+    const [, id] = directMatch;
+    const isImage = IMAGE_EXTENSION_PATTERN.test(rest);
+    const fileName = isImage ? `image-${id}.jpg` : `file-${id}`;
+    return {
+      text: rest,
+      attachment: {
+        attachmentId: id,
+        kind: isImage ? 'picture' : 'file',
+        fileName,
+        size: '0 B',
+      },
+    };
+  }
+
+  return { text: rawText };
+}
+
+export function formatAttachmentPreviewText(rawText: string): string {
+  const { text, attachment } = parseAttachmentMessage(rawText);
+  if (!attachment) return rawText;
+  if (attachment.kind === 'picture') {
+    return text ? `[Hình ảnh] ${text}` : '[Hình ảnh]';
+  }
+  return text ? `[Tệp] ${attachment.fileName} · ${text}` : `[Tệp] ${attachment.fileName}`;
 }
 
 export async function uploadAttachment(

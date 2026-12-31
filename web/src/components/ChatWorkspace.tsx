@@ -15,7 +15,17 @@ import { SettingsModal, type UserProfile } from './SettingsModal';
 import { AvatarUploadDialog } from './profile/AvatarUploadDialog';
 import { ProfilePage } from './profile/ProfilePage';
 import { SecurityPage } from './security/SecurityPage';
-import { isRealtimeRoom } from '@/data/realtimeRooms';
+import {
+  addGroupMembers,
+  createGroupConversation,
+  createOrGetDirectConversation,
+  getInitialsFromName,
+  isRealtimeRoom,
+  leaveGroupConversation,
+  pickAvatarKind,
+  toRoomId,
+  toServerId,
+} from '@/services/conversations';
 import { useRealtimeChat } from '@/hooks/useRealtimeChat';
 import { INITIAL_HISTORY_STATE } from '@/services/messageHistory';
 import type { AuthenticatedAccount } from '@/services/login';
@@ -465,15 +475,33 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
 
   const selectedConversation =
     realtimeRoom ?? conversations.find((c) => c.id === selectedId) ?? conversations[0] ?? null;
-  const currentMembers = selectedConversation
-    ? membersByConv[selectedConversation.id] ?? EMPTY_MEMBERS
-    : EMPTY_MEMBERS;
+  const currentMembers = useMemo(() => {
+    if (!selectedConversation) return EMPTY_MEMBERS;
+    if (realtimeRoom) {
+      return (realtime.membersByRoom[selectedConversation.id] ?? []).map((member) => {
+        const name = member.displayName?.trim() || member.identifier;
+        return {
+          id: member.id,
+          userId: member.id,
+          name,
+          initials: getInitialsFromName(name),
+          avatarKind: pickAvatarKind(member.id),
+          role: 'Thành viên',
+          title: 'Thành viên',
+          groupRole: 'MEMBER' as const,
+          email: member.identifier,
+        };
+      });
+    }
+    return membersByConv[selectedConversation.id] ?? EMPTY_MEMBERS;
+  }, [membersByConv, realtime.membersByRoom, realtimeRoom, selectedConversation]);
   const currentFiles = selectedConversation
     ? filesByConv[selectedConversation.id] ?? EMPTY_FILES
     : EMPTY_FILES;
   const canManageGroup = Boolean(
-    selectedConversation?.isGroup && findCurrentGroupOwner(currentMembers),
+    selectedConversation?.isGroup && !realtimeRoom && findCurrentGroupOwner(currentMembers),
   );
+  const canAddRealtimeMembers = Boolean(selectedConversation?.isGroup && realtimeRoom);
   const isSelectedBlocked = Boolean(
     selectedConversation && !selectedConversation.isGroup && blockedConvIds.has(selectedConversation.id),
   );
@@ -491,11 +519,14 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     setChatVisible(isChatThreadVisible);
   }, [isChatThreadVisible, setChatVisible]);
 
+  useEffect(() => {
+    if (realtime.roomsError) setMeetingNotice(realtime.roomsError);
+  }, [realtime.roomsError]);
+
   const showingDetails = activeTab === 'chat'
     && !profileOpen
     && !securityOpen
     && !showingConversationList
-    && !realtimeRoom
     && (compactLayout ? mobileDetailsOpen : panelOpen);
 
   function commitWorkspace(next: PersistedWorkspace, requireStorage = false): boolean {
@@ -796,6 +827,24 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   }
 
   function handleStartDirectChat(user: DirectoryUser) {
+    if (account.id) {
+      const controller = new AbortController();
+      createOrGetDirectConversation(user.id, controller.signal)
+        .then((summary) => {
+          realtime.upsertRoom(summary);
+          if (filter === 'group') setFilter('all');
+          selectConversation(toRoomId(summary.id));
+          setSearch('');
+          setMobileListOpen(false);
+        })
+        .catch((err: unknown) => {
+          setMeetingNotice(
+            err instanceof Error ? err.message : 'Không thể tạo cuộc trò chuyện 1-1.',
+          );
+        });
+      return;
+    }
+
     const current = latestWorkspace.current;
     const existing = current.conversations.find(
       (conv) => !conv.isGroup && conv.directUserId === user.id,
@@ -832,6 +881,48 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   }
 
   function handleCreateGroup(payload: CreateGroupPayload) {
+    if (account.id) {
+      const controller = new AbortController();
+      const memberIds = payload.members.map((member) => member.id);
+      createGroupConversation(payload.name, memberIds, controller.signal)
+        .then((summary) => {
+          const roomId = toRoomId(summary.id);
+          const groupName = summary.name ?? payload.name;
+          const actor = { userId: account.id ?? '', name: userProfile.name };
+          const occurredAt = new Date().toISOString();
+          const addedMembers = summary.members.filter((m) => m.id !== account.id);
+          const memberNames = addedMembers
+            .map((m) => m.displayName?.trim() || m.identifier)
+            .join(', ');
+
+          realtime.upsertRoom(summary);
+          realtime.appendSystemMessages(
+            roomId,
+            addedMembers.map((m) =>
+              createGroupMessage(roomId, {
+                type: 'member-added',
+                actor,
+                member: { userId: m.id, name: m.displayName?.trim() || m.identifier },
+                occurredAt,
+              }),
+            ),
+          );
+          if (filter === 'group') setFilter('group');
+          selectConversation(roomId);
+          setSearch('');
+          setMobileListOpen(false);
+          setMeetingNotice(
+            memberNames
+              ? `Đã tạo nhóm "${groupName}" với ${memberNames}.`
+              : `Đã tạo nhóm "${groupName}".`,
+          );
+        })
+        .catch((err: unknown) => {
+          setMeetingNotice(err instanceof Error ? err.message : 'Không thể tạo nhóm chat.');
+        });
+      return;
+    }
+
     const current = latestWorkspace.current;
     const newId = `grp-${Date.now()}`;
     const ownerMember: MemberItem = {
@@ -916,6 +1007,42 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   }
 
   function handleAddMembers(conversationId: string, userIds: string[]) {
+    if (isRealtimeRoom(conversationId)) {
+      const controller = new AbortController();
+      addGroupMembers(toServerId(conversationId), userIds, controller.signal)
+        .then((summary) => {
+          const actor = { userId: account.id ?? '', name: userProfile.name };
+          const occurredAt = new Date().toISOString();
+          const addedMembers = summary.members.filter((m) => userIds.includes(m.id));
+          const addedNames = addedMembers
+            .map((m) => m.displayName?.trim() || m.identifier)
+            .join(', ');
+
+          realtime.upsertRoom(summary);
+          realtime.appendSystemMessages(
+            conversationId,
+            addedMembers.map((m) =>
+              createGroupMessage(conversationId, {
+                type: 'member-added',
+                actor,
+                member: { userId: m.id, name: m.displayName?.trim() || m.identifier },
+                occurredAt,
+              }),
+            ),
+          );
+          setMeetingNotice(
+            addedNames
+              ? `Đã thêm ${addedNames} vào nhóm "${summary.name ?? 'nhóm'}".`
+              : 'Đã thêm thành viên vào nhóm.',
+          );
+        })
+        .catch((err: unknown) => {
+          setMeetingNotice(
+            err instanceof Error ? err.message : 'Không thể thêm thành viên vào nhóm.',
+          );
+        });
+      return true;
+    }
     const group = getOwnedGroup(conversationId);
     if (!group) return false;
     const existingIds = new Set(group.members.map((member) => member.userId));
@@ -1033,6 +1160,22 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   }
 
   function handleLeaveGroup(conversationId: string): boolean {
+    if (isRealtimeRoom(conversationId)) {
+      const controller = new AbortController();
+      const roomName = realtime.rooms.find((room) => room.id === conversationId)?.name ?? 'nhóm';
+      leaveGroupConversation(toServerId(conversationId), controller.signal)
+        .then(() => {
+          realtime.removeRoom(conversationId);
+          setGroupManagerState(null);
+          setMobileDetailsOpen(false);
+          setMeetingNotice(`${userProfile.name} đã rời nhóm "${roomName}".`);
+        })
+        .catch((err: unknown) => {
+          setMeetingNotice(err instanceof Error ? err.message : 'Không thể rời nhóm chat.');
+        });
+      return true;
+    }
+
     const current = latestWorkspace.current;
     const conversation = current.conversations.find(
       (item) => item.id === conversationId && item.isGroup,
@@ -1686,13 +1829,14 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
                   members={currentMembers}
                   files={currentFiles}
                   canManageGroup={canManageGroup}
+                  canAddMembers={canManageGroup || canAddRealtimeMembers}
                   isBlocked={isSelectedBlocked}
                   onClose={() => {
                     const setOpen = compactLayout ? setMobileDetailsOpen : setPanelOpen;
                     setOpen(false);
                   }}
                   onOpenGroupManager={(tab) => {
-                    if (tab === 'members' || canManageGroup) {
+                    if (tab === 'members' || canManageGroup || (tab === 'add' && canAddRealtimeMembers)) {
                       setGroupManagerState({ conversationId: selectedConversation.id, tab });
                     }
                   }}
@@ -1883,6 +2027,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
 
       <NewDirectChatDialog
         open={newChatOpen}
+        useApiUsers={Boolean(account.id)}
         existingDirectUserIds={existingDirectUserIds}
         onOpenChange={setNewChatOpen}
         onSelectUser={handleStartDirectChat}
@@ -1891,6 +2036,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
 
       <CreateGroupDialog
         open={createGroupOpen}
+        useApiUsers={Boolean(account.id)}
         onOpenChange={setCreateGroupOpen}
         onCreateGroup={handleCreateGroup}
       />
@@ -1902,6 +2048,8 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
           conversation={selectedConversation}
           members={currentMembers}
           canManageGroup={canManageGroup}
+          canAddMembers={canManageGroup || canAddRealtimeMembers}
+          useApiUsers={Boolean(realtimeRoom)}
           onClose={() => setGroupManagerState(null)}
           onAddMembers={(userIds) => handleAddMembers(groupManagerState.conversationId, userIds)}
           onRemoveMember={(memberId) => handleRemoveMember(groupManagerState.conversationId, memberId)}

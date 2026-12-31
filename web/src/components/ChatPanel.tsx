@@ -33,8 +33,8 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { describeGroupEvent, matchesMemberSearch } from '@/data/groupMembership';
-import { toServerId } from '@/data/realtimeRooms';
 import { saveFileWithPicker } from '@/lib/download';
+import { toServerId } from '@/services/conversations';
 import {
   downloadAttachment,
   fetchAttachmentPreviewUrl,
@@ -584,6 +584,8 @@ export function ChatPanel({
   const [uploadTasks, setUploadTasks] = useState<
     { id: string; conversationId: string; fileName: string; size: string; progress: number; controller: AbortController }[]
   >([]);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [replyState, setReplyState] = useState<{
     conversationId: string;
     ref: MessageReplyRef;
@@ -1032,6 +1034,9 @@ export function ChatPanel({
           })
           .catch((err: unknown) => {
             setUploadTasks((prev) => prev.filter((task) => task.id !== taskId));
+            if (index === 0 && text && !draftRef.current.trim()) {
+              onDraftChange(text);
+            }
             if (err instanceof DOMException && err.name === 'AbortError') return;
             setUploadError(
               err instanceof Error ? err.message : `Tải tệp "${item.fileName}" thất bại.`,
@@ -1114,9 +1119,8 @@ export function ChatPanel({
           </button>
           <button
             type="button"
-            className={`icon disabled:cursor-not-allowed disabled:opacity-40${panelOpen ? ' active' : ''}`}
-            title={realtime ? LOCKED_TITLE : panelOpen ? 'Ẩn thông tin nhóm' : 'Hiện thông tin nhóm'}
-            disabled={Boolean(realtime)}
+            className={`icon${panelOpen ? ' active' : ''}`}
+            title={panelOpen ? 'Ẩn thông tin nhóm' : 'Hiện thông tin nhóm'}
             aria-label="Ẩn/hiện thông tin nhóm"
             aria-expanded={panelOpen}
             onClick={onTogglePanel}
