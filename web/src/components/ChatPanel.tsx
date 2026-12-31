@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -32,7 +33,14 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { describeGroupEvent, matchesMemberSearch } from '@/data/groupMembership';
+import { toServerId } from '@/data/realtimeRooms';
 import { saveFileWithPicker } from '@/lib/download';
+import {
+  downloadAttachment,
+  fetchAttachmentPreviewUrl,
+  uploadAttachment,
+  validateRealtimeFile,
+} from '@/services/attachments';
 import {
   CURRENT_USER_ID,
   type AttachmentItem,
@@ -212,28 +220,71 @@ function renderMessageText(text: string, isMine: boolean, searchQuery = '') {
   });
 }
 
-function triggerDownload(fileName: string, url?: string, fallbackInfo?: string) {
-  void saveFileWithPicker(fileName, url, fallbackInfo);
+function triggerDownload(
+  attachment: AttachmentItem,
+  onError?: (message: string) => void,
+) {
+  if (attachment.attachmentId) {
+    void downloadAttachment(attachment.attachmentId, attachment.fileName, attachment.size).catch(
+      (err: unknown) => {
+        onError?.(err instanceof Error ? err.message : 'Không thể tải tệp xuống.');
+      },
+    );
+    return;
+  }
+  void saveFileWithPicker(attachment.fileName, attachment.previewUrl, attachment.size);
+}
+
+function useResolvedPreviewUrl(attachment: AttachmentItem): string | undefined {
+  const [fetchedUrl, setFetchedUrl] = useState<string | undefined>(undefined);
+  const attachmentId = attachment.attachmentId;
+  const shouldFetch =
+    attachment.kind === 'picture' && !attachment.previewUrl && Boolean(attachmentId);
+
+  useEffect(() => {
+    if (!shouldFetch || !attachmentId) return;
+    let active = true;
+    fetchAttachmentPreviewUrl(attachmentId)
+      .then((url) => {
+        if (active) setFetchedUrl(url);
+      })
+      .catch(() => {
+        // Ignore preview fetch failure; user can still download
+      });
+    return () => {
+      active = false;
+    };
+  }, [attachmentId, shouldFetch]);
+
+  return attachment.previewUrl ?? fetchedUrl;
 }
 
 function AttachmentView({
   attachment,
   onPreviewImage,
+  onDownloadError,
 }: {
   attachment: AttachmentItem;
   onPreviewImage: (attachment: AttachmentItem) => void;
+  onDownloadError?: (message: string) => void;
 }) {
-  if (attachment.kind === 'picture' && attachment.previewUrl) {
+  const resolvedPreviewUrl = useResolvedPreviewUrl(attachment);
+
+  if (attachment.kind === 'picture' && resolvedPreviewUrl) {
+    const previewAttachment =
+      resolvedPreviewUrl === attachment.previewUrl
+        ? attachment
+        : { ...attachment, previewUrl: resolvedPreviewUrl };
     return (
       <div className="max-w-[320px] overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-sm">
         <button
           type="button"
-          onClick={() => onPreviewImage(attachment)}
+          onClick={() => onPreviewImage(previewAttachment)}
           aria-label={`Xem toàn màn hình ảnh ${attachment.fileName}`}
           className="group/img relative block w-full cursor-pointer overflow-hidden bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line"
         >
           <img
-            src={attachment.previewUrl}
+            src={resolvedPreviewUrl}
             alt={attachment.fileName}
             className="max-h-64 w-full object-cover transition-transform duration-200 group-hover/img:scale-[1.02] motion-reduce:transition-none"
           />
@@ -252,7 +303,7 @@ function AttachmentView({
           <span className="shrink-0 text-muted-foreground">{attachment.size}</span>
           <button
             type="button"
-            onClick={() => triggerDownload(attachment.fileName, attachment.previewUrl, attachment.size)}
+            onClick={() => triggerDownload(previewAttachment, onDownloadError)}
             title="Tải ảnh xuống"
             aria-label={`Tải ảnh ${attachment.fileName}`}
             className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-uth-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line dark:hover:text-uth-mint"
@@ -279,7 +330,7 @@ function AttachmentView({
           <span className="shrink-0 text-muted-foreground">{attachment.size}</span>
           <button
             type="button"
-            onClick={() => triggerDownload(attachment.fileName, attachment.previewUrl, attachment.size)}
+            onClick={() => triggerDownload(attachment, onDownloadError)}
             title="Tải video xuống"
             aria-label={`Tải video ${attachment.fileName}`}
             className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-uth-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line dark:hover:text-uth-mint"
@@ -302,7 +353,7 @@ function AttachmentView({
           <span className="shrink-0 text-muted-foreground">{attachment.size}</span>
           <button
             type="button"
-            onClick={() => triggerDownload(attachment.fileName, attachment.previewUrl, attachment.size)}
+            onClick={() => triggerDownload(attachment, onDownloadError)}
             title="Tải âm thanh xuống"
             aria-label={`Tải âm thanh ${attachment.fileName}`}
             className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-uth-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line dark:hover:text-uth-mint"
@@ -339,7 +390,7 @@ function AttachmentView({
       </span>
       <button
         type="button"
-        onClick={() => triggerDownload(attachment.fileName, attachment.previewUrl, attachment.size)}
+        onClick={() => triggerDownload(attachment, onDownloadError)}
         className="icon shrink-0 cursor-pointer text-muted-foreground hover:text-uth-deep dark:hover:text-uth-mint"
         title="Tải tệp xuống"
         aria-label={`Tải tệp ${attachment.fileName}`}
@@ -530,6 +581,9 @@ export function ChatPanel({
     conversationId: string;
     items: AttachmentItem[];
   } | null>(null);
+  const [uploadTasks, setUploadTasks] = useState<
+    { id: string; conversationId: string; fileName: string; size: string; progress: number; controller: AbortController }[]
+  >([]);
   const [replyState, setReplyState] = useState<{
     conversationId: string;
     ref: MessageReplyRef;
@@ -843,7 +897,30 @@ export function ChatPanel({
 
     event.preventDefault();
     if (realtime) {
-      setUploadError('Phòng này chưa hỗ trợ gửi tệp.');
+      const err = validateRealtimeFile(pastedFile);
+      if (err) {
+        setUploadError(err);
+        return;
+      }
+      if (currentImageCount >= MAX_IMAGES_PER_SEND) {
+        setUploadError(`Chỉ được tải lên tối đa ${MAX_IMAGES_PER_SEND} ảnh mỗi lần gửi.`);
+        return;
+      }
+      setUploadError('');
+      const targetConversationId = conversationId;
+      setPendingAttachments((prev) => ({
+        conversationId: targetConversationId,
+        items: [
+          ...(prev && prev.conversationId === targetConversationId ? prev.items : []),
+          {
+            kind: 'picture',
+            fileName: handleScreenshotFilename(pastedFile),
+            size: formatPastedSize(pastedFile.size),
+            previewUrl: URL.createObjectURL(pastedFile),
+            file: pastedFile,
+          },
+        ],
+      }));
       return;
     }
     if (pastedFile.size > MAX_FILE_SIZE_BYTES) {
@@ -903,6 +980,65 @@ export function ChatPanel({
         setUploadError(rejected);
         return;
       }
+    } else if (realtime) {
+      const targetConversationId = conversationId;
+      const serverId = toServerId(targetConversationId);
+      const itemsToUpload = [...activeAttachments];
+      const replyRef = activeReply ?? undefined;
+
+      scrollToLatest();
+      onDraftChange('');
+      setPendingAttachments(null);
+      setReplyState(null);
+      setEditingIndex(null);
+      setUploadError('');
+
+      itemsToUpload.forEach((item, index) => {
+        const file = item.file;
+        if (!file) {
+          onSendMessage(index === 0 ? text : '', item, index === 0 ? replyRef : undefined);
+          return;
+        }
+        const taskId = `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`;
+        const controller = new AbortController();
+        setUploadTasks((prev) => [
+          ...prev,
+          {
+            id: taskId,
+            conversationId: targetConversationId,
+            fileName: item.fileName,
+            size: item.size,
+            progress: 0,
+            controller,
+          },
+        ]);
+
+        void uploadAttachment(serverId, file, {
+          signal: controller.signal,
+          onProgress: (percent) => {
+            setUploadTasks((prev) =>
+              prev.map((task) => (task.id === taskId ? { ...task, progress: percent } : task)),
+            );
+          },
+        })
+          .then((uploaded) => {
+            setUploadTasks((prev) => prev.filter((task) => task.id !== taskId));
+            const sentError = onSendMessage(
+              index === 0 ? text : '',
+              { ...item, attachmentId: uploaded.id },
+              index === 0 ? replyRef : undefined,
+            );
+            if (sentError) setUploadError(sentError);
+          })
+          .catch((err: unknown) => {
+            setUploadTasks((prev) => prev.filter((task) => task.id !== taskId));
+            if (err instanceof DOMException && err.name === 'AbortError') return;
+            setUploadError(
+              err instanceof Error ? err.message : `Tải tệp "${item.fileName}" thất bại.`,
+            );
+          });
+      });
+      return;
     } else {
       activeAttachments.forEach((item, index) => {
         onSendMessage(index === 0 ? text : '', item, index === 0 ? (activeReply ?? undefined) : undefined);
@@ -1282,6 +1418,7 @@ export function ChatPanel({
                             <AttachmentView
                               attachment={msg.attachment}
                               onPreviewImage={setLightboxImage}
+                              onDownloadError={setUploadError}
                             />
                           )}
                         </>
@@ -1386,6 +1523,7 @@ export function ChatPanel({
                             <AttachmentView
                               attachment={msg.attachment}
                               onPreviewImage={setLightboxImage}
+                              onDownloadError={setUploadError}
                             />
                           )}
                         </>
@@ -1454,6 +1592,44 @@ export function ChatPanel({
         </div>
       )}
 
+      {uploadTasks.filter((t) => t.conversationId === conversationId).length > 0 && (
+        <div className="mx-3 mb-1.5 space-y-1.5">
+          {uploadTasks
+            .filter((t) => t.conversationId === conversationId)
+            .map((task) => (
+              <div
+                key={task.id}
+                className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-sm"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-foreground" title={task.fileName}>
+                      Đang tải lên: {task.fileName}
+                    </span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {task.size} · {task.progress}%
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-uth-deep transition-all duration-150 dark:bg-uth-mint"
+                      style={{ width: `${task.progress}%` }}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => task.controller.abort()}
+                  aria-label={`Hủy tải lên ${task.fileName}`}
+                  className="shrink-0 cursor-pointer rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-destructive transition-colors hover:bg-destructive/10"
+                >
+                  Hủy
+                </button>
+              </div>
+            ))}
+        </div>
+      )}
+
       {uploadError && (
         <div
           role="alert"
@@ -1492,23 +1668,12 @@ export function ChatPanel({
         </div>
       ) : (
         <form className="composer" onSubmit={handleSubmit}>
-          {realtime ? (
-            <button
-              type="button"
-              disabled
-              title={LOCKED_TITLE}
-              aria-label="Đính kèm (chưa hỗ trợ ở phòng này)"
-              className="inline-flex h-10 w-10 cursor-not-allowed items-center justify-center rounded-full text-foreground opacity-40"
-            >
-              <Plus className="h-5 w-5" aria-hidden="true" />
-            </button>
-          ) : (
-            <AttachmentMenu
-              currentImageCount={currentImageCount}
-              onSelectAttachments={appendAttachments}
-              onValidationError={setUploadError}
-            />
-          )}
+          <AttachmentMenu
+            currentImageCount={currentImageCount}
+            realtimeMode={Boolean(realtime)}
+            onSelectAttachments={appendAttachments}
+            onValidationError={setUploadError}
+          />
           <div className="field">
             <input
               ref={composerInputRef}
@@ -1758,11 +1923,7 @@ export function ChatPanel({
               <button
                 type="button"
                 onClick={() =>
-                  triggerDownload(
-                    lightboxImage.fileName,
-                    lightboxImage.previewUrl,
-                    lightboxImage.size,
-                  )
+                  triggerDownload(lightboxImage, setUploadError)
                 }
                 className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-uth-deep px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-uth-deeper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line"
               >

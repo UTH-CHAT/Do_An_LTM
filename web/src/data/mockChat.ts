@@ -42,10 +42,12 @@ export interface ConversationItem {
 export type AttachmentKind = 'word' | 'picture' | 'pdf' | 'video' | 'audio' | 'file';
 
 export interface AttachmentItem {
+  attachmentId?: string;
   kind: AttachmentKind;
   fileName: string;
   size: string;
   previewUrl?: string;
+  file?: File;
 }
 
 export interface MessageReaction {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatMessage, ConversationItem } from '@/data/mockChat';
+import type { AttachmentItem, ChatMessage, ConversationItem } from '@/data/mockChat';
 import {
   describeSender,
   getRealtimeRooms,
@@ -14,6 +14,10 @@ import {
   mergeMessages,
   sortTimeline,
 } from '@/lib/messageTimeline';
+import {
+  encodeAttachmentMessage,
+  parseAttachmentMessage,
+} from '@/services/attachments';
 import { fetchConversationReadStates } from '@/services/conversations';
 import type { AuthenticatedAccount } from '@/services/login';
 import {
@@ -60,6 +64,7 @@ function toStoredMessage(
   stored: IncomingMessage & { seq?: string },
 ): ChatMessage {
   const mine = stored.senderId === account.id;
+  const parsed = parseAttachmentMessage(stored.text);
   return {
     id: stored.messageId,
     conversationId: toRoomId(stored.conversationId),
@@ -69,7 +74,8 @@ function toStoredMessage(
       : describeSender(account, stored.conversationId, stored.senderId)),
     time: formatTime(stored.sentAt),
     sentAt: stored.sentAt,
-    text: stored.text,
+    text: parsed.text,
+    ...(parsed.attachment ? { attachment: parsed.attachment } : {}),
     seq: stored.seq,
   };
 }
@@ -367,11 +373,19 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   }
 
   /** Trả về lý do nếu không gửi được; khi đó nháp phải được giữ nguyên. */
-  function send(roomId: string, text: string): string | null {
-    const invalid = validateRealtimeText(text);
+  function send(roomId: string, text: string, attachment?: AttachmentItem): string | null {
+    const wireText = attachment?.attachmentId
+      ? encodeAttachmentMessage(text, {
+          id: attachment.attachmentId,
+          fileName: attachment.fileName,
+          contentType: attachment.file?.type || 'application/octet-stream',
+          size: attachment.file?.size ?? 0,
+        })
+      : text;
+    const invalid = validateRealtimeText(wireText);
     if (invalid) return invalid;
     const messageId = createUuid();
-    if (!transmit(messageId, roomId, text)) return NOT_READY_MESSAGE;
+    if (!transmit(messageId, roomId, wireText)) return NOT_READY_MESSAGE;
     const sentAt = new Date().toISOString();
     const message: ChatMessage = {
       id: messageId,
@@ -380,6 +394,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
       time: formatTime(sentAt),
       sentAt,
       text,
+      ...(attachment ? { attachment } : {}),
       delivery: { state: 'sending' },
     };
     setMessagesByRoom((all) => ({ ...all, [roomId]: mergeMessages(all[roomId] ?? [], [message]) }));
@@ -454,7 +469,12 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           ...room,
           unread: unread[room.id] || undefined,
           ...(last && {
-            preview: `${last.mine ? 'Bạn' : last.senderName}: ${last.text}`,
+            preview: `${last.mine ? 'Bạn' : last.senderName}: ${
+              last.text ||
+              (last.attachment
+                ? `[${last.attachment.kind === 'picture' ? 'Ảnh' : 'Tệp'}] ${last.attachment.fileName}`
+                : '')
+            }`,
             time: last.sentAt ? formatListTime(last.sentAt) : last.time,
           }),
         };
