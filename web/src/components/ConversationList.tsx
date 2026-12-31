@@ -7,7 +7,7 @@ import {
   type ConversationItem,
   type DirectoryUser,
 } from '@/data/mockChat';
-import { isRealtimeRoom } from '@/data/realtimeRooms';
+import { isRealtimeRoom } from '@/services/conversations';
 import { cn } from '@/lib/utils';
 import { AvatarBadge } from './AvatarBadge';
 import { Icon } from './Icons';

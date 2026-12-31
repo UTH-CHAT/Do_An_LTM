@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Camera, Check, Loader2, Search, Users, X } from 'lucide-react';
 import { AvatarBadge } from '@/components/AvatarBadge';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +16,11 @@ import { directoryUsers, type DirectoryUser } from '@/data/mockChat';
 import { MAX_GROUP_MEMBERS } from '@/data/groupMembership';
 import { useDebounce } from '@/hooks/useDebounce';
 import { cn } from '@/lib/utils';
+import {
+  getInitialsFromName,
+  pickAvatarKind,
+  searchUsers,
+} from '@/services/conversations';
 
 export interface CreateGroupPayload {
   name: string;
@@ -26,12 +31,14 @@ export interface CreateGroupPayload {
 
 export interface CreateGroupDialogProps {
   open: boolean;
+  useApiUsers?: boolean;
   onOpenChange: (open: boolean) => void;
   onCreateGroup: (payload: CreateGroupPayload) => void;
 }
 
 export function CreateGroupDialog({
   open,
+  useApiUsers = false,
   onOpenChange,
   onCreateGroup,
 }: CreateGroupDialogProps) {
@@ -40,18 +47,59 @@ export function CreateGroupDialog({
   const [avatarUrl, setAvatarUrl] = useState<string | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedApiMap, setSelectedApiMap] = useState<Record<string, DirectoryUser>>({});
+  const [apiUsers, setApiUsers] = useState<DirectoryUser[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const debouncedSearch = useDebounce(search, 180);
+  const debouncedSearch = useDebounce(search, 200);
+
+  useEffect(() => {
+    if (!useApiUsers || !open) return;
+    const trimmed = debouncedSearch.trim();
+    if (trimmed.length < 2) {
+      setApiUsers([]);
+      return;
+    }
+    const controller = new AbortController();
+    searchUsers(trimmed, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        const mapped = items.map((item) => ({
+          id: item.id,
+          name: item.displayName || item.identifier,
+          initials: getInitialsFromName(item.displayName || item.identifier),
+          avatarKind: pickAvatarKind(item.id),
+          title: 'Sinh viên',
+          studentCode: item.identifier,
+          email: item.identifier,
+          department: 'UTH',
+          status: 'online' as const,
+        }));
+        setApiUsers(mapped);
+        setSelectedApiMap((prev) => {
+          const next = { ...prev };
+          for (const user of mapped) next[user.id] = user;
+          return next;
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setApiUsers([]);
+      });
+    return () => controller.abort();
+  }, [debouncedSearch, open, useApiUsers]);
 
   const selectedUsers = useMemo(
-    () => directoryUsers.filter((user) => selectedIds.includes(user.id)),
-    [selectedIds],
+    () =>
+      useApiUsers
+        ? selectedIds.map((id) => selectedApiMap[id]).filter((u): u is DirectoryUser => Boolean(u))
+        : directoryUsers.filter((user) => selectedIds.includes(user.id)),
+    [selectedApiMap, selectedIds, useApiUsers],
   );
 
   const filteredUsers = useMemo(() => {
+    if (useApiUsers) return apiUsers;
     const q = debouncedSearch.trim().toLowerCase();
     if (!q) return directoryUsers;
     return directoryUsers.filter((user) =>
@@ -59,7 +107,7 @@ export function CreateGroupDialog({
         .toLowerCase()
         .includes(q),
     );
-  }, [debouncedSearch]);
+  }, [apiUsers, debouncedSearch, useApiUsers]);
 
   function resetForm() {
     setName('');
@@ -67,6 +115,8 @@ export function CreateGroupDialog({
     setAvatarUrl(undefined);
     setSearch('');
     setSelectedIds([]);
+    setSelectedApiMap({});
+    setApiUsers([]);
     setError(null);
     setSubmitting(false);
   }

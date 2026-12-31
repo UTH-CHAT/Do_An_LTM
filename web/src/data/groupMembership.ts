@@ -47,7 +47,9 @@ export function createLocalId(): string {
 export function describeGroupEvent(event: GroupMembershipEvent) {
   switch (event.type) {
     case 'member-added':
-      return { actor: event.actor.name, action: ' đã thêm ', ending: ' vào nhóm.' };
+      return event.actor.name
+        ? { actor: event.actor.name, action: ' đã thêm ', ending: ' vào nhóm.' }
+        : { actor: '', action: 'Đã thêm ', ending: ' vào nhóm.' };
     case 'member-removed':
       return { actor: event.actor.name, action: ' đã xóa ', ending: ' khỏi nhóm.' };
     case 'invite-joined':

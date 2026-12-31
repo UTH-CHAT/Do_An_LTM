@@ -978,9 +978,8 @@ export function ChatPanel({
           </button>
           <button
             type="button"
-            className={`icon disabled:cursor-not-allowed disabled:opacity-40${panelOpen ? ' active' : ''}`}
-            title={realtime ? LOCKED_TITLE : panelOpen ? 'Ẩn thông tin nhóm' : 'Hiện thông tin nhóm'}
-            disabled={Boolean(realtime)}
+            className={`icon${panelOpen ? ' active' : ''}`}
+            title={panelOpen ? 'Ẩn thông tin nhóm' : 'Hiện thông tin nhóm'}
             aria-label="Ẩn/hiện thông tin nhóm"
             aria-expanded={panelOpen}
             onClick={onTogglePanel}
