@@ -954,6 +954,65 @@
       "response": []
     },
     {
+      "name": "TC30 - Sync Access Denied",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Outsider cannot sync messages - 403\", function () {",
+              "    pm.response.to.have.status(403);",
+              "});",
+              "",
+              "pm.test(\"Access denied error code\", function () {",
+              "    pm.expect(pm.response.json().code).to.eql(\"ACCESS_DENIED\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{accessTokenC}}",
+              "type": "string"
+            }
+          ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/conversations/101/messages/sync?afterCursor={{syncCursor}}&limit=2",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "conversations",
+            "101",
+            "messages",
+            "sync"
+          ],
+          "query": [
+            {
+              "key": "afterCursor",
+              "value": "{{syncCursor}}"
+            },
+            {
+              "key": "limit",
+              "value": "2"
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
       "name": "TC29 - Sync Page 2",
       "event": [
         {
