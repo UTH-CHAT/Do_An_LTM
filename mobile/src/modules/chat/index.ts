@@ -36,7 +36,12 @@ export {
   type DirectoryUser,
 } from './CreateGroupScreen';
 export {
+  NewDirectChatScreen,
+  type NewDirectChatScreenProps,
+} from './NewDirectChatScreen';
+export {
   createGroupConversation,
+  createOrGetDirectConversation,
   searchUsers,
   type ApiDirectoryUser,
   type CreateGroupConversationInput,

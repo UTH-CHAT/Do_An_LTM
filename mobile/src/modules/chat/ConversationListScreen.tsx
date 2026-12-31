@@ -23,6 +23,7 @@ export interface ConversationListScreenProps {
   conversations: ConversationSummary[];
   onSelectConversation: (conversation: ConversationSummary) => void;
   onCreateGroup?: () => void;
+  onNewDirectChat?: () => void;
   onBack?: () => void;
   subtitle?: string;
   headerRight?: ReactNode;
@@ -45,6 +46,7 @@ export function ConversationListScreen({
   conversations,
   onSelectConversation,
   onCreateGroup,
+  onNewDirectChat,
   onBack,
   subtitle,
   headerRight,
@@ -209,6 +211,17 @@ export function ConversationListScreen({
                 {subtitle ?? 'UTH CHAT'}
               </Text>
             </View>
+            {onNewDirectChat ? (
+              <Pressable
+                testID="conversations-new-direct-chat-button"
+                accessibilityRole="button"
+                accessibilityLabel="Tin nhắn mới"
+                onPress={onNewDirectChat}
+                style={({ pressed }) => [styles.backButton, pressed && styles.buttonPressed]}
+              >
+                <Ionicons name="person-add-outline" size={20} color={chatPalette.primaryDeep} />
+              </Pressable>
+            ) : null}
             {onCreateGroup ? (
               <Pressable
                 testID="conversations-create-group-button"

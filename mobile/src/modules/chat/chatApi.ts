@@ -5,7 +5,8 @@ import type { CurrentUser } from '@/types/contracts';
 import { SEQ_PATTERN, compareSeq } from './messageTimeline';
 
 /**
- * REST client cho API danh sách phòng (`W3-BE-01`) và lịch sử tin nhắn (`W3-BE-02`).
+ * REST client cho API danh sách phòng (`W3-BE-01`), lịch sử tin nhắn (`W3-BE-02`)
+ * và tìm kiếm / tạo phòng (`W3-BE-07`).
  * Bám sát `docs/contracts/openapi.yaml` trên `dev/backend`.
  */
 
@@ -368,7 +369,6 @@ export interface SearchUsersOptions {
   bearerToken: string;
   limit?: number;
 }
-
 export async function searchUsers(
   query: string,
   options: SearchUsersOptions,
@@ -449,4 +449,34 @@ export async function createGroupConversation(
   }
 
   return created;
+}
+
+/**
+ * Tạo mới hoặc lấy lại phòng chat 1-1 (`W3-BE-07`: `POST /api/v1/conversations/direct`).
+ * Server trả về 200 nếu phòng đã tồn tại, 201 nếu tạo mới (cùng cấu trúc ApiConversationItem).
+ */
+export async function createOrGetDirectConversation(
+  targetUserId: string,
+  bearerToken: string,
+): Promise<ApiConversationItem> {
+ 
+  const response = await apiRequest<unknown>('/conversations/direct', {
+    method: 'POST',
+    bearerToken,
+    body: {
+      targetUserId: targetUserId.trim(),
+    },
+  });
+
+  const conversation = parseConversationItem(response.data);
+  if (!conversation) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: 'Dữ liệu phòng chat 1-1 không đúng định dạng.',
+    });
+  }
+
+  return conversation;
 }

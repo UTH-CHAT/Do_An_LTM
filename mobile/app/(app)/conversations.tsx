@@ -62,6 +62,7 @@ export default function ConversationsRoute() {
           }}
           onReconnect={reconnect}
           onCreateGroup={() => router.push('/(app)/create-group')}
+          onNewDirectChat={() => router.push('/(app)/new-direct-chat')}
           onSelectConversation={(conversation) => {
             markConversationRead(conversation.id);
             router.push({
