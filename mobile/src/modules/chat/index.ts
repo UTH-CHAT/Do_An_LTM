@@ -43,8 +43,10 @@ export {
   createGroupConversation,
   createOrGetDirectConversation,
   searchUsers,
+  syncConversationMessages,
   type ApiDirectoryUser,
   type CreateGroupConversationInput,
+  type SyncConversationMessagesOptions,
 } from './chatApi';
 export {
   InAppNotificationBanner,

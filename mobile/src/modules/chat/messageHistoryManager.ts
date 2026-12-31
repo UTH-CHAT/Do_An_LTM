@@ -1,11 +1,17 @@
 import { AppApiError } from '@/services/api/errors';
 
-import { fetchConversationMessages, type ApiMessageItem, type ApiMessagePage } from './chatApi';
+import {
+  fetchConversationMessages,
+  syncConversationMessages,
+  type ApiMessageItem,
+  type ApiMessagePage,
+} from './chatApi';
 import { compareSeq } from './messageTimeline';
 
 /**
- * Quản lý tải và phân trang lịch sử tin nhắn theo từng phòng chat (W3-IOS-02).
- * Đồng bộ cơ chế single-flight & catch-up từ `web/src/services/messageHistory.ts` (PR #77).
+ * Quản lý tải, phân trang lịch sử (`W3-IOS-02`) và đồng bộ tin nhắn bị lỡ sau reconnect (`W3-IOS-11`).
+ * Đồng bộ cơ chế single-flight & catch-up từ `web/src/services/messageHistory.ts` (PR #77)
+ * và API tăng dần `W3-BE-04` (`GET /conversations/{id}/messages/sync`, PR #112).
  */
 
 export const HISTORY_PAGE_SIZE = 50;
@@ -49,6 +55,8 @@ export interface MessageHistoryHandlers {
 export interface CreateMessageHistoryManagerOptions {
   getAccessToken: () => string | null;
   handlers: MessageHistoryHandlers;
+  pageSize?: number;
+  maxCatchUpPages?: number;
 }
 
 export interface MessageHistoryManager {
@@ -67,12 +75,21 @@ interface RoomCursorState {
   wantsOlder: boolean;
   /** `seq` lớn nhất đã đồng bộ từ lịch sử. `'0'` nghĩa là chưa có tin lịch sử nào. */
   syncedSeq: string;
+  /** Con trỏ đồng bộ tăng dần dùng cho `GET /conversations/{id}/messages/sync` (`W3-BE-04`). */
+  resumeCursor: string | null;
   olderCursor: string | null;
   latestError: string | null;
   olderError: string | null;
 }
 
 type FailureKind = 'auth' | 'denied' | 'cursor-reset' | 'other';
+
+function isCursorResetError(error: unknown): boolean {
+  return (
+    error instanceof AppApiError &&
+    (error.code === 'CURSOR_RESET_REQUIRED' || error.status === 409)
+  );
+}
 
 function classifyError(error: unknown, task: 'latest' | 'older'): FailureKind {
   if (!(error instanceof AppApiError)) return 'other';
@@ -91,8 +108,12 @@ function classifyError(error: unknown, task: 'latest' | 'older'): FailureKind {
 export function createMessageHistoryManager({
   getAccessToken,
   handlers,
+  pageSize = HISTORY_PAGE_SIZE,
+  maxCatchUpPages = MAX_CATCH_UP_PAGES,
 }: CreateMessageHistoryManagerOptions): MessageHistoryManager {
   let stopped = false;
+  const effectivePageSize = Math.max(1, Math.min(100, Math.floor(pageSize)));
+  const effectiveMaxCatchUpPages = Math.max(1, Math.floor(maxCatchUpPages));
   const rooms = new Map<string, RoomCursorState>();
 
   function getOrCreateRoom(conversationId: string): RoomCursorState {
@@ -105,6 +126,7 @@ export function createMessageHistoryManager({
         wantsLatest: false,
         wantsOlder: false,
         syncedSeq: '0',
+        resumeCursor: null,
         olderCursor: null,
         latestError: null,
         olderError: null,
@@ -138,19 +160,42 @@ export function createMessageHistoryManager({
 
     return fetchConversationMessages(roomId, {
       bearerToken,
-      limit: HISTORY_PAGE_SIZE,
+      limit: effectivePageSize,
       beforeCursor,
     });
   }
 
-  async function loadLatest(room: RoomCursorState) {
+  async function fetchSyncPage(roomId: string, afterCursor: string): Promise<ApiMessagePage> {
+    const bearerToken = getAccessToken();
+    if (!bearerToken) {
+      throw new AppApiError({
+        kind: 'http',
+        status: 401,
+        code: 'AUTH_TOKEN_INVALID',
+        message: 'Phiên đăng nhập đã hết hiệu lực.',
+      });
+    }
+
+    return syncConversationMessages(roomId, {
+      bearerToken,
+      afterCursor,
+      limit: effectivePageSize,
+    });
+  }
+
+  async function loadLatestFromHistory(room: RoomCursorState, forceStartsOver: boolean) {
     const messages: ApiMessageItem[] = [];
     let cursor: string | null = null;
-    let startsOver = !room.loaded;
+    let firstPageResumeCursor: string | null = null;
+    let startsOver = !room.loaded || forceStartsOver;
 
     for (let pages = 1; ; pages += 1) {
       const page = await fetchPage(room.id, cursor);
       if (stopped) return;
+
+      if (pages === 1) {
+        firstPageResumeCursor = page.resumeCursor ?? null;
+      }
 
       messages.unshift(...page.items);
       cursor = page.nextCursor;
@@ -161,7 +206,7 @@ export function createMessageHistoryManager({
         break;
       }
 
-      if (pages === MAX_CATCH_UP_PAGES) {
+      if (pages === effectiveMaxCatchUpPages) {
         startsOver = true;
         break;
       }
@@ -173,12 +218,80 @@ export function createMessageHistoryManager({
       room.olderError = null;
     }
 
+    if (firstPageResumeCursor) {
+      room.resumeCursor = firstPageResumeCursor;
+    }
+
     const newest = messages[messages.length - 1];
     if (newest && compareSeq(newest.seq, room.syncedSeq) > 0) {
       room.syncedSeq = newest.seq;
     }
 
     handlers.onMessages(room.id, messages, startsOver && cursor !== null);
+  }
+
+  async function syncLatest(room: RoomCursorState) {
+    const initialCursor = room.resumeCursor;
+    if (!initialCursor) {
+      await loadLatestFromHistory(room, false);
+      return;
+    }
+
+    const messages: ApiMessageItem[] = [];
+    let cursor: string = initialCursor;
+    let nextResumeCursor: string | null = null;
+
+    try {
+      for (let pages = 1; ; pages += 1) {
+        const page = await fetchSyncPage(room.id, cursor);
+        if (stopped) return;
+
+        messages.push(...page.items);
+
+        if (!page.nextCursor) {
+          nextResumeCursor = page.resumeCursor ?? null;
+          break;
+        }
+
+        if (pages === effectiveMaxCatchUpPages) {
+          // Lỡ quá nhiều trang tin: bỏ cursor sync và tải lại trang mới nhất từ /messages.
+          room.resumeCursor = null;
+          await loadLatestFromHistory(room, true);
+          return;
+        }
+
+        cursor = page.nextCursor;
+      }
+    } catch (error) {
+      if (stopped) return;
+      if (isCursorResetError(error)) {
+        room.resumeCursor = null;
+        await loadLatestFromHistory(room, true);
+        return;
+      }
+      throw error;
+    }
+
+    if (nextResumeCursor) {
+      room.resumeCursor = nextResumeCursor;
+    }
+
+    const newest = messages[messages.length - 1];
+    if (newest && compareSeq(newest.seq, room.syncedSeq) > 0) {
+      room.syncedSeq = newest.seq;
+    }
+
+    if (messages.length > 0) {
+      handlers.onMessages(room.id, messages, false);
+    }
+  }
+
+  async function loadLatest(room: RoomCursorState) {
+    if (room.loaded && room.resumeCursor !== null) {
+      await syncLatest(room);
+      return;
+    }
+    await loadLatestFromHistory(room, false);
   }
 
   async function loadOlder(room: RoomCursorState) {
@@ -200,6 +313,7 @@ export function createMessageHistoryManager({
       room.loaded = false;
       room.wantsOlder = false;
       room.syncedSeq = '0';
+      room.resumeCursor = null;
       room.olderCursor = null;
       room.olderError = null;
       room.latestError = 'Bạn không có quyền xem tin nhắn của phòng này.';

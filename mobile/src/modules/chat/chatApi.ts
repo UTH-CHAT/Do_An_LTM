@@ -1,12 +1,12 @@
-import { apiRequest } from '@/services/api/client';
+import { apiRequest, type ApiResponse } from '@/services/api/client';
 import { AppApiError } from '@/services/api/errors';
 import type { CurrentUser } from '@/types/contracts';
 
 import { SEQ_PATTERN, compareSeq } from './messageTimeline';
 
 /**
- * REST client cho API danh sách phòng (`W3-BE-01`), lịch sử tin nhắn (`W3-BE-02`)
- * và tìm kiếm / tạo phòng (`W3-BE-07`).
+ * REST client cho API danh sách phòng (`W3-BE-01`), lịch sử tin nhắn (`W3-BE-02`),
+ * đồng bộ tin nhắn bị lỡ (`W3-BE-04`) và tìm kiếm / tạo phòng (`W3-BE-07`).
  * Bám sát `docs/contracts/openapi.yaml` trên `dev/backend`.
  */
 
@@ -52,6 +52,7 @@ export interface ApiMessagePage {
 const DEFAULT_HISTORY_LIMIT = 50;
 const MIN_HISTORY_LIMIT = 1;
 const MAX_HISTORY_LIMIT = 100;
+const MAX_CURSOR_LENGTH = 2048;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -206,6 +207,67 @@ export async function fetchConversations(bearerToken: string): Promise<ApiConver
   return items;
 }
 
+function parseMessagePage(
+  response: ApiResponse<unknown>,
+  conversationId: string,
+  errorMessage: string,
+): ApiMessagePage {
+  if (!isRecord(response.data) || !Array.isArray(response.data.items)) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: errorMessage,
+    });
+  }
+
+  const items: ApiMessageItem[] = [];
+  for (const rawItem of response.data.items) {
+    const item = parseMessageItem(rawItem, conversationId);
+    if (!item) {
+      throw new AppApiError({
+        kind: 'invalid_response',
+        status: response.status,
+        requestId: response.requestId,
+        message: errorMessage,
+      });
+    }
+    items.push(item);
+  }
+
+  const nextCursor = response.data.nextCursor;
+  if (nextCursor !== null && !isNonEmptyString(nextCursor)) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: errorMessage,
+    });
+  }
+
+  // Backend trả `resumeCursor: null` ở trang lịch sử cũ (`beforeCursor != null`)
+  // và ở trang giữa của `/messages/sync` khi còn `nextCursor`.
+  const resumeCursor = response.data.resumeCursor;
+  if (
+    resumeCursor !== undefined &&
+    resumeCursor !== null &&
+    !isNonEmptyString(resumeCursor)
+  ) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: errorMessage,
+    });
+  }
+
+  return {
+    items,
+    nextCursor,
+    ...(typeof resumeCursor === 'string' ? { resumeCursor } : {}),
+  };
+}
+
 export interface FetchConversationMessagesOptions {
   bearerToken: string;
   limit?: number;
@@ -228,54 +290,51 @@ export async function fetchConversationMessages(
     bearerToken: options.bearerToken,
   });
 
-  if (!isRecord(response.data) || !Array.isArray(response.data.items)) {
+  return parseMessagePage(
+    response,
+    conversationId,
+    'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
+  );
+}
+
+export interface SyncConversationMessagesOptions {
+  bearerToken: string;
+  afterCursor: string;
+  limit?: number;
+}
+
+/**
+ * Đồng bộ tin nhắn tăng dần sau mốc `afterCursor` (`W3-BE-04`:
+ * `GET /api/v1/conversations/{conversationId}/messages/sync`).
+ */
+export async function syncConversationMessages(
+  conversationId: string,
+  options: SyncConversationMessagesOptions,
+): Promise<ApiMessagePage> {
+  const afterCursor = options.afterCursor.trim();
+  if (!afterCursor || afterCursor.length > MAX_CURSOR_LENGTH) {
     throw new AppApiError({
-      kind: 'invalid_response',
-      status: response.status,
-      requestId: response.requestId,
-      message: 'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
+      kind: 'http',
+      status: 400,
+      code: 'INVALID_REQUEST',
+      message: 'Con trỏ đồng bộ không hợp lệ.',
     });
   }
 
-  const items: ApiMessageItem[] = [];
-  for (const rawItem of response.data.items) {
-    const item = parseMessageItem(rawItem, conversationId);
-    if (!item) {
-      throw new AppApiError({
-        kind: 'invalid_response',
-        status: response.status,
-        requestId: response.requestId,
-        message: 'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
-      });
-    }
-    items.push(item);
-  }
+  const limit = clampHistoryLimit(options.limit);
+  const path =
+    `/conversations/${encodeURIComponent(conversationId)}/messages/sync` +
+    `?afterCursor=${encodeURIComponent(afterCursor)}&limit=${encodeURIComponent(String(limit))}`;
+  const response = await apiRequest<unknown>(path, {
+    method: 'GET',
+    bearerToken: options.bearerToken,
+  });
 
-  const nextCursor = response.data.nextCursor;
-  if (nextCursor !== null && !isNonEmptyString(nextCursor)) {
-    throw new AppApiError({
-      kind: 'invalid_response',
-      status: response.status,
-      requestId: response.requestId,
-      message: 'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
-    });
-  }
-
-  const resumeCursor = response.data.resumeCursor;
-  if (resumeCursor !== undefined && typeof resumeCursor !== 'string') {
-    throw new AppApiError({
-      kind: 'invalid_response',
-      status: response.status,
-      requestId: response.requestId,
-      message: 'Dữ liệu lịch sử tin nhắn không đúng định dạng.',
-    });
-  }
-
-  return {
-    items,
-    nextCursor,
-    ...(typeof resumeCursor === 'string' ? { resumeCursor } : {}),
-  };
+  return parseMessagePage(
+    response,
+    conversationId,
+    'Dữ liệu đồng bộ tin nhắn không đúng định dạng.',
+  );
 }
 
 export function resolveConversationDisplayName(
