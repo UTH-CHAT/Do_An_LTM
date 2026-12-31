@@ -272,3 +272,20 @@ Nếu báo `Could not resolve host` hoặc lỗi 530/1016: link mới có thể 
 - Lỗi trả ra ngoài phải dùng mã trong `ErrorCode` (khớp contract). Cần mã mới thì sửa contract trước.
 - Không ghi mật khẩu, JWT secret vào code hay file cấu hình được commit. Giá trị bí mật chỉ nằm trong `.env` hoặc biến môi trường.
 - Mỗi task một nhánh `feat/<mã-task>-<mô-tả>` tạo từ `dev/backend`, mở PR vào `dev/backend`. Trước khi mở PR chạy `.\mvnw verify` phải đạt.
+### `GET /api/v1/conversations/{conversationId}/messages/sync`
+Đồng bộ tin nhắn tăng dần của hội thoại sau khi reconnect (**W3-BE-04**).
+
+- **Path params:**
+  - `conversationId`: ID hội thoại.
+- **Query params:**
+  - `afterCursor` (bắt buộc): cursor lấy từ `nextCursor` hoặc `resumeCursor` của lần đồng bộ trước.
+  - `limit` (tùy chọn): số lượng tin tối đa mỗi trang.
+- **Response `200 OK`:**
+  - `items`: danh sách tin nhắn mới theo thứ tự tăng dần.
+  - `nextCursor`: con trỏ để lấy trang tiếp theo (nếu còn).
+  - `resumeCursor`: con trỏ dùng để tiếp tục đồng bộ sau trang cuối.
+  - `hasMore`: cờ báo còn dữ liệu hay không.
+- **Lỗi:**
+  - `400`: tham số không hợp lệ.
+  - `401` / `403`: chưa xác thực hoặc không có quyền truy cập hội thoại.
+  - `409` (`CursorResetRequired`): cursor sai, hết hạn, lệch hội thoại hoặc snapshot không còn khả dụng.

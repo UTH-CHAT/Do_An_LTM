@@ -1,15 +1,19 @@
 package vn.edu.uth.chat.messaging;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,6 +87,12 @@ class MessageSyncTests {
 		}
 	}
 
+	private static Message mockMessage(long seq) {
+		Message msg = mock(Message.class);
+		when(msg.getSeq()).thenReturn(seq);
+		return msg;
+	}
+
 	@Test
 	void sync_blankCursor_returns400() {
 		when(users.isActive(1L)).thenReturn(true);
@@ -122,7 +132,8 @@ class MessageSyncTests {
 		when(users.isActive(1L)).thenReturn(true);
 		when(conversations.isMember(10L, 1L)).thenReturn(true);
 		when(messages.findLatestSeq(10L)).thenReturn(Optional.of(5L));
-		when(messages.findByConversationIdAndSeqGreaterThanOrderBySeqAsc(eq(10L), eq(5L), any(Limit.class)))
+		when(messages.findByConversationIdAndSeqGreaterThanOrderBySeqAsc(
+				eq(10L), eq(5L), eq(Limit.of(51))))
 				.thenReturn(List.of());
 
 		String syncCursor = cursors.encode(new MessageCursor(Direction.SYNC, 1L, 10L, 5L, 5L));
@@ -132,5 +143,51 @@ class MessageSyncTests {
 		assertEquals(0, page.items().size());
 		assertNull(page.nextCursor());
 		assertNotNull(page.resumeCursor());
+	}
+
+	@Test
+	void sync_missedThreeMessagesWithLimitTwo_returnsTwoPagesWithoutDuplicates() {
+		when(users.isActive(1L)).thenReturn(true);
+		when(conversations.isMember(10L, 1L)).thenReturn(true);
+		when(messages.findLatestSeq(10L)).thenReturn(Optional.of(8L));
+
+		Message msg6 = mockMessage(6L);
+		Message msg7 = mockMessage(7L);
+		Message msg8 = mockMessage(8L);
+
+		// Service gọi Limit.of(limit + 1) = Limit.of(3) để phát hiện hasMore
+		when(messages.findByConversationIdAndSeqGreaterThanOrderBySeqAsc(
+				eq(10L), eq(5L), eq(Limit.of(3))))
+				.thenReturn(List.of(msg6, msg7, msg8));
+		when(messages.findByConversationIdAndSeqGreaterThanOrderBySeqAsc(
+				eq(10L), eq(7L), eq(Limit.of(3))))
+				.thenReturn(List.of(msg8));
+
+		String syncCursor = cursors.encode(new MessageCursor(Direction.SYNC, 1L, 10L, 5L, 5L));
+
+		// Trang 1: trả 2 tin + nextCursor
+		ConversationMessagePage page1 = controller.sync(authUser1, "10", "2", syncCursor).getBody();
+		assertNotNull(page1);
+		assertEquals(2, page1.items().size());
+		assertNotNull(page1.nextCursor());
+		assertFalse(page1.nextCursor().isBlank());
+		assertNull(page1.resumeCursor());
+
+		// Trang 2: trả 1 tin + resumeCursor
+		ConversationMessagePage page2 = controller.sync(authUser1, "10", "2", page1.nextCursor()).getBody();
+		assertNotNull(page2);
+		assertEquals(1, page2.items().size());
+		assertNull(page2.nextCursor());
+		assertNotNull(page2.resumeCursor());
+		assertFalse(page2.resumeCursor().isBlank());
+
+		// Kiểm tra không trùng lặp
+		List<ConversationMessage> combined = new ArrayList<>();
+		combined.addAll(page1.items());
+		combined.addAll(page2.items());
+		Set<ConversationMessage> uniqueItems = new HashSet<>(combined);
+
+		assertEquals(3, combined.size());
+		assertEquals(3, uniqueItems.size());
 	}
 }
