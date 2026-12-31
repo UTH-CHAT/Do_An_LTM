@@ -620,7 +620,9 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           ...room,
           unread: unread[room.id] || undefined,
           ...(last && {
-            preview: `${last.mine ? 'Bạn' : last.senderName}: ${last.text}`,
+            preview: last.groupEvent
+              ? last.text
+              : `${last.mine ? 'Bạn' : last.senderName}: ${last.text}`,
             time: last.sentAt ? formatListTime(last.sentAt) : last.time,
           }),
         };
