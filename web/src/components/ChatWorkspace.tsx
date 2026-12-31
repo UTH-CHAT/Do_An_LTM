@@ -29,6 +29,7 @@ import {
 import { useRealtimeChat } from '@/hooks/useRealtimeChat';
 import { INITIAL_HISTORY_STATE } from '@/services/messageHistory';
 import type { AuthenticatedAccount } from '@/services/login';
+import { archiveChatAttachment, StorageUnavailableError, type StoredFile } from '@/services/files';
 import {
   AVATAR_ACCEPT,
   getCurrentProfile,
@@ -40,6 +41,7 @@ import {
 } from '@/services/profile';
 import { CallModal, type CallMode } from './chat/CallModal';
 import { ContactsPanel } from './contacts/ContactsPanel';
+import { FilesPage } from './files/FilesPage';
 import { MeetingReminderBar } from './meetings/MeetingReminderBar';
 import { MeetingsPanel, type InstantMeetingOptions } from './meetings/MeetingsPanel';
 import { type ScheduleMeetingFormValues } from './meetings/ScheduleMeetingDialog';
@@ -182,6 +184,8 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   const { conversations, messagesByConv, membersByConv, filesByConv, selectedId } = workspace;
   // Phòng thật tách hẳn khỏi `workspace`: không lưu localStorage, không đồng bộ giữa các tab.
   const realtime = useRealtimeChat(account);
+  // Kho tệp trên máy tách theo tài khoản; tài khoản demo không có id từ backend.
+  const fileOwnerId = account.id ?? `demo:${account.identifier}`;
   const realtimeRoom = realtime.selectedRoom;
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -193,6 +197,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     }
   });
   const [activeTab, setActiveTab] = useState<NavTab>(initialFriendEmail ? 'contacts' : 'chat');
+  const [focusSource, setFocusSource] = useState<StoredFile | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>(() =>
     searchParams.get('filter') === 'group' ? 'group' : 'all',
@@ -541,6 +546,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   }
 
   function selectConversation(id: string) {
+    setFocusSource(null);
     if (isRealtimeRoom(id)) {
       realtime.select(id);
       setGroupManagerState(null);
@@ -586,7 +592,11 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     attachment?: AttachmentItem,
     replyTo?: MessageReplyRef,
   ): string | null {
-    if (realtimeRoom) return realtime.send(realtimeRoom.id, text, attachment);
+    if (realtimeRoom) {
+      const rejected = realtime.send(realtimeRoom.id, text, attachment);
+      if (!rejected && attachment) archiveSentAttachment(attachment, realtimeRoom.id, null);
+      return rejected;
+    }
     const current = latestWorkspace.current;
     const conversationId = selectedConversation.id;
     const time = getCurrentTime();
@@ -633,7 +643,63 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
       ),
       filesByConv: nextFilesByConv,
     });
+    if (attachment) archiveSentAttachment(attachment, conversationId, newMsg.id);
     return null;
+  }
+
+  /**
+   * Lưu bản sao xuống ổ cứng cho trang Tệp, sau khi tin đã gửi; lỗi lưu không ảnh hưởng việc gửi.
+   * Phòng thật được nhận diện bằng `attachmentId` do backend cấp, phòng cục bộ bằng id tin nhắn.
+   */
+  function archiveSentAttachment(
+    attachment: AttachmentItem,
+    conversationId: string,
+    localMessageId: string | null,
+  ) {
+    const source = attachment.file ?? attachment.previewUrl;
+    const sourceId = localMessageId ?? attachment.attachmentId;
+    if (!source || !sourceId) return;
+    archiveChatAttachment(fileOwnerId, attachment.fileName, source, {
+      conversationId,
+      messageId: sourceId,
+    }).catch((error: unknown) => {
+      // Không có kho tệp thì bỏ qua, tin nhắn đã gửi bình thường.
+      if (error instanceof StorageUnavailableError) return;
+      const reason = error instanceof Error ? ` ${error.message}` : '';
+      setMeetingNotice(`Chưa lưu được "${attachment.fileName}" vào mục Tệp.${reason}`);
+    });
+  }
+
+  function findSourceMessage(file: StoredFile): ChatMessage | undefined {
+    if (!file.conversationId || !file.messageId) return undefined;
+    if (isRealtimeRoom(file.conversationId)) {
+      return realtime.messagesByRoom[file.conversationId]?.find(
+        (message) => message.attachment?.attachmentId === file.messageId,
+      );
+    }
+    return messagesByConv[file.conversationId]?.find(
+      (message) => message.id === file.messageId
+        && !message.deletedForUserIds?.includes(CURRENT_USER_ID),
+    );
+  }
+
+  function hasSourceMessage(file: StoredFile): boolean {
+    if (!file.conversationId || !file.messageId) return false;
+    // Lịch sử phòng thật tải theo trang, nên chỉ cần còn ở trong phòng là mở được.
+    return isRealtimeRoom(file.conversationId)
+      ? realtime.rooms.some((room) => room.id === file.conversationId)
+      : conversations.some((item) => item.id === file.conversationId)
+        && Boolean(findSourceMessage(file));
+  }
+
+  function openSourceMessage(file: StoredFile) {
+    if (!file.conversationId || !hasSourceMessage(file)) return;
+    selectConversation(file.conversationId);
+    setFocusSource(file);
+    if (!findSourceMessage(file)) {
+      setMeetingNotice('Nếu chưa thấy tệp, hãy cuộn lên để tải tin nhắn cũ hơn.');
+    }
+    setActiveTab('chat');
   }
 
   function handleTogglePinConversation(conversationId: string) {
@@ -1816,6 +1882,10 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
                 onUnblock={() => handleToggleBlockConversation(selectedConversation.id)}
                 scrollPositions={scrollPositions.current}
                 visible={!showingConversationList}
+                focusMessageId={focusSource?.conversationId === selectedConversation.id
+                  ? findSourceMessage(focusSource)?.id
+                  : null}
+                onFocusMessageHandled={() => setFocusSource(null)}
                 onShowConversations={compactLayout ? () => {
                   setMobileDetailsOpen(false);
                   setMobileListOpen(true);
@@ -1922,16 +1992,13 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
         <CalendarPanel events={visibleEvents} groups={calendarGroups} now={meetingNow}
           onCreate={(day) => openCalendarDialog({ day })} onOpen={(id) => openCalendarDialog({ id })} />
       ) : (
-        <section className="placeholder-panel">
-          <div className="placeholder-card">
-            <Icon name="settings" size={32} />
-            <h2>Mục đang phát triển</h2>
-            <p>
-              Phân hệ này hiện đang chờ tích hợp theo lộ trình đồ án. Bạn hãy chọn mục{' '}
-              <strong>Trò chuyện</strong> ở thanh bên trái để sử dụng giao diện chat chính.
-            </p>
-          </div>
-        </section>
+        <FilesPage
+          key={fileOwnerId}
+          ownerId={fileOwnerId}
+          hasSourceMessage={hasSourceMessage}
+          onOpenSource={openSourceMessage}
+          onNotify={setMeetingNotice}
+        />
       )}
 
       {calendarDialog && ('day' in calendarDialog ? (

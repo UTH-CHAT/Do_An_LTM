@@ -1,11 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileStoragePlugin } from './server/fileStoragePlugin.mjs';
 
 const backendTarget = process.env.VITE_BACKEND_URL || 'http://localhost:8080';
 const wsTarget = backendTarget.replace(/^http/, 'ws');
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), fileStoragePlugin()],
   resolve: {
     alias: {
       '@': '/src',
