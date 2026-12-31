@@ -16,6 +16,8 @@ tags:
     description: Hồ sơ của người dùng đang đăng nhập.
   - name: Conversations
     description: Danh sách phòng chat của người dùng đang đăng nhập.
+  - name: Attachments
+    description: Tải lên và tải xuống tệp đính kèm trong hội thoại.
 paths:
   /api/v1/users/search:
     get:
@@ -93,6 +95,130 @@ paths:
           description: Blank group name or invalid/missing user ID
         '401':
           description: Unauthorized
+
+  /api/v1/conversations/{conversationId}/attachments:
+    post:
+      operationId: uploadAttachment
+      tags:
+        - Attachments
+      summary: Tải tệp đính kèm lên hội thoại
+      description: >-
+        Nhận multipart/form-data với trường file, kiểm tra quyền thành viên và chính sách tệp.
+        Trả Cache-Control: no-store.
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Tải tệp thành công.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentMetadataResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConversationAccessDenied"
+        "413":
+          description: Kích thước tệp vượt quá giới hạn cho phép.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+
+  /api/v1/attachments/{attachmentId}/download:
+    get:
+      operationId: downloadAttachment
+      tags:
+        - Attachments
+      summary: Tải xuống tệp đính kèm
+      description: >-
+        Kiểm tra xác thực và quyền truy cập hội thoại, trả luồng nhị phân kèm
+        Cache-Control: no-store, Content-Disposition và X-Content-Filename-UTF8.
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: attachmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+      responses:
+        "200":
+          description: Luồng dữ liệu tệp đính kèm.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Content-Disposition:
+              schema:
+                type: string
+            X-Content-Filename-UTF8:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConversationAccessDenied"
+        "404":
+          description: Không tìm thấy tệp đính kèm.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
 
   /api/v1/conversations/{id}/members:
     post:
@@ -1133,7 +1259,7 @@ components:
                 message: Đã vượt giới hạn yêu cầu. Vui lòng thử lại sau.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
     UnsupportedMedia:
-      description: Content-Type của yêu cầu JSON không phải application/json.
+      description: Định dạng dữ liệu hoặc tệp không được hỗ trợ.
       headers:
         X-Request-Id:
           $ref: "#/components/headers/RequestId"
@@ -1152,7 +1278,7 @@ components:
             UNSUPPORTED_MEDIA_TYPE:
               value:
                 code: UNSUPPORTED_MEDIA_TYPE
-                message: Yêu cầu này phải dùng application/json.
+                message: Định dạng không được hỗ trợ.
                 requestId: 35967563-c6a6-4683-bf4d-0de488d7069e
     Maintenance:
       description: Tạm dừng tác vụ trong chế độ bảo trì. Retry-After tính theo giây nếu có ước lượng hữu ích.
@@ -1649,6 +1775,30 @@ components:
         requestId:
           type: string
           format: uuid
+    AttachmentMetadataResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - fileName
+        - contentType
+        - size
+      properties:
+        id:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        contentType:
+          type: string
+          minLength: 1
+          maxLength: 255
+        size:
+          type: integer
+          format: int64
+          minimum: 0
     WebLoginResponse:
       type: object
       additionalProperties: false
