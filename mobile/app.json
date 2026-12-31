@@ -36,7 +36,8 @@
           "photosPermission": "UTH CHAT cần quyền truy cập thư viện ảnh để bạn chọn và gửi ảnh trong cuộc trò chuyện.",
           "cameraPermission": "UTH CHAT cần quyền máy ảnh để bạn chụp và gửi ảnh trong cuộc trò chuyện."
         }
-      ]
+      ],
+      "expo-sharing"
     ]
   }
 }

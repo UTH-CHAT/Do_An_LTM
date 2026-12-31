@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -39,6 +40,7 @@ import {
 } from './attachmentUpload';
 import { ChatImageBubble } from './ChatImageBubble';
 import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
+import { pickDocumentFile, type PickedDocument } from './fileAttachment';
 import { captureImageFromCamera, pickImageFromLibrary } from './imagePicker';
 import type { RoomHistoryState } from './messageHistoryManager';
 import { formatMessageTime, getConversationSubtitle } from './messageTimeline';
@@ -63,6 +65,7 @@ export interface ChatScreenProps {
 
 const LOAD_OLDER_THRESHOLD_PX = 80;
 const SCROLL_BOTTOM_BUTTON_THRESHOLD_PX = 120;
+const MAX_DOC_BYTES = 50 * 1024 * 1024;
 
 function getDateKey(value?: string | number | Date): string {
   if (!value) return '';
@@ -100,10 +103,11 @@ interface ImageUploadState {
 }
 
 /**
- * Màn hình chat (`W2-IOS-03` / `W3-IOS-02` / `W3-IOS-08` / `W3-IOS-12`).
+ * Màn hình chat (`W2-IOS-03` / `W3-IOS-02` / `W3-IOS-08` / `W3-IOS-12` / `W3-IOS-13`).
  * Hỗ trợ gửi nhận realtime STOMP 1.2, tải lịch sử phân trang khi kéo lên,
- * chia tin theo ngày, nhấn giữ để sao chép, nút cuộn về tin mới nhất
- * và gửi ảnh từ thư viện / máy ảnh kèm thanh tiến trình tải lên.
+ * chia tin theo ngày, nhấn giữ để sao chép, nút cuộn về tin mới nhất,
+ * gửi ảnh từ thư viện / máy ảnh kèm thanh tiến trình tải lên
+ * và chọn/xem thử tệp đính kèm PDF, DOCX, XLSX (tối đa 50 MB).
  */
 export function ChatScreen({
   conversation,
@@ -128,6 +132,7 @@ export function ChatScreen({
   const [pickerSheetVisible, setPickerSheetVisible] = useState(false);
   const [viewerImageUri, setViewerImageUri] = useState<string | null>(null);
   const [imageUpload, setImageUpload] = useState<ImageUploadState | null>(null);
+  const [selectedDoc, setSelectedDoc] = useState<PickedDocument | null>(null);
 
   const listRef = useRef<FlatList<ChatMessageItem>>(null);
   const listHeightRef = useRef(0);
@@ -154,8 +159,48 @@ export function ChatScreen({
   const isRealtimeDisconnected =
     isOffline || (realtimeStatus !== undefined && realtimeStatus !== 'ready');
   const isUploadingImage = imageUpload?.status === 'uploading';
-  const canSend = draft.trim().length > 0 && !isRealtimeDisconnected;
+  const canSend = (draft.trim().length > 0 || selectedDoc !== null) && !isRealtimeDisconnected;
   const canPickImage = !isRealtimeDisconnected && !isUploadingImage;
+
+  const handlePickDocument = useCallback(async () => {
+    try {
+      const doc = await pickDocumentFile();
+      if (!doc) return;
+
+      if (doc.size && doc.size > MAX_DOC_BYTES) {
+        setComposerError('Chỉ hỗ trợ tài liệu PDF, DOCX, XLSX tối đa 50 MB.');
+        return;
+      }
+
+      setComposerError(null);
+      setSelectedDoc(doc);
+    } catch (err) {
+      Alert.alert(
+        'Không thể chọn tệp',
+        err instanceof Error ? err.message : 'Vui lòng thử lại.',
+      );
+    }
+  }, []);
+
+  const handlePreviewSelectedDoc = useCallback(async () => {
+    if (!selectedDoc) return;
+    try {
+      const canShare = await Sharing.isAvailableAsync();
+      if (!canShare) {
+        Alert.alert('Không hỗ trợ', 'Thiết bị không hỗ trợ mở/chia sẻ tệp.');
+        return;
+      }
+      await Sharing.shareAsync(selectedDoc.uri, {
+        mimeType: selectedDoc.mimeType,
+        dialogTitle: selectedDoc.name,
+      });
+    } catch (err) {
+      Alert.alert(
+        'Không thể mở tệp',
+        err instanceof Error ? err.message : 'Vui lòng thử lại.',
+      );
+    }
+  }, [selectedDoc]);
 
   const scrollToBottom = useCallback((animated: boolean) => {
     const list = listRef.current;
@@ -390,6 +435,7 @@ export function ChatScreen({
       uploadAbortRef.current = null;
     }
     setImageUpload(null);
+    setSelectedDoc(null);
     setPickerSheetVisible(false);
     setViewerImageUri(null);
     setShowScrollToBottom(false);
@@ -436,21 +482,32 @@ export function ChatScreen({
 
   function handleSend() {
     const text = draft.trim();
-    if (!text) return;
+    if (!text && !selectedDoc) return;
     if (isRealtimeDisconnected) {
       setComposerError('Chưa kết nối được tới máy chủ. Tin nhắn chưa được gửi.');
       return;
     }
+
+    const docPrefix = selectedDoc
+      ? `📎 ${selectedDoc.name}${
+          selectedDoc.size
+            ? ` (${(selectedDoc.size / (1024 * 1024)).toFixed(2)} MB)`
+            : ''
+        }`
+      : '';
+    const outgoingText = docPrefix && text ? `${docPrefix}\n${text}` : docPrefix || text;
+
     shouldStickToBottomRef.current = true;
     forceBottomOnNextResizeRef.current = true;
     setShowScrollToBottom(false);
-    const sendError = onSendMessage(text);
+    const sendError = onSendMessage(outgoingText);
     if (typeof sendError === 'string' && sendError.length > 0) {
       setComposerError(sendError);
       return;
     }
     setComposerError(null);
     setDraft('');
+    setSelectedDoc(null);
   }
 
   function handleListLayout(event: LayoutChangeEvent) {
@@ -856,7 +913,44 @@ export function ChatScreen({
           </View>
         ) : null}
 
+        {selectedDoc ? (
+          <View testID="chat-selected-doc" style={styles.selectedDocBar}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Xem thử tệp ${selectedDoc.name}`}
+              onPress={() => {
+                void handlePreviewSelectedDoc();
+              }}
+              style={styles.selectedDocInfo}
+            >
+              <Ionicons name="document-text-outline" size={18} color={chatPalette.primary} />
+              <Text style={styles.selectedDocName} numberOfLines={1}>
+                {selectedDoc.name}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Bỏ chọn tệp"
+              onPress={() => setSelectedDoc(null)}
+              hitSlop={8}
+            >
+              <Ionicons name="close-circle" size={18} color={chatPalette.inkMuted} />
+            </Pressable>
+          </View>
+        ) : null}
+
         <View style={styles.composer}>
+          <Pressable
+            testID="chat-attach-button"
+            accessibilityRole="button"
+            accessibilityLabel="Đính kèm tệp PDF, DOCX, XLSX"
+            onPress={() => {
+              void handlePickDocument();
+            }}
+            style={({ pressed }) => [styles.attachButton, pressed && styles.backPressed]}
+          >
+            <Ionicons name="attach" size={22} color={chatPalette.inkSecondary} />
+          </Pressable>
           <Pressable
             testID="chat-image-picker-button"
             accessibilityRole="button"
@@ -1205,6 +1299,39 @@ const styles = StyleSheet.create({
     fontSize: typography.caption,
     color: '#991B1B',
   },
+  selectedDocBar: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    backgroundColor: chatPalette.surfaceTint,
+    borderTopWidth: 1,
+    borderTopColor: chatPalette.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+  },
+  selectedDocInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+  },
+  selectedDocName: {
+    flex: 1,
+    fontSize: typography.caption,
+    fontWeight: '600',
+    color: chatPalette.ink,
+  },
+  attachButton: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: chatPalette.surfaceTint,
+  },
   messagesContent: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
@@ -1239,7 +1366,7 @@ const styles = StyleSheet.create({
   composer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 6,
     flexShrink: 0,
     backgroundColor: chatPalette.surface,
     paddingHorizontal: spacing.md,
@@ -1277,8 +1404,8 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   imagePickerButton: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: radius.pill,
     backgroundColor: chatPalette.surfaceTint,
     alignItems: 'center',
