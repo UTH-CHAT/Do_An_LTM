@@ -88,6 +88,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   const enabled = Boolean(account.id);
 
   const [serverSummaries, setServerSummaries] = useState<ConversationSummary[]>([]);
+  const [roomsError, setRoomsError] = useState<string | null>(null);
   const [roomsVersion, setRoomsVersion] = useState(0);
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   const [messagesByRoom, setMessagesByRoom] = useState<MessagesByRoom>({});
@@ -107,6 +108,14 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   const baseRooms = useMemo<ConversationItem[]>(
     () => serverSummaries.map((summary) => toConversationItem(summary, account)),
     [account, serverSummaries],
+  );
+  const roomIdsKey = useMemo(
+    () =>
+      serverSummaries
+        .map((summary) => toRoomId(summary.id))
+        .sort()
+        .join(','),
+    [serverSummaries],
   );
 
   const connectionRef = useRef<RealtimeConnection | null>(null);
@@ -248,7 +257,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
                 events.push(
                   createGroupMessage(roomId, {
                     type: 'member-added',
-                    actor: { userId: added.id, name },
+                    actor: { userId: '', name: '' },
                     member: { userId: added.id, name },
                     occurredAt,
                   }),
@@ -262,6 +271,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           prevMembersSnapshotRef.current[roomId] = item.members;
         }
 
+        setRoomsError(null);
         setServerSummaries(items);
         if (Object.keys(systemEventsByRoom).length > 0) {
           setMessagesByRoom((all) => {
@@ -283,8 +293,11 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           return next;
         });
       })
-      .catch(() => {
-        // Giữ danh sách hiện có khi lỗi mạng tạm thời.
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setRoomsError(
+          err instanceof Error ? err.message : 'Không thể tải danh sách phòng chat.',
+        );
       });
     return () => controller.abort();
   }, [enabled, roomsVersion]);
@@ -302,6 +315,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
 
   useEffect(() => {
     if (!enabled) return;
+    const currentRoomIds = roomIdsKey ? roomIdsKey.split(',') : [];
     const ackTimers = ackTimersRef.current;
     /** Phòng vừa bị từ chối quyền đọc. Bỏ qua tin tới muộn cho đến khi đọc lại được lịch sử. */
     const deniedRoomIds = new Set<string>();
@@ -343,7 +357,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
     }
 
     const history = openMessageHistory(
-      baseRooms.map((room) => toServerId(room.id)),
+      currentRoomIds.map(toServerId),
       {
         onMessages(conversationId, items, startsOver) {
           const roomId = toRoomId(conversationId);
@@ -479,7 +493,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
       ackTimers.forEach((timer) => window.clearTimeout(timer));
       ackTimers.clear();
     };
-  }, [account, applyPeerReadSeq, baseRooms, confirmStored, enabled, markRoomRead, refreshRooms, settle]);
+  }, [account, applyPeerReadSeq, confirmStored, enabled, markRoomRead, refreshRooms, roomIdsKey, settle]);
 
   /** Gửi một lần với requestId mới. Trả về false nếu kết nối chưa sẵn sàng. */
   function transmit(messageId: string, roomId: string, text: string): boolean {
@@ -617,6 +631,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   return {
     status,
     rooms,
+    roomsError,
     totalUnread,
     membersByRoom,
     selectedRoom: rooms.find((room) => room.id === selectedId) ?? null,

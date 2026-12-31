@@ -519,6 +519,10 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     setChatVisible(isChatThreadVisible);
   }, [isChatThreadVisible, setChatVisible]);
 
+  useEffect(() => {
+    if (realtime.roomsError) setMeetingNotice(realtime.roomsError);
+  }, [realtime.roomsError]);
+
   const showingDetails = activeTab === 'chat'
     && !profileOpen
     && !securityOpen
