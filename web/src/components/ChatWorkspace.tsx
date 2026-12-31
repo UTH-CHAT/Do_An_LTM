@@ -586,7 +586,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     attachment?: AttachmentItem,
     replyTo?: MessageReplyRef,
   ): string | null {
-    if (realtimeRoom) return realtime.send(realtimeRoom.id, text);
+    if (realtimeRoom) return realtime.send(realtimeRoom.id, text, attachment);
     const current = latestWorkspace.current;
     const conversationId = selectedConversation.id;
     const time = getCurrentTime();

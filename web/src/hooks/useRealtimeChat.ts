@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createGroupMessage } from '@/data/groupMembership';
-import type { ChatMessage, ConversationItem } from '@/data/mockChat';
+import type { AttachmentItem, ChatMessage, ConversationItem } from '@/data/mockChat';
 import {
   describeSenderFromMembers,
   fetchConversations,
@@ -18,6 +18,10 @@ import {
   mergeMessages,
   sortTimeline,
 } from '@/lib/messageTimeline';
+import {
+  encodeAttachmentMessage,
+  parseAttachmentMessage,
+} from '@/services/attachments';
 import { fetchConversationReadStates } from '@/services/conversations';
 import type { AuthenticatedAccount } from '@/services/login';
 import {
@@ -66,6 +70,7 @@ function toStoredMessage(
 ): ChatMessage {
   const roomId = toRoomId(stored.conversationId);
   const mine = stored.senderId === account.id;
+  const parsed = parseAttachmentMessage(stored.text);
   return {
     id: stored.messageId,
     conversationId: roomId,
@@ -75,7 +80,8 @@ function toStoredMessage(
       : describeSenderFromMembers(membersByRoom[roomId], stored.senderId)),
     time: formatTime(stored.sentAt),
     sentAt: stored.sentAt,
-    text: stored.text,
+    text: parsed.text,
+    ...(parsed.attachment ? { attachment: parsed.attachment } : {}),
     seq: stored.seq,
   };
 }
@@ -533,11 +539,19 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   }
 
   /** Trả về lý do nếu không gửi được; khi đó nháp phải được giữ nguyên. */
-  function send(roomId: string, text: string): string | null {
-    const invalid = validateRealtimeText(text);
+  function send(roomId: string, text: string, attachment?: AttachmentItem): string | null {
+    const wireText = attachment?.attachmentId
+      ? encodeAttachmentMessage(text, {
+          id: attachment.attachmentId,
+          fileName: attachment.fileName,
+          contentType: attachment.file?.type || 'application/octet-stream',
+          size: attachment.file?.size ?? 0,
+        })
+      : text;
+    const invalid = validateRealtimeText(wireText);
     if (invalid) return invalid;
     const messageId = createUuid();
-    if (!transmit(messageId, roomId, text)) return NOT_READY_MESSAGE;
+    if (!transmit(messageId, roomId, wireText)) return NOT_READY_MESSAGE;
     const sentAt = new Date().toISOString();
     const message: ChatMessage = {
       id: messageId,
@@ -546,6 +560,7 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
       time: formatTime(sentAt),
       sentAt,
       text,
+      ...(attachment ? { attachment } : {}),
       delivery: { state: 'sending' },
     };
     setMessagesByRoom((all) => ({ ...all, [roomId]: mergeMessages(all[roomId] ?? [], [message]) }));
@@ -555,7 +570,15 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
   function retry(roomId: string, messageId: string) {
     const message = messagesByRoom[roomId]?.find((item) => item.id === messageId);
     if (message?.delivery?.state !== 'failed' || !message.delivery.retryable) return;
-    if (ackTimersRef.current.has(messageId) || !transmit(messageId, roomId, message.text)) return;
+    const wireText = message.attachment?.attachmentId
+      ? encodeAttachmentMessage(message.text, {
+          id: message.attachment.attachmentId,
+          fileName: message.attachment.fileName,
+          contentType: message.attachment.file?.type || 'application/octet-stream',
+          size: message.attachment.file?.size ?? 0,
+        })
+      : message.text;
+    if (ackTimersRef.current.has(messageId) || !transmit(messageId, roomId, wireText)) return;
     setMessagesByRoom((all) =>
       patchMessage(all, messageId, (item) =>
         item.delivery?.state === 'failed' ? { ...item, delivery: { state: 'sending' } } : item,
@@ -622,7 +645,14 @@ export function useRealtimeChat(account: AuthenticatedAccount) {
           ...(last && {
             preview: last.groupEvent
               ? last.text
-              : `${last.mine ? 'Bạn' : last.senderName}: ${last.text}`,
+              : `${last.mine ? 'Bạn' : last.senderName}: ${
+                  last.text ||
+                  (last.attachment
+                    ? last.attachment.kind === 'picture'
+                      ? '[Hình ảnh]'
+                      : `[Tệp] ${last.attachment.fileName}`
+                    : '')
+                }`,
             time: last.sentAt ? formatListTime(last.sentAt) : last.time,
           }),
         };

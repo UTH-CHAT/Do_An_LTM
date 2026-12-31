@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { FileText, Image, Mic, Plus, Video } from 'lucide-react';
 import type { AttachmentItem, AttachmentKind } from '@/data/mockChat';
 import { cn } from '@/lib/utils';
+import { validateRealtimeFile } from '@/services/attachments';
 
 export const MAX_IMAGES_PER_SEND = 40;
 export const MAX_FILE_SIZE_MB = 100;
@@ -9,6 +10,7 @@ export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 
 export interface AttachmentMenuProps {
   currentImageCount: number;
+  realtimeMode?: boolean;
   onSelectAttachments: (attachments: AttachmentItem[]) => void;
   onValidationError: (message: string) => void;
 }
@@ -73,6 +75,7 @@ const menuItems: {
 
 export function AttachmentMenu({
   currentImageCount,
+  realtimeMode = false,
   onSelectAttachments,
   onValidationError,
 }: AttachmentMenuProps) {
@@ -80,6 +83,26 @@ export function AttachmentMenu({
   const [activeOption, setActiveOption] = useState<(typeof menuItems)[number]>(menuItems[0]);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const visibleMenuItems = realtimeMode
+    ? [
+        {
+          id: 'image',
+          label: 'Gửi hình ảnh',
+          subtitle: 'Tối đa 20 MB · PNG, JPG, WebP, GIF',
+          accept: '.jpg,.jpeg,.png,.webp,.gif,image/jpeg,image/png,image/webp,image/gif',
+          fallbackKind: 'picture' as AttachmentKind,
+          icon: Image,
+        },
+        {
+          id: 'document',
+          label: 'Chọn tệp tài liệu',
+          subtitle: 'Tối đa 50 MB · PDF, DOCX, XLSX',
+          accept: '.pdf,.docx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          fallbackKind: 'file' as AttachmentKind,
+          icon: FileText,
+        },
+      ]
+    : menuItems;
 
   useEffect(() => {
     if (!open) return;
@@ -126,7 +149,13 @@ export function AttachmentMenu({
 
     for (const file of rawFiles) {
       const kind = detectKind(file, activeOption.fallbackKind);
-      if (file.size > MAX_FILE_SIZE_BYTES) {
+      if (realtimeMode) {
+        const err = validateRealtimeFile(file);
+        if (err) {
+          errors.push(err);
+          continue;
+        }
+      } else if (file.size > MAX_FILE_SIZE_BYTES) {
         errors.push(`Tệp "${file.name}" vượt quá giới hạn tối đa ${MAX_FILE_SIZE_MB} MB.`);
         continue;
       }
@@ -155,6 +184,16 @@ export function AttachmentMenu({
             const kind = detectKind(file, activeOption.fallbackKind);
             const originalName = file.webkitRelativePath || file.name;
             if (kind === 'picture') {
+              if (realtimeMode) {
+                resolve({
+                  kind,
+                  fileName: originalName,
+                  size: formatFileSize(file.size),
+                  previewUrl: URL.createObjectURL(file),
+                  file,
+                });
+                return;
+              }
               const reader = new FileReader();
               reader.onload = () => {
                 resolve({
@@ -165,6 +204,7 @@ export function AttachmentMenu({
                     typeof reader.result === 'string'
                       ? reader.result
                       : URL.createObjectURL(file),
+                  file,
                 });
               };
               reader.onerror = () => {
@@ -173,6 +213,7 @@ export function AttachmentMenu({
                   fileName: originalName,
                   size: formatFileSize(file.size),
                   previewUrl: URL.createObjectURL(file),
+                  file,
                 });
               };
               reader.readAsDataURL(file);
@@ -184,6 +225,7 @@ export function AttachmentMenu({
               fileName: originalName,
               size: formatFileSize(file.size),
               previewUrl: URL.createObjectURL(file),
+              file,
             });
           }),
       ),
@@ -234,7 +276,7 @@ export function AttachmentMenu({
             Đính kèm nội dung
           </p>
           <div className="space-y-1">
-            {menuItems.map((item) => {
+            {visibleMenuItems.map((item) => {
               const ItemIcon = item.icon;
               return (
                 <button

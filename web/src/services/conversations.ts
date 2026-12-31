@@ -1,4 +1,5 @@
 import type { AvatarKind, ConversationItem } from '@/data/mockChat';
+import { formatAttachmentPreviewText } from './attachments';
 import type { AuthenticatedAccount } from './login';
 import { authorizedFetch } from './session';
 
@@ -83,8 +84,9 @@ export function toConversationItem(
     ? summary.name?.trim() || `Nhóm #${summary.id}`
     : peer?.displayName?.trim() || peer?.identifier || `Phòng #${summary.id}`;
   const last = summary.lastMessage;
+  const previewText = last ? formatAttachmentPreviewText(last.text) : '';
   const preview = last
-    ? `${last.senderId === account.id ? 'Bạn' : last.senderDisplayName}: ${last.text}`
+    ? `${last.senderId === account.id ? 'Bạn' : last.senderDisplayName}: ${previewText}`
     : 'Chưa có tin nhắn mới';
 
   return {
