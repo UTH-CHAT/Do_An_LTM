@@ -32,6 +32,8 @@ export default function ChatRoomRoute() {
     historyByConversation,
     memberCountByConversation,
     messageErrors,
+    draftsByConversation,
+    setDraft,
     sendMessage,
     retryMessage,
     loadOlderMessages,
@@ -104,6 +106,7 @@ export default function ChatRoomRoute() {
 
   return (
     <ChatScreen
+      key={conversation.id}
       conversation={conversation}
       memberCount={memberCountByConversation[conversation.id]}
       messages={messagesByConversation[conversation.id] ?? []}
@@ -113,6 +116,8 @@ export default function ChatRoomRoute() {
       history={historyByConversation[conversation.id] ?? INITIAL_HISTORY_STATE}
       messageErrors={messageErrors}
       onBack={handleBackToList}
+      draft={draftsByConversation[conversation.id] ?? ''}
+      onDraftChange={(text) => setDraft(conversation.id, text)}
       onSendMessage={(text) => sendMessage(conversation.id, text)}
       onRetryMessage={(messageId) => retryMessage(conversation.id, messageId)}
       onLoadOlder={() => loadOlderMessages(conversation.id)}

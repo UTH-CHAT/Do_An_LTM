@@ -50,6 +50,9 @@ export interface ChatScreenProps {
   conversation: ConversationSummary;
   messages: ChatMessageItem[];
   onSendMessage: (text: string) => string | null | void;
+  /** Nháp hiện tại của phòng (giữ nguyên chữ đã gõ). */
+  draft: string;
+  onDraftChange: (text: string) => void;
   onBack: () => void;
   memberCount?: number;
   realtimeStatus?: RealtimeStatus;
@@ -113,6 +116,8 @@ export function ChatScreen({
   conversation,
   messages,
   onSendMessage,
+  draft,
+  onDraftChange,
   onBack,
   memberCount,
   realtimeStatus,
@@ -125,7 +130,6 @@ export function ChatScreen({
   onRetryMessage,
   onReconnect,
 }: ChatScreenProps) {
-  const [draft, setDraft] = useState('');
   const [composerError, setComposerError] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
@@ -331,7 +335,7 @@ export function ChatScreen({
 
         setImageUpload(null);
         if (caption) {
-          setDraft('');
+          onDraftChange('');
         }
       } catch (error) {
         if (isUploadCancelledError(error) || controller.signal.aborted) {
@@ -506,7 +510,7 @@ export function ChatScreen({
       return;
     }
     setComposerError(null);
-    setDraft('');
+    onDraftChange('');
     setSelectedDoc(null);
   }
 
@@ -974,7 +978,7 @@ export function ChatScreen({
               testID="chat-message-input"
               value={draft}
               onChangeText={(value) => {
-                setDraft(value);
+                onDraftChange(value);
                 if (composerError) setComposerError(null);
               }}
               placeholder="Nhập tin nhắn tiếng Việt hoặc emoji..."
