@@ -1,4 +1,30 @@
 export { ChatScreen, type ChatScreenProps } from './ChatScreen';
+export { ChatImageBubble, type ChatImageBubbleProps } from './ChatImageBubble';
+export {
+  encodeAttachmentMessageText,
+  formatAttachmentPreviewText,
+  formatByteSize,
+  parseAttachmentMessageText,
+  type ChatAttachmentKind,
+  type ChatAttachmentRef,
+  type ParsedAttachmentMessage,
+} from './attachmentMessage';
+export {
+  MAX_DOCUMENT_BYTES,
+  MAX_IMAGE_BYTES,
+  getAttachmentDownloadUrl,
+  isUploadCancelledError,
+  normalizeAttachmentCandidate,
+  uploadConversationAttachment,
+  type UploadFileCandidate,
+  type UploadProgressEvent,
+  type UploadedAttachmentMetadata,
+} from './attachmentUpload';
+export {
+  captureImageFromCamera,
+  pickImageFromLibrary,
+  type PickImageResult,
+} from './imagePicker';
 export {
   ConversationListScreen,
   type ConversationListScreenProps,
