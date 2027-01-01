@@ -34,13 +34,14 @@ import {
   parseAttachmentMessageText,
 } from './attachmentMessage';
 import {
+  getAttachmentDownloadUrl,
   isUploadCancelledError,
   uploadConversationAttachment,
   type UploadFileCandidate,
 } from './attachmentUpload';
 import { ChatImageBubble } from './ChatImageBubble';
 import { UTH_ROBOT_LOGO, chatPalette } from './chatTheme';
-import { pickDocumentFile, type PickedDocument } from './fileAttachment';
+import { openRemoteDocument, pickDocumentFile, type PickedDocument } from './fileAttachment';
 import { captureImageFromCamera, pickImageFromLibrary } from './imagePicker';
 import type { RoomHistoryState } from './messageHistoryManager';
 import { formatMessageTime, getConversationSubtitle } from './messageTimeline';
@@ -137,6 +138,7 @@ export function ChatScreen({
   const [viewerImageUri, setViewerImageUri] = useState<string | null>(null);
   const [imageUpload, setImageUpload] = useState<ImageUploadState | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<PickedDocument | null>(null);
+  const [isUploadingDoc, setIsUploadingDoc] = useState(false);
 
   const listRef = useRef<FlatList<ChatMessageItem>>(null);
   const listHeightRef = useRef(0);
@@ -163,7 +165,10 @@ export function ChatScreen({
   const isRealtimeDisconnected =
     isOffline || (realtimeStatus !== undefined && realtimeStatus !== 'ready');
   const isUploadingImage = imageUpload?.status === 'uploading';
-  const canSend = (draft.trim().length > 0 || selectedDoc !== null) && !isRealtimeDisconnected;
+  const canSend =
+    (draft.trim().length > 0 || selectedDoc !== null) &&
+    !isRealtimeDisconnected &&
+    !isUploadingDoc;
   const canPickImage = !isRealtimeDisconnected && !isUploadingImage;
 
   const handlePickDocument = useCallback(async () => {
@@ -205,6 +210,25 @@ export function ChatScreen({
       );
     }
   }, [selectedDoc]);
+
+  const handleOpenReceivedDoc = useCallback(
+    async (attachment: { id: string; fileName: string; contentType: string }) => {
+      try {
+        await openRemoteDocument(
+          getAttachmentDownloadUrl(attachment.id),
+          attachment.fileName,
+          attachment.contentType,
+          getAccessToken() ?? undefined,
+        );
+      } catch (err) {
+        Alert.alert(
+          'Không thể mở tệp',
+          err instanceof Error ? err.message : 'Vui lòng thử lại.',
+        );
+      }
+    },
+    [],
+  );
 
   const scrollToBottom = useCallback((animated: boolean) => {
     const list = listRef.current;
@@ -484,7 +508,7 @@ export function ChatScreen({
     prevLastMessageIdRef.current = nextLastId;
   }, [messages, scheduleScrollToBottom]);
 
-  function handleSend() {
+  async function handleSend() {
     const text = draft.trim();
     if (!text && !selectedDoc) return;
     if (isRealtimeDisconnected) {
@@ -492,26 +516,74 @@ export function ChatScreen({
       return;
     }
 
-    const docPrefix = selectedDoc
-      ? `📎 ${selectedDoc.name}${
-          selectedDoc.size
-            ? ` (${(selectedDoc.size / (1024 * 1024)).toFixed(2)} MB)`
-            : ''
-        }`
-      : '';
-    const outgoingText = docPrefix && text ? `${docPrefix}\n${text}` : docPrefix || text;
+    if (selectedDoc) {
+      if (isUploadingDoc) return;
+      setComposerError(null);
+      setIsUploadingDoc(true);
+
+      try {
+        const metadata = await uploadConversationAttachment(
+          conversation.id,
+          {
+            uri: selectedDoc.uri,
+            fileName: selectedDoc.name,
+            mimeType: selectedDoc.mimeType,
+            size: selectedDoc.size,
+          },
+          {
+            getAccessToken,
+            refreshAccessToken,
+            expectedKind: 'document',
+          },
+        );
+
+        const encoded = encodeAttachmentMessageText(
+          {
+            kind: 'file',
+            id: metadata.id,
+            fileName: metadata.fileName,
+            contentType: metadata.contentType,
+            size: metadata.size,
+          },
+          text,
+        );
+
+        shouldStickToBottomRef.current = true;
+        forceBottomOnNextResizeRef.current = true;
+        setShowScrollToBottom(false);
+
+        const sendError = onSendMessage(encoded);
+        if (typeof sendError === 'string' && sendError.length > 0) {
+          setComposerError(sendError);
+          return;
+        }
+
+        onDraftChange('');
+        setSelectedDoc(null);
+      } catch (error) {
+        if (!isUploadCancelledError(error)) {
+          setComposerError(
+            error instanceof Error
+              ? error.message
+              : 'Không thể tải tệp lên. Vui lòng thử lại.',
+          );
+        }
+      } finally {
+        setIsUploadingDoc(false);
+      }
+      return;
+    }
 
     shouldStickToBottomRef.current = true;
     forceBottomOnNextResizeRef.current = true;
     setShowScrollToBottom(false);
-    const sendError = onSendMessage(outgoingText);
+    const sendError = onSendMessage(text);
     if (typeof sendError === 'string' && sendError.length > 0) {
       setComposerError(sendError);
       return;
     }
     setComposerError(null);
     onDraftChange('');
-    setSelectedDoc(null);
   }
 
   function handleListLayout(event: LayoutChangeEvent) {
@@ -788,6 +860,22 @@ export function ChatScreen({
                         status={item.isOwn ? item.status : undefined}
                         onPressImage={(uri) => setViewerImageUri(uri)}
                       />
+                    ) : parsedAttachment?.attachment.kind === 'file' ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Mở tệp ${parsedAttachment.attachment.fileName}`}
+                        onPress={() => {
+                          void handleOpenReceivedDoc(parsedAttachment.attachment);
+                        }}
+                      >
+                        <MessageBubble
+                          text={`📎 ${parsedAttachment.attachment.fileName} (${formatByteSize(parsedAttachment.attachment.size)})${parsedAttachment.caption ? `\n${parsedAttachment.caption}` : ''}`}
+                          isOwn={item.isOwn}
+                          senderName={conversation.isGroup ? item.senderName : undefined}
+                          sentAtLabel={formatMessageTime(item.sentAt)}
+                          status={item.isOwn ? item.status : undefined}
+                        />
+                      </Pressable>
                     ) : (
                       <MessageBubble
                         text={item.text}
