@@ -1,35 +1,35 @@
-/**
- * Kho tệp cục bộ. Phía máy chủ là `web/server/fileStoragePlugin.mjs`, chạy cùng `vite dev`
- * và `vite preview`; Backend chỉ có API tải lên/tải xuống tệp đính kèm,
- * chưa có liệt kê, ghim và xóa; việc gửi tệp trong phòng thật vẫn đi qua `attachments.ts`.
- */
-const BASE = '/local-api/files';
-const CLIENT_HEADER = { 'X-UTH-Files': '1' };
+import { authorizedFetch, SessionEndedError } from './session';
+import { toRoomId } from './conversations';
 
-export interface StoredFile {
+/** Tệp đã gửi trong các phòng của mình, đọc qua `GET /api/v1/attachments` (docs/contracts/openapi.yaml). */
+const PAGE_SIZE = 100;
+const REQUEST_TIMEOUT_MS = 15_000;
+const ID_PATTERN = /^[1-9][0-9]{0,18}$/;
+const PINS_KEY_PREFIX = 'uth-chat-file-pins-v1:';
+
+export interface SharedFile {
+  /** Id tệp đính kèm do backend cấp. */
   id: string;
   name: string;
   mimeType: string;
   size: number;
-  savedAt: string;
+  sentAt: string;
+  /** Id phòng trong giao diện (đã qua `toRoomId`). */
+  conversationId: string;
+  uploaderId: string;
+  uploaderName: string;
+  /** Tin nhắn đầu tiên chứa tệp, cùng giá trị với `ChatMessage.id`. */
+  messageId: string;
+}
+
+export interface PinnableFile extends SharedFile {
   pinned: boolean;
-  /** false khi có metadata nhưng tệp vật lý đã mất khỏi ổ cứng. */
-  available: boolean;
-  conversationId: string | null;
-  /** Id tin nhắn cục bộ, hoặc `attachmentId` của backend với phòng thật. */
-  messageId: string | null;
 }
 
-export interface StorageSnapshot {
-  items: StoredFile[];
-  usedBytes: number;
-  quotaBytes: number;
-  availableBytes: number;
-}
-
-export interface DeleteResult extends StorageSnapshot {
-  deletedIds: string[];
-  failedIds: string[];
+/** Tệp kèm phần chỉ dùng để hiển thị trên trang Tệp. */
+export interface FileEntry extends PinnableFile {
+  senderLabel: string;
+  roomName: string;
 }
 
 export type FileType =
@@ -37,7 +37,6 @@ export type FileType =
   | 'image' | 'video' | 'audio' | 'archive' | 'other';
 export type FileFilter = 'all' | 'document' | 'image' | 'video' | 'other' | 'pinned';
 export type FileSort = 'newest' | 'oldest' | 'largest';
-export type StorageGroup = 'media' | 'archive' | 'document';
 
 const EXTENSIONS: Record<string, FileType> = {
   pdf: 'pdf',
@@ -66,26 +65,23 @@ export function getExtension(name: string): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
 }
 
-export function getFileType(file: Pick<StoredFile, 'name' | 'mimeType'>): FileType {
+export function getFileType(file: Pick<SharedFile, 'name' | 'mimeType'>): FileType {
   const major = file.mimeType.split('/')[0];
   if (major === 'image' || major === 'video' || major === 'audio') return major;
   return EXTENSIONS[getExtension(file.name)] ?? 'other';
 }
 
-export function getStorageGroup(file: StoredFile): StorageGroup {
-  const type = getFileType(file);
-  if (type === 'image' || type === 'video') return 'media';
-  return type === 'archive' || type === 'audio' || type === 'other' ? 'archive' : 'document';
-}
+const DOCUMENT_TYPES = new Set<FileType>(['pdf', 'word', 'excel', 'powerpoint', 'text']);
 
-export function matchesFilter(file: StoredFile, filter: FileFilter): boolean {
+export function matchesFilter(file: PinnableFile, filter: FileFilter): boolean {
+  const type = getFileType(file);
   switch (filter) {
     case 'all': return true;
     case 'pinned': return file.pinned;
     case 'image':
-    case 'video': return getFileType(file) === filter;
-    case 'document': return getStorageGroup(file) === 'document';
-    case 'other': return getStorageGroup(file) === 'archive';
+    case 'video': return type === filter;
+    case 'document': return DOCUMENT_TYPES.has(type);
+    case 'other': return type !== 'image' && type !== 'video' && !DOCUMENT_TYPES.has(type);
   }
 }
 
@@ -100,10 +96,6 @@ export function normalizeSearch(text: string): string {
     .trim();
 }
 
-export function sumSizes(files: StoredFile[]): number {
-  return files.reduce((total, file) => total + file.size, 0);
-}
-
 export function formatBytes(bytes: number): string {
   const units = ['B', 'KB', 'MB', 'GB'];
   let value = bytes;
@@ -115,79 +107,117 @@ export function formatBytes(bytes: number): string {
   return `${value.toLocaleString('vi-VN', { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`;
 }
 
-/** Tổng dung lượng luôn hiển thị từ đơn vị MB trở lên. */
-export function formatTotal(bytes: number): string {
-  if (bytes >= 1024 ** 3) return formatBytes(bytes);
-  const mb = bytes / 1024 ** 2;
-  if (bytes > 0 && mb < 0.01) return '< 0,01 MB';
-  return `${mb.toLocaleString('vi-VN', { maximumFractionDigits: mb < 1 ? 2 : 1 })} MB`;
+/** Không còn quyền xem: phải bỏ cả danh sách đang hiện. */
+export class FilesAccessError extends Error {}
+
+interface AttachmentPage {
+  items: SharedFile[];
+  nextBeforeId: string | null;
 }
 
-/** Nơi chạy ứng dụng không có kho tệp (bản build tĩnh) hoặc không cho dùng (mở từ máy khác). */
-export class StorageUnavailableError extends Error {}
+function parsePage(body: unknown): AttachmentPage | null {
+  const page = body as { items?: unknown; nextBeforeId?: unknown } | null;
+  if (!Array.isArray(page?.items)) return null;
+  const next = page.nextBeforeId;
+  if (next !== null && !(typeof next === 'string' && ID_PATTERN.test(next))) return null;
 
-async function request<T>(ownerId: string, path: string, init?: RequestInit): Promise<T> {
+  const items: SharedFile[] = [];
+  for (const raw of page.items as (Record<string, unknown> | null)[]) {
+    if (
+      typeof raw?.id !== 'string'
+      || typeof raw.fileName !== 'string'
+      || typeof raw.contentType !== 'string'
+      || typeof raw.size !== 'number'
+      || typeof raw.conversationId !== 'string'
+      || typeof raw.uploaderId !== 'string'
+      || typeof raw.uploaderName !== 'string'
+      || typeof raw.messageId !== 'string'
+      || typeof raw.createdAt !== 'string'
+      || Number.isNaN(Date.parse(raw.createdAt))
+    ) return null;
+    items.push({
+      id: raw.id,
+      name: raw.fileName,
+      mimeType: raw.contentType,
+      size: raw.size,
+      sentAt: raw.createdAt,
+      conversationId: toRoomId(raw.conversationId),
+      uploaderId: raw.uploaderId,
+      uploaderName: raw.uploaderName,
+      messageId: raw.messageId,
+    });
+  }
+  return { items, nextBeforeId: next };
+}
+
+async function fetchPage(
+  signal: AbortSignal,
+  conversationId: string | null,
+  beforeId: string | null,
+): Promise<AttachmentPage> {
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  if (conversationId) params.set('conversationId', conversationId);
+  if (beforeId) params.set('beforeId', beforeId);
+
   let response: Response;
   try {
-    response = await fetch(`${BASE}${path}`, {
-      ...init,
-      headers: { ...CLIENT_HEADER, 'X-Owner-Id': encodeURIComponent(ownerId), ...init?.headers },
+    response = await authorizedFetch(`/api/v1/attachments?${params}`, {
+      cache: 'no-store',
+      signal,
+      timeoutMs: REQUEST_TIMEOUT_MS,
     });
+  } catch (error) {
+    if (signal.aborted || error instanceof SessionEndedError) throw error;
+    throw new Error('Không kết nối được tới máy chủ.');
+  }
+  if (response.status === 403) throw new FilesAccessError('Bạn không có quyền xem tệp của phòng này.');
+  if (!response.ok) throw new Error(`Máy chủ chưa trả được danh sách tệp (HTTP ${response.status}).`);
+
+  const page = parsePage(await response.json().catch(() => null));
+  if (!page) throw new Error('Phản hồi danh sách tệp từ máy chủ không hợp lệ.');
+  return page;
+}
+
+/**
+ * Tải lần lượt mọi trang, mới nhất trước.
+ *
+ * @param conversationId id phòng của backend, `null` để lấy mọi phòng
+ */
+export async function listFiles(
+  signal: AbortSignal,
+  conversationId: string | null,
+): Promise<SharedFile[]> {
+  const files: SharedFile[] = [];
+  const seenCursors = new Set<string>();
+  let beforeId: string | null = null;
+  do {
+    const page: AttachmentPage = await fetchPage(signal, conversationId, beforeId);
+    files.push(...page.items);
+    beforeId = page.nextBeforeId;
+    if (beforeId !== null) {
+      // Cursor lặp lại thì vòng lặp sẽ không bao giờ dừng.
+      if (seenCursors.has(beforeId)) throw new Error('Phản hồi danh sách tệp từ máy chủ không hợp lệ.');
+      seenCursors.add(beforeId);
+    }
+  } while (beforeId !== null);
+  return files;
+}
+
+/** Ghim chỉ nằm trên trình duyệt này, tách theo tài khoản và chỉ lưu id tệp. */
+export function loadPinnedIds(accountId: string): Set<string> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(PINS_KEY_PREFIX + accountId) ?? '[]');
+    return new Set(Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : []);
   } catch {
-    throw new Error('Không kết nối được kho tệp.');
+    return new Set();
   }
-  // Khi thiếu lớp lưu trữ, máy chủ tĩnh trả về index.html thay vì JSON.
-  if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw new StorageUnavailableError('Kho tệp chưa chạy trên máy chủ này.');
-  }
-  const body = (await response.json()) as T & { code?: string; message?: string };
-  if (body.code === 'LOCAL_ONLY') throw new StorageUnavailableError(body.message);
-  if (!response.ok) throw new Error(body.message ?? 'Kho tệp gặp lỗi.');
-  return body;
 }
 
-const jsonBody = (method: string, body: unknown): RequestInit => ({
-  method,
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
-});
-
-export const listFiles = (ownerId: string) => request<StorageSnapshot>(ownerId, '');
-
-export const setFilePinned = (ownerId: string, id: string, pinned: boolean) =>
-  request<StorageSnapshot>(ownerId, `/${id}`, jsonBody('PATCH', { pinned }));
-
-/** Xóa vĩnh viễn tệp vật lý trên ổ cứng. */
-export const deleteFiles = (ownerId: string, ids: string[], keepPinned = false) =>
-  request<DeleteResult>(ownerId, '/delete', jsonBody('POST', { ids, keepPinned }));
-
-export const getContentUrl = (id: string) => `${BASE}/${id}/content`;
-
-export function downloadFile(file: StoredFile) {
-  const link = document.createElement('a');
-  link.href = `${getContentUrl(file.id)}?download`;
-  link.download = file.name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-}
-
-/** Lưu tệp đính kèm vừa gửi trong Trò chuyện. `source` là tệp gốc, hoặc blob:/data: URL do trình duyệt giữ. */
-export async function archiveChatAttachment(
-  ownerId: string,
-  fileName: string,
-  source: string | File,
-  origin: { conversationId: string; messageId: string },
-): Promise<void> {
-  const blob = typeof source === 'string' ? await (await fetch(source)).blob() : source;
-  await request<StorageSnapshot>(ownerId, '', {
-    method: 'POST',
-    headers: {
-      'Content-Type': blob.type || 'application/octet-stream',
-      'X-File-Name': encodeURIComponent(fileName),
-      'X-Conversation-Id': encodeURIComponent(origin.conversationId),
-      'X-Message-Id': encodeURIComponent(origin.messageId),
-    },
-    body: blob,
-  });
+/** Đọc lại trước khi ghi để không làm mất ghim vừa đặt ở tab khác. Ném lỗi nếu trình duyệt không cho lưu. */
+export function setFilePinned(accountId: string, id: string, pinned: boolean): Set<string> {
+  const ids = loadPinnedIds(accountId);
+  if (pinned) ids.add(id);
+  else ids.delete(id);
+  localStorage.setItem(PINS_KEY_PREFIX + accountId, JSON.stringify([...ids]));
+  return ids;
 }

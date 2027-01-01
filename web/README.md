@@ -73,14 +73,6 @@ License nằm trong `public/licenses/`.
 | `npm run typecheck` | Kiểm tra kiểu TypeScript |
 | `npm run lint` | Kiểm tra chuẩn code bằng ESLint |
 
-### Kho tệp cục bộ (mục Tệp)
-
-Bản sao của tệp bạn gửi trong Trò chuyện được lưu tại `storage/files/` ở gốc repository và bị xóa thật khi xóa trên giao diện.
-Kho chạy cùng `npm run dev` và `npm run preview`, chỉ nhận kết nối từ chính máy đó và chưa có xác thực.
-Đặt biến `UTH_FILES_DIR` để đổi thư mục lưu.
-
-Danh sách tệp tách theo tài khoản đăng nhập, nhưng đây chỉ là phân tách hiển thị, không phải kiểm tra quyền.
-
 ## 5. Cấu trúc thư mục
 
 ```text

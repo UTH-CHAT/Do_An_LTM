@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
@@ -24,8 +24,13 @@ import {
   type MemberItem,
   type SharedFileItem,
 } from '@/data/mockChat';
+import { getSentAttachmentIds, useSharedFiles } from '@/hooks/useSharedFiles';
 import { saveFileWithPicker } from '@/lib/download';
 import { cn } from '@/lib/utils';
+import { attachmentKindFromMeta, downloadAttachment } from '@/services/attachments';
+import { toServerId } from '@/services/conversations';
+import { formatBytes } from '@/services/files';
+import { SessionEndedError } from '@/services/session';
 import { GroupDialogContent } from '@/components/chat/GroupDialogContent';
 import { Button } from './ui/button';
 import {
@@ -39,6 +44,8 @@ import {
 import { Input } from './ui/input';
 import type { GroupManageTab } from './AddMemberModal';
 import { AvatarBadge } from './AvatarBadge';
+import { AttachmentImage } from './files/AttachmentImage';
+import { formatDate } from './files/fileDates';
 import { Icon } from './Icons';
 
 type SharedTab = 'media' | 'files' | 'links';
@@ -51,9 +58,17 @@ interface ExtractedLink {
   time: string;
 }
 
+const imageFallback = (
+  <span className="absolute inset-0 grid place-items-center text-muted-foreground">
+    <ImageIcon className="h-5 w-5" aria-hidden="true" />
+  </span>
+);
+
 const URL_REGEX = /https?:\/\/[^\s<>"']+/gi;
 
 interface GroupDetailsProps {
+  /** Có giá trị khi đây là phòng thật: tệp lấy từ backend thay cho `files`. */
+  realtimeAccountId?: string | null;
   conversation: ConversationItem;
   messages: ChatMessage[];
   members: MemberItem[];
@@ -75,10 +90,11 @@ interface GroupDetailsProps {
 type ConfirmAction = 'block' | 'delete' | 'leave' | 'dissolve' | 'transfer-required';
 
 export function GroupDetails({
+  realtimeAccountId = null,
   conversation,
   messages,
   members,
-  files,
+  files: localFiles,
   canManageGroup,
   canAddMembers = canManageGroup,
   isBlocked,
@@ -106,6 +122,42 @@ export function GroupDetails({
   const [copying, setCopying] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   const [manualInviteUrl, setManualInviteUrl] = useState('');
+
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const sentAttachmentIds = useMemo(() => getSentAttachmentIds(messages), [messages]);
+  const remote = useSharedFiles({
+    accountId: realtimeAccountId,
+    conversationId: toServerId(conversation.id),
+    sentAttachmentIds,
+  });
+  const files = useMemo<SharedFileItem[]>(() => {
+    if (!realtimeAccountId) return localFiles;
+    return (remote.files ?? []).map((file) => ({
+      id: file.id,
+      attachmentId: file.id,
+      kind: attachmentKindFromMeta(file.name, file.mimeType),
+      fileName: file.name,
+      meta: [
+        formatBytes(file.size),
+        file.uploaderId === realtimeAccountId ? 'Bạn' : file.uploaderName,
+        formatDate(file.sentAt),
+      ].join(' · '),
+    }));
+  }, [localFiles, realtimeAccountId, remote.files]);
+  const filesPending = Boolean(realtimeAccountId) && !remote.files;
+
+  const downloadItem = useCallback((item: SharedFileItem) => {
+    if (!item.attachmentId) {
+      void saveFileWithPicker(item.fileName, item.downloadUrl, item.meta);
+      return;
+    }
+    setDownloadError(null);
+    downloadAttachment(item.attachmentId, item.fileName, item.meta).catch((error: unknown) => {
+      if (error instanceof SessionEndedError) return;
+      setDownloadError(`Không tải xuống được "${item.fileName}". Vui lòng thử lại.`);
+    });
+  }, []);
 
   const mediaItems = useMemo(
     () => files.filter((file) => file.kind === 'picture' || file.kind === 'video'),
@@ -274,14 +326,28 @@ export function GroupDetails({
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
-                {tab.label} ({tab.count})
+                {tab.label} {(tab.id === 'links' || !filesPending) && `(${tab.count})`}
               </button>
             );
           })}
         </div>
 
         <div className="flex-1 overflow-y-auto p-3.5">
-          {sharedTab === 'media' && (
+          {downloadError && (
+            <p role="alert" className="mb-3 text-xs text-destructive">{downloadError}</p>
+          )}
+          {sharedTab !== 'links' && remote.error && (
+            <div role="alert" className="mb-3 text-xs text-destructive">
+              {remote.error}{' '}
+              <button type="button" onClick={remote.retry} className="cursor-pointer font-semibold underline">
+                Thử lại
+              </button>
+            </div>
+          )}
+          {sharedTab !== 'links' && filesPending && !remote.error && (
+            <p role="status" className="py-12 text-center text-xs text-muted-foreground">Đang tải danh sách tệp…</p>
+          )}
+          {sharedTab === 'media' && !filesPending && (
             mediaItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-muted-foreground">
                 <ImageIcon className="mb-2 h-8 w-8 opacity-45" aria-hidden="true" />
@@ -294,7 +360,7 @@ export function GroupDetails({
                     key={item.id}
                     className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-muted/50"
                   >
-                    {item.kind === 'picture' && item.downloadUrl ? (
+                    {item.kind === 'picture' && (item.downloadUrl || item.attachmentId) ? (
                       <button
                         type="button"
                         onClick={() => setPreviewItem(item)}
@@ -302,11 +368,20 @@ export function GroupDetails({
                         aria-label={`Xem ảnh ${item.fileName}`}
                         className="block h-full w-full cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-uth-line"
                       >
-                        <img
-                          src={item.downloadUrl}
-                          alt={item.fileName}
-                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                        />
+                        {item.attachmentId ? (
+                          <AttachmentImage
+                            attachmentId={item.attachmentId}
+                            alt={item.fileName}
+                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                            fallback={imageFallback}
+                          />
+                        ) : (
+                          <img
+                            src={item.downloadUrl}
+                            alt={item.fileName}
+                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                          />
+                        )}
                       </button>
                     ) : item.kind === 'video' && item.downloadUrl ? (
                       <button
@@ -336,7 +411,7 @@ export function GroupDetails({
                       <button
                         type="button"
                         onClick={() => {
-                          void saveFileWithPicker(item.fileName, item.downloadUrl, item.meta);
+                          downloadItem(item);
                         }}
                         title={`Tải ${item.fileName}`}
                         className="flex h-full w-full cursor-pointer flex-col items-center justify-center gap-1 p-2 text-center text-uth-deep hover:bg-uth-mint-soft/70 dark:text-uth-mint"
@@ -358,7 +433,7 @@ export function GroupDetails({
                       aria-label={`Tải ${item.fileName}`}
                       onClick={(event) => {
                         event.stopPropagation();
-                        void saveFileWithPicker(item.fileName, item.downloadUrl, item.meta);
+                        downloadItem(item);
                       }}
                       className="absolute bottom-1 right-1 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                     >
@@ -370,7 +445,7 @@ export function GroupDetails({
             )
           )}
 
-          {sharedTab === 'files' && (
+          {sharedTab === 'files' && !filesPending && (
             documentItems.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-muted-foreground">
                 <FileText className="mb-2 h-8 w-8 opacity-45" aria-hidden="true" />
@@ -407,7 +482,7 @@ export function GroupDetails({
                       title="Tải tệp xuống"
                       aria-label={`Tải ${file.fileName}`}
                       onClick={() => {
-                        void saveFileWithPicker(file.fileName, file.downloadUrl, file.meta);
+                        downloadItem(file);
                       }}
                       className="icon shrink-0 cursor-pointer text-muted-foreground hover:text-uth-deep dark:hover:text-uth-mint"
                     >
@@ -465,7 +540,7 @@ export function GroupDetails({
               </DialogTitle>
               <DialogDescription>{previewItem?.meta ?? ''}</DialogDescription>
             </DialogHeader>
-            {previewItem?.downloadUrl && (
+            {(previewItem?.downloadUrl || previewItem?.attachmentId) && (
               <div className="flex items-center justify-center overflow-hidden rounded-xl bg-black/90 p-2">
                 {previewItem.kind === 'video' ? (
                   <video
@@ -473,6 +548,14 @@ export function GroupDetails({
                     controls
                     autoPlay
                     className="max-h-[72dvh] max-w-full rounded-lg"
+                  />
+                ) : previewItem.attachmentId ? (
+                  <AttachmentImage
+                    key={previewItem.attachmentId}
+                    attachmentId={previewItem.attachmentId}
+                    alt={previewItem.fileName}
+                    className="max-h-[72dvh] max-w-full rounded-lg object-contain"
+                    fallback={<span className="block p-10 text-sm text-white">Chưa có ảnh xem trước.</span>}
                   />
                 ) : (
                   <img
@@ -487,13 +570,7 @@ export function GroupDetails({
               <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={() => {
-                    void saveFileWithPicker(
-                      previewItem.fileName,
-                      previewItem.downloadUrl,
-                      previewItem.meta,
-                    );
-                  }}
+                  onClick={() => downloadItem(previewItem)}
                   className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-uth-deep px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-uth-deeper"
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
@@ -625,7 +702,7 @@ export function GroupDetails({
           onClick={() => setView('shared')}
         >
           <Icon name="file" />
-          <span>Tệp đã chia sẻ ({totalSharedCount})</span>
+          <span>Tệp đã chia sẻ{!filesPending && ` (${totalSharedCount})`}</span>
           <Icon name="chevronRight" />
         </button>
         <button

@@ -143,6 +143,8 @@ export interface SharedFileItem {
   fileName: string;
   meta: string;
   downloadUrl?: string;
+  /** Id tệp trên backend, chỉ có ở phòng thật. Nội dung phải tải kèm token. */
+  attachmentId?: string;
 }
 
 export const CURRENT_USER_ID = 'u-me';

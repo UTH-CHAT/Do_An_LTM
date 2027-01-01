@@ -1,19 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Ellipsis, Pin, PinOff, Trash2 } from 'lucide-react';
-import type { StoredFile } from '@/services/files';
+import { Download, Ellipsis, Pin, PinOff } from 'lucide-react';
+import type { FileEntry } from '@/services/files';
 
 export interface FileActions {
-  onOpen: (file: StoredFile) => void;
-  onTogglePin: (file: StoredFile) => void;
-  onDownload: (file: StoredFile) => void;
-  onDelete: (file: StoredFile) => void;
+  onOpen: (file: FileEntry) => void;
+  onTogglePin: (file: FileEntry) => void;
+  onDownload: (file: FileEntry) => void;
 }
 
 const MENU_WIDTH = 196;
-const MENU_HEIGHT = 142;
+const MENU_HEIGHT = 98;
 
-export function FileMenu({ file, actions }: { file: StoredFile; actions: FileActions }) {
+export function FileMenu({ file, actions }: { file: FileEntry; actions: FileActions }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
@@ -71,7 +70,7 @@ export function FileMenu({ file, actions }: { file: StoredFile; actions: FileAct
     items[(index + step + items.length) % items.length]?.focus();
   }
 
-  function run(action: (file: StoredFile) => void) {
+  function run(action: (file: FileEntry) => void) {
     setPosition(null);
     triggerRef.current?.focus();
     action(file);
@@ -105,13 +104,9 @@ export function FileMenu({ file, actions }: { file: StoredFile; actions: FileAct
             {file.pinned ? <PinOff size={16} /> : <Pin size={16} />}
             {file.pinned ? 'Bỏ ghim' : 'Ghim'}
           </button>
-          <button type="button" role="menuitem" disabled={!file.available} onClick={() => run(actions.onDownload)}>
+          <button type="button" role="menuitem" onClick={() => run(actions.onDownload)}>
             <Download size={16} />
             Tải xuống
-          </button>
-          <button type="button" role="menuitem" className="is-danger" onClick={() => run(actions.onDelete)}>
-            <Trash2 size={16} />
-            Xóa vĩnh viễn
           </button>
         </div>,
         document.body,

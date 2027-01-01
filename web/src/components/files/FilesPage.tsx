@@ -1,27 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HardDrive, LayoutGrid, List, Search } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { LayoutGrid, List, Search } from 'lucide-react';
+import type { ConversationItem } from '@/data/mockChat';
 import { useDropletLens } from '@/hooks/useDropletLens';
+import { useSharedFiles } from '@/hooks/useSharedFiles';
 import { useSpringPill } from '@/hooks/useSpringPill';
+import { compareSeq } from '@/lib/messageTimeline';
 import { trackSpecular } from '@/lib/specular';
-import { cn } from '@/lib/utils';
+import { downloadAttachment } from '@/services/attachments';
+import { toServerId } from '@/services/conversations';
 import {
-  deleteFiles,
-  downloadFile,
   formatBytes,
-  formatTotal,
-  listFiles,
+  loadPinnedIds,
   matchesFilter,
   normalizeSearch,
   setFilePinned,
-  sumSizes,
+  type FileEntry,
   type FileFilter,
   type FileSort,
-  type StorageSnapshot,
-  type StoredFile,
+  type SharedFile,
 } from '@/services/files';
+import { SessionEndedError } from '@/services/session';
 import { FileGrid, FileTable, RecentFiles } from './FileCollection';
 import { FileDetailsPanel } from './FileDetailsPanel';
-import { DeleteFilesDialog, StorageCleanupDialog } from './FileDialogs';
 import type { FileActions } from './FileMenu';
 import './files.css';
 
@@ -34,8 +34,9 @@ const FILTERS: { id: FileFilter; label: string }[] = [
   { id: 'pinned', label: 'Đã ghim' },
 ];
 
-const byNewest = (a: StoredFile, b: StoredFile) => b.savedAt.localeCompare(a.savedAt);
-const SORTERS: Record<FileSort, (a: StoredFile, b: StoredFile) => number> = {
+// Id tăng dần theo lúc tải lên, và không trùng như thời gian (chỉ chính xác tới giây).
+const byNewest = (a: FileEntry, b: FileEntry) => compareSeq(b.id, a.id);
+const SORTERS: Record<FileSort, (a: FileEntry, b: FileEntry) => number> = {
   newest: byNewest,
   oldest: (a, b) => byNewest(b, a),
   largest: (a, b) => b.size - a.size || byNewest(a, b),
@@ -44,26 +45,39 @@ const SORTERS: Record<FileSort, (a: StoredFile, b: StoredFile) => number> = {
 const RECENT_COUNT = 4;
 
 interface FilesPageProps {
-  ownerId: string;
-  hasSourceMessage: (file: StoredFile) => boolean;
-  onOpenSource: (file: StoredFile) => void;
+  /** `null` với tài khoản demo, vốn không có dữ liệu trên backend. */
+  accountId: string | null;
+  rooms: readonly ConversationItem[];
+  /** Tệp thấy trong các tin đã nhận, để biết khi nào cần tải lại. */
+  sentAttachmentIds: readonly string[];
+  hasSourceMessage: (file: SharedFile) => boolean;
+  onOpenSource: (file: SharedFile) => void;
   onNotify: (message: string) => void;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Kho tệp gặp lỗi.');
+const NO_FILES: SharedFile[] = [];
 
-export function FilesPage({ ownerId, hasSourceMessage, onOpenSource, onNotify }: FilesPageProps) {
-  const [storage, setStorage] = useState<StorageSnapshot | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+export function FilesPage({
+  accountId,
+  rooms,
+  sentAttachmentIds,
+  hasSourceMessage,
+  onOpenSource,
+  onNotify,
+}: FilesPageProps) {
+  const roomsKey = rooms.map((room) => room.id).sort().join(',');
+  const { files, error, retry } = useSharedFiles({
+    accountId,
+    conversationId: null,
+    sentAttachmentIds,
+    roomsKey,
+  });
+  const [pinnedIds, setPinnedIds] = useState(() => loadPinnedIds(accountId ?? ''));
   const [filter, setFilter] = useState<FileFilter>('all');
   const [sort, setSort] = useState<FileSort>('newest');
   const [view, setView] = useState<'list' | 'grid'>('list');
   const [query, setQuery] = useState('');
-  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [openId, setOpenId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<StoredFile[] | null>(null);
-  const [cleanupOpen, setCleanupOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
 
   const rootRef = useRef<HTMLElement>(null);
   const lensLayerRef = useRef<HTMLDivElement>(null);
@@ -80,20 +94,15 @@ export function FilesPage({ ownerId, hasSourceMessage, onOpenSource, onNotify }:
     onSelect: (key) => setFilter(key as FileFilter),
   });
 
-  const load = useCallback(async () => {
-    setLoadError(null);
-    try {
-      setStorage(await listFiles(ownerId));
-    } catch (error) {
-      setLoadError(messageOf(error));
-    }
-  }, [ownerId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const items = useMemo(() => storage?.items ?? [], [storage]);
+  const items = useMemo<FileEntry[]>(() => {
+    const roomNames = new Map(rooms.map((room) => [room.id, room.name]));
+    return (files ?? NO_FILES).map((file) => ({
+      ...file,
+      pinned: pinnedIds.has(file.id),
+      senderLabel: file.uploaderId === accountId ? 'Bạn' : file.uploaderName,
+      roomName: roomNames.get(file.conversationId) ?? `Phòng #${toServerId(file.conversationId)}`,
+    }));
+  }, [accountId, files, pinnedIds, rooms]);
   const visible = useMemo(() => {
     const needle = normalizeSearch(query);
     return items
@@ -102,53 +111,31 @@ export function FilesPage({ ownerId, hasSourceMessage, onOpenSource, onNotify }:
   }, [filter, items, query, sort]);
   const recent = useMemo(() => [...items].sort(byNewest).slice(0, RECENT_COUNT), [items]);
 
-  // Thao tác hàng loạt chỉ tác động lên tệp người dùng đang nhìn thấy.
-  const selected = visible.filter((file) => checkedIds.has(file.id));
-  const selectedIds = new Set(selected.map((file) => file.id));
   const openFile = items.find((file) => file.id === openId) ?? null;
   const showRecent = filter === 'all' && !query.trim() && recent.length > 0;
 
-  function toggleSelect(id: string) {
-    const next = new Set(selectedIds);
-    if (!next.delete(id)) next.add(id);
-    setCheckedIds(next);
-  }
-
-  async function togglePin(file: StoredFile) {
+  function togglePin(file: FileEntry) {
+    if (!accountId) return;
     try {
-      setStorage(await setFilePinned(ownerId, file.id, !file.pinned));
-    } catch (error) {
-      onNotify(messageOf(error));
+      setPinnedIds(setFilePinned(accountId, file.id, !file.pinned));
+    } catch {
+      onNotify('Trình duyệt không cho lưu ghim.');
     }
   }
 
-  async function removeFiles(ids: string[], keepPinned = false) {
-    if (!storage) return;
-    setBusy(true);
-    try {
-      const result = await deleteFiles(ownerId, ids, keepPinned);
-      setStorage(result);
-      setPendingDelete(null);
-      const freed = formatBytes(sumSizes(
-        storage.items.filter((file) => result.deletedIds.includes(file.id)),
-      ));
-      onNotify(result.failedIds.length > 0
-        ? `Đã xóa ${result.deletedIds.length} tệp, ${result.failedIds.length} tệp không xóa được.`
-        : `Đã xóa ${result.deletedIds.length} tệp, giải phóng ${freed}.`);
-    } catch (error) {
-      onNotify(messageOf(error));
-    } finally {
-      setBusy(false);
-    }
+  function download(file: FileEntry) {
+    downloadAttachment(file.id, file.name, formatBytes(file.size)).catch((reason: unknown) => {
+      if (reason instanceof SessionEndedError) return;
+      onNotify(`Không tải xuống được "${file.name}". Vui lòng thử lại.`);
+    });
   }
 
   const actions: FileActions = {
     onOpen: (file) => setOpenId(file.id),
-    onTogglePin: (file) => void togglePin(file),
-    onDownload: downloadFile,
-    onDelete: (file) => setPendingDelete([file]),
+    onTogglePin: togglePin,
+    onDownload: download,
   };
-  const collection = { files: visible, actions, openId, selectedIds, onToggleSelect: toggleSelect };
+  const collection = { files: visible, actions, openId };
 
   return (
     <section
@@ -161,7 +148,7 @@ export function FilesPage({ ownerId, hasSourceMessage, onOpenSource, onNotify }:
         <header className="fx-header">
           <div className="fx-heading">
             <h1 id="files-title">Tệp</h1>
-            <p>Xem, tải xuống và dọn dẹp các tệp đã lưu.</p>
+            <p>Tệp bạn đã gửi và nhận trong các phòng trò chuyện.</p>
           </div>
           <label className="fx-search">
             <Search size={18} aria-hidden="true" />
@@ -173,21 +160,6 @@ export function FilesPage({ ownerId, hasSourceMessage, onOpenSource, onNotify }:
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          <div className="fx-storage">
-            <button
-              type="button"
-              className="fx-pill-btn is-glass"
-              data-specular
-              disabled={!storage}
-              onClick={() => setCleanupOpen(true)}
-            >
-              <HardDrive size={17} aria-hidden="true" />
-              Quản lý dung lượng
-            </button>
-            <span aria-live="polite">
-              Đã lưu trên thiết bị: <b>{storage ? formatTotal(storage.usedBytes) : '…'}</b>
-            </span>
-          </div>
         </header>
 
         <div className="fx-toolbar">
@@ -222,18 +194,30 @@ export function FilesPage({ ownerId, hasSourceMessage, onOpenSource, onNotify }:
           </div>
         </div>
 
-        {loadError ? (
-          <div className="fx-empty" role="alert">
-            <h2>Chưa mở được kho tệp</h2>
-            <p>{loadError}</p>
-            <button type="button" className="fx-pill-btn is-primary" data-specular onClick={() => void load()}>Thử lại</button>
+        {error && files && (
+          <p className="fx-stale" role="alert">
+            <span>Chưa cập nhật được danh sách. {error}</span>
+            <button type="button" onClick={retry}>Thử lại</button>
+          </p>
+        )}
+
+        {!accountId ? (
+          <div className="fx-empty">
+            <h2>Chưa có tệp nào</h2>
+            <p>Tài khoản demo không kết nối máy chủ nên không có tệp. Hãy đăng nhập bằng tài khoản UTH.</p>
           </div>
-        ) : !storage ? (
+        ) : error && !files ? (
+          <div className="fx-empty" role="alert">
+            <h2>Chưa tải được danh sách tệp</h2>
+            <p>{error}</p>
+            <button type="button" className="fx-pill-btn is-primary" data-specular onClick={retry}>Thử lại</button>
+          </div>
+        ) : !files ? (
           <p className="fx-empty" role="status">Đang tải danh sách tệp…</p>
         ) : items.length === 0 ? (
           <div className="fx-empty">
             <h2>Chưa có tệp nào</h2>
-            <p>Tệp bạn gửi trong Trò chuyện sẽ được lưu và hiện ở đây.</p>
+            <p>Ảnh và tài liệu được gửi trong các phòng của bạn sẽ hiện ở đây.</p>
           </div>
         ) : (
           <>
@@ -251,37 +235,13 @@ export function FilesPage({ ownerId, hasSourceMessage, onOpenSource, onNotify }:
               {visible.length === 0 ? (
                 <p className="fx-empty">Không có tệp nào khớp với bộ lọc hoặc từ khóa.</p>
               ) : view === 'list' ? (
-                <FileTable
-                  {...collection}
-                  onToggleAll={() => setCheckedIds(
-                    selected.length === visible.length ? new Set() : new Set(visible.map((file) => file.id)),
-                  )}
-                />
+                <FileTable {...collection} />
               ) : (
                 <FileGrid {...collection} />
               )}
             </section>
           </>
         )}
-      </div>
-
-      <div
-        className={cn('fx-glass fx-bulk', selected.length > 0 && 'is-open')}
-        role="region"
-        aria-label="Thao tác hàng loạt"
-        inert={selected.length === 0}
-        data-specular
-        data-no-lens
-      >
-        <span aria-live="polite">
-          Đã chọn <b>{selected.length}</b> tệp · <b>{formatTotal(sumSizes(selected))}</b>
-        </span>
-        <button type="button" className="fx-pill-btn is-danger" data-specular onClick={() => setPendingDelete(selected)}>
-          Xóa bản lưu trên thiết bị
-        </button>
-        <button type="button" className="fx-pill-btn is-glass" data-specular onClick={() => setCheckedIds(new Set())}>
-          Bỏ chọn
-        </button>
       </div>
 
       <FileDetailsPanel
@@ -295,23 +255,6 @@ export function FilesPage({ ownerId, hasSourceMessage, onOpenSource, onNotify }:
       <div ref={lensLayerRef} className="fx-lens-layer" aria-hidden="true">
         <span ref={lensRef} className="fx-lens"><i /></span>
       </div>
-
-      {pendingDelete && (
-        <DeleteFilesDialog
-          files={pendingDelete}
-          busy={busy}
-          onConfirm={() => void removeFiles(pendingDelete.map((file) => file.id))}
-          onClose={() => setPendingDelete(null)}
-        />
-      )}
-      {cleanupOpen && storage && (
-        <StorageCleanupDialog
-          storage={storage}
-          busy={busy}
-          onClean={(ids, keepPinned) => void removeFiles(ids, keepPinned)}
-          onClose={() => setCleanupOpen(false)}
-        />
-      )}
     </section>
   );
 }

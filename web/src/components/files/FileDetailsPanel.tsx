@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pin, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { FILE_TYPE_LABELS, formatBytes, getFileType, type StoredFile } from '@/services/files';
+import { FILE_TYPE_LABELS, formatBytes, getFileType, type FileEntry } from '@/services/files';
 import type { FileActions } from './FileMenu';
 import { FileName, FilePreview } from './FileVisual';
 import { formatDateTime } from './fileDates';
 
 interface FileDetailsPanelProps {
-  file: StoredFile | null;
+  file: FileEntry | null;
   actions: FileActions;
-  hasSourceMessage: (file: StoredFile) => boolean;
-  onOpenSource: (file: StoredFile) => void;
+  hasSourceMessage: (file: FileEntry) => boolean;
+  onOpenSource: (file: FileEntry) => void;
   onClose: () => void;
 }
 
@@ -57,24 +57,19 @@ export function FileDetailsPanel({
       </header>
       {shown && (
         <div className="fx-panel-body">
-          <div className="fx-preview"><FilePreview key={shown.id} file={shown} controls={Boolean(file)} /></div>
+          <div className="fx-preview"><FilePreview key={shown.id} file={shown} describe /></div>
           <h3 className="fx-panel-name"><FileName name={shown.name} /></h3>
           <dl className="fx-facts">
             <div><dt>Loại tệp</dt><dd>{FILE_TYPE_LABELS[getFileType(shown)]}</dd></div>
             <div><dt>Dung lượng</dt><dd>{formatBytes(shown.size)}</dd></div>
-            <div><dt>Ngày lưu</dt><dd>{formatDateTime(shown.savedAt)}</dd></div>
-            <div>
-              <dt>Trạng thái</dt>
-              <dd className={shown.available ? 'is-ok' : 'is-missing'}>
-                {shown.available ? 'Đã lưu trên thiết bị' : 'Không còn trên ổ cứng'}
-              </dd>
-            </div>
+            <div><dt>Ngày gửi</dt><dd>{formatDateTime(shown.sentAt)}</dd></div>
+            <div><dt>Người gửi</dt><dd>{shown.senderLabel}</dd></div>
+            <div><dt>Phòng</dt><dd>{shown.roomName}</dd></div>
           </dl>
           <button
             type="button"
             className="fx-pill-btn is-primary"
             data-specular
-            disabled={!shown.available}
             onClick={() => actions.onDownload(shown)}
           >
             Tải xuống
@@ -90,7 +85,7 @@ export function FileDetailsPanel({
             Đi đến tin nhắn gốc
           </button>
           {!canOpenSource && (
-            <p id="fx-source-note" className="fx-note">Tin nhắn gốc của tệp này không còn hoặc chưa được ghi nhận.</p>
+            <p id="fx-source-note" className="fx-note">Không tìm thấy phòng chứa tin nhắn này.</p>
           )}
           <button
             type="button"
