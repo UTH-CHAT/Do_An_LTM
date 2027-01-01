@@ -59,7 +59,7 @@ export async function openRemoteDocument(
     fileUrl,
     targetUri,
     bearerToken
-      ? { headers: { Authorization: `Bearer ${bearerToken}` } }
+      ? { headers: { Authorization: `Bearer ${bearerToken}`, 'bypass-tunnel-reminder': 'true' } }
       : undefined,
   );
 
