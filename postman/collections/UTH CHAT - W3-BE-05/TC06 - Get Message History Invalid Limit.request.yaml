@@ -1,0 +1,22 @@
+$kind: http-request
+url: http://localhost:8080/api/v1/conversations/101/messages?limit=101
+method: GET
+queryParams:
+  limit: "101"
+auth:
+  type: bearer
+  credentials:
+    token: "{{accessTokenA}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Invalid Limit - 400 Bad Request", function () {
+          pm.response.to.have.status(400);
+      });
+
+      pm.test("Correct error code", function () {
+          pm.expect(pm.response.json().code)
+              .to.eql("INVALID_REQUEST");
+      });
+    language: text/javascript
+order: 6000
