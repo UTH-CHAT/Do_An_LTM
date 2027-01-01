@@ -1,11 +1,17 @@
 package vn.edu.uth.chat.attachment;
 
+import java.util.List;
 import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import vn.edu.uth.chat.common.error.ApiErrors;
+import vn.edu.uth.chat.common.error.ApiException;
+import vn.edu.uth.chat.common.error.ErrorCode;
 import vn.edu.uth.chat.conversation.ConversationService;
+import vn.edu.uth.chat.user.UserService;
 
 @Service
 public class AttachmentService {
@@ -14,17 +20,20 @@ public class AttachmentService {
     private final AttachmentStorageService storageService;
     private final AttachmentRepository attachmentRepository;
     private final ConversationService conversationService;
+    private final UserService userService;
 
     public AttachmentService(
             AttachmentValidationService validationService,
             AttachmentStorageService storageService,
             AttachmentRepository attachmentRepository,
-            ConversationService conversationService
+            ConversationService conversationService,
+            UserService userService
     ) {
         this.validationService = validationService;
         this.storageService = storageService;
         this.attachmentRepository = attachmentRepository;
         this.conversationService = conversationService;
+        this.userService = userService;
     }
 
    public record AttachmentMetadataResponse(
@@ -90,6 +99,33 @@ public class AttachmentService {
 
         Resource resource = storageService.loadAsResource(entity.getStorageKey());
         return new DownloadedAttachment(entity, resource);
+    }
+
+    /**
+     * Một trang tệp đã gửi mà {@code userId} được xem, mới nhất trước.
+     *
+     * @param conversationId {@code null} để lấy mọi phòng của người dùng
+     * @param beforeId {@code null} để lấy trang mới nhất
+     */
+    @Transactional(readOnly = true)
+    public AttachmentListResponse listSent(Long userId, Long conversationId, Long beforeId, int limit) {
+        if (!userService.isActive(userId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, ErrorCode.ACCESS_DENIED, ApiErrors.messageFor(403));
+        }
+        if (conversationId != null) {
+            assertMember(conversationId, userId);
+        }
+
+        // Lấy dư một tệp để biết còn trang cũ hơn hay không.
+        List<SentAttachment> rows = attachmentRepository.findSentForMember(userId, conversationId,
+                beforeId == null ? Long.MAX_VALUE : beforeId, Limit.of(limit + 1));
+        boolean hasOlder = rows.size() > limit;
+        List<SentAttachment> page = hasOlder ? rows.subList(0, limit) : rows;
+
+        return new AttachmentListResponse(
+                page.stream().map(AttachmentListResponse.Item::from).toList(),
+                hasOlder ? page.getLast().id().toString() : null
+        );
     }
 
     private void assertMember(Long conversationId, Long userId) {
