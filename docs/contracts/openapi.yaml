@@ -163,6 +163,77 @@ paths:
         "503":
           $ref: "#/components/responses/Maintenance"
 
+  /api/v1/attachments:
+    get:
+      operationId: listAttachments
+      tags:
+        - Attachments
+      summary: Liệt kê tệp đã gửi trong các hội thoại của người dùng đang đăng nhập
+      description: >-
+        Trả tệp người gọi đã gửi và đã nhận trong những hội thoại mà họ đang là thành viên, id giảm dần (mới
+        nhất trước). Người dùng lấy từ access JWT. Chỉ gồm tệp đã gửi thành tin nhắn; tệp tải lên rồi hủy
+        không xuất hiện. Mỗi tệp chỉ xuất hiện một lần dù nhiều tin nhắc tới. Muốn xem tiếp, gửi lại
+        nextBeforeId vào beforeId; nextBeforeId là null thì đã hết. Trả Cache-Control no-store.
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: conversationId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: Chỉ lấy tệp của hội thoại này. Bỏ trống để lấy mọi hội thoại.
+        - name: beforeId
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: Chỉ lấy tệp có id nhỏ hơn giá trị này.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Số mục tối đa.
+      responses:
+        "200":
+          description: Một trang tệp đã gửi.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentListResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          description: >-
+            FORBIDDEN_CONVERSATION_ACCESS khi có conversationId mà người gọi không phải thành viên hoặc hội
+            thoại không tồn tại. ACCESS_DENIED khi tài khoản bị khóa (không có timestamp).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentListForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+
   /api/v1/attachments/{attachmentId}/download:
     get:
       operationId: downloadAttachment
@@ -1774,6 +1845,100 @@ components:
         requestId:
           type: string
           format: uuid
+    AttachmentListForbidden:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - requestId
+      properties:
+        code:
+          type: string
+          enum:
+            - FORBIDDEN_CONVERSATION_ACCESS
+            - ACCESS_DENIED
+        message:
+          type: string
+          minLength: 1
+          maxLength: 300
+        requestId:
+          type: string
+          minLength: 1
+        timestamp:
+          type: string
+          format: date-time
+    AttachmentListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextBeforeId
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/AttachmentListItem"
+        nextBeforeId:
+          type:
+            - string
+            - "null"
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+    AttachmentListItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - fileName
+        - contentType
+        - size
+        - kind
+        - conversationId
+        - uploaderId
+        - uploaderName
+        - messageId
+        - createdAt
+      properties:
+        id:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        contentType:
+          type: string
+          minLength: 1
+          maxLength: 255
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+        kind:
+          type: string
+          enum:
+            - IMAGE
+            - DOCUMENT
+        conversationId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        uploaderId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        uploaderName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: messageId của tin đầu tiên chứa tệp, cùng giá trị với ConversationMessage.messageId.
+        createdAt:
+          type: string
+          format: date-time
+          description: Thời điểm tải tệp lên, UTC.
     AttachmentMetadataResponse:
       type: object
       additionalProperties: false

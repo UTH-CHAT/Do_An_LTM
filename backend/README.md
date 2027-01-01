@@ -273,6 +273,14 @@ Nếu báo `Could not resolve host` hoặc lỗi 530/1016: link mới có thể 
 - Không ghi mật khẩu, JWT secret vào code hay file cấu hình được commit. Giá trị bí mật chỉ nằm trong `.env` hoặc biến môi trường.
 - Mỗi task một nhánh `feat/<mã-task>-<mô-tả>` tạo từ `dev/backend`, mở PR vào `dev/backend`. Trước khi mở PR chạy `.\mvnw verify` phải đạt.
 
+### `GET /api/v1/attachments`
+Liệt kê tệp đã gửi trong mọi phòng mà người gọi đang là thành viên (**W4-BE-12**), mới nhất trước.
+
+- **Query params (đều tùy chọn):** `conversationId` để chỉ lấy một phòng; `beforeId` lấy từ `nextBeforeId` của trang trước; `limit` từ 1 đến 100, mặc định 50.
+- **Response `200 OK`:** `{ items, nextBeforeId }`. `nextBeforeId` là `null` thì đã hết.
+- Tệp tải lên mà chưa gửi thành tin thì không xuất hiện. `messageId` là tin đầu tiên chứa tệp.
+- **Lỗi:** `400` tham số sai; `401` thiếu/sai token; `403` `FORBIDDEN_CONVERSATION_ACCESS` khi `conversationId` không phải phòng của mình.
+
 ### `GET /api/v1/conversations/{conversationId}/messages/sync`
 Đồng bộ tin nhắn tăng dần của hội thoại sau khi reconnect (**W3-BE-04**).
 
