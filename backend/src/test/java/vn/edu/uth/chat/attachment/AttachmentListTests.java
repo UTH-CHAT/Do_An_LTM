@@ -171,6 +171,52 @@ class AttachmentListTests extends IntegrationTest {
     }
 
     @Test
+    void malformedHandTypedTagsNeverMatchAnyFileNorBreakTheList() throws Exception {
+        insertSent(5, ROOM_101, userA);
+        insertAttachment(1, ROOM_101, userA, "IMAGE", "mot.png");
+        insertAttachment(12, ROOM_101, userA, "IMAGE", "muoi-hai.png");
+
+        List<String> badIds = List.of("12abc", "abc12", "012", "0", "", " 12", "12 ", "+12", "-12", "1.2", "12\n", "0x12",
+                "1e1", "１２", "9223372036854775808", "9999999999999999999",
+                // 2^64 + 12: không được tràn số thành 12.
+                "18446744073709551628", "9".repeat(200));
+        List<String> tags = new ArrayList<>(badIds.stream().map(id -> "[uth-attachment:image|id=" + id + "|name=x]").toList());
+        tags.addAll(List.of("[uth-attachment:image|id=12", "[uth-attachment:image|id=12]", "[uth-attachment:image|name=x|id=12|",
+                "[uth-attachment:image||id=12|name=x]", "[uth-attachment:|id=12|name=x]", "[uth-attachment:imagefile|id=12|name=x]",
+                "[UTH-ATTACHMENT:image|id=12|name=x]", "[uth-attachment:IMAGE|id=12|name=x]", "[uth-attachment:image|ID=12|name=x]",
+                " [uth-attachment:image|id=12|name=x]", "\n[uth-attachment:image|id=12|name=x]",
+                "chào\n[uth-attachment:file|id=12|name=x]", "[uth-attachment:image|id=12abc|id=12|name=x]"));
+        for (String tag : tags) {
+            sendText(ROOM_101, userA, tag);
+            assertThat(page(list(userA)).ids()).as(tag).containsExactly("5");
+            assertThat(page(list(userA, "conversationId", "101")).ids()).as(tag).containsExactly("5");
+        }
+
+        String valid = sendTag(ROOM_101, userA, "file", 12);
+        Page page = page(list(userA));
+        assertThat(page.ids()).containsExactly("12", "5");
+        assertThat(page.items().getFirst()).containsEntry("messageId", valid);
+    }
+
+    @Test
+    void tagTypedBySomeoneElseDoesNotRevealUnsentFile() throws Exception {
+        insertAttachment(1, ROOM_103, userA, "DOCUMENT", "chua-gui.pdf");
+        sendTag(ROOM_103, userB, "file", 1);
+        sendTag(ROOM_103, userC, "image", 1);
+
+        for (Member reader : List.of(userA, userB, userC)) {
+            assertThat(page(list(reader)).ids()).isEmpty();
+            assertThat(page(list(reader, "conversationId", "103")).ids()).isEmpty();
+        }
+
+        // A gửi thật thì tin gốc là tin của A, không phải tin gõ tay có seq nhỏ hơn.
+        String messageOfA = sendTag(ROOM_103, userA, "file", 1);
+        Page page = page(list(userB));
+        assertThat(page.ids()).containsExactly("1");
+        assertThat(page.items().getFirst()).containsEntry("messageId", messageOfA);
+    }
+
+    @Test
     void idOneDoesNotMatchIdTwelve() throws Exception {
         insertAttachment(1, ROOM_101, userA, "IMAGE", "mot.png");
         insertAttachment(2, ROOM_101, userA, "IMAGE", "hai.png");
