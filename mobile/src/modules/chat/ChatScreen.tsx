@@ -54,6 +54,7 @@ export interface ChatScreenProps {
   draft: string;
   onDraftChange: (text: string) => void;
   onBack: () => void;
+  onOpenGroupDetails?: () => void;
   memberCount?: number;
   realtimeStatus?: RealtimeStatus;
   realtimeError?: string | null;
@@ -119,6 +120,7 @@ export function ChatScreen({
   draft,
   onDraftChange,
   onBack,
+  onOpenGroupDetails,
   memberCount,
   realtimeStatus,
   realtimeError,
@@ -689,7 +691,18 @@ export function ChatScreen({
               <Text style={styles.headerSubtitle} numberOfLines={1}>
                 {conversation.isGroup ? groupSubtitle : `Phòng ${conversation.id} · Đang hoạt động`}
               </Text>
-            </View>
+            
+          {conversation.isGroup && onOpenGroupDetails ? (
+            <Pressable
+              testID="open-group-details-button"
+              accessibilityRole="button"
+              accessibilityLabel="Chi tiết nhóm"
+              onPress={onOpenGroupDetails}
+              style={{ padding: 6 }}
+            >
+              <Ionicons name="information-circle-outline" size={22} color={chatPalette.primary} />
+            </Pressable>
+          ) : null}</View>
           </View>
         </View>
 
