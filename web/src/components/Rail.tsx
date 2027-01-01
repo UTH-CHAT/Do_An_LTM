@@ -1,11 +1,8 @@
 import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
 } from 'react';
+import { useSpringPill } from '@/hooks/useSpringPill';
 import { cn } from '@/lib/utils';
 import uthChatBrandLogo from '@/assets/uth-chat-brand-logo.svg';
 import { AvatarBadge } from './AvatarBadge';
@@ -44,73 +41,16 @@ export function Rail({
 }: RailProps) {
   const navGroupRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
-  const navBtnRefs = useRef<Record<NavTab, HTMLButtonElement | null>>({
-    chat: null,
-    contacts: null,
-    calls: null,
-    calendar: null,
-    files: null,
-  });
-  const stretchTimerRef = useRef<number | null>(null);
-
-  const [pillMetrics, setPillMetrics] = useState<{ y: number; height: number; ready: boolean }>({
-    y: 0,
-    height: 68,
-    ready: false,
-  });
-  const [pillStretching, setPillStretching] = useState(false);
   const [activeHovered, setActiveHovered] = useState(false);
 
-  const measureActivePill = useCallback(() => {
-    const activeEl = navBtnRefs.current[activeTab];
-    if (!activeEl) return;
-    setPillMetrics({
-      y: activeEl.offsetTop,
-      height: activeEl.offsetHeight,
-      ready: true,
-    });
-  }, [activeTab]);
-
-  useLayoutEffect(() => {
-    measureActivePill();
-  }, [measureActivePill]);
-
-  useEffect(() => {
-    const group = navGroupRef.current;
-    if (!group) return;
-
-    const ro =
-      typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => measureActivePill())
-        : null;
-    ro?.observe(group);
-    window.addEventListener('resize', measureActivePill);
-    document.fonts?.ready.then(measureActivePill).catch(() => {});
-
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', measureActivePill);
-    };
-  }, [measureActivePill]);
-
-  useEffect(() => {
-    return () => {
-      if (stretchTimerRef.current !== null) {
-        window.clearTimeout(stretchTimerRef.current);
-      }
-    };
-  }, []);
-
-  function triggerLiquidStretch() {
-    setPillStretching(true);
-    if (stretchTimerRef.current !== null) {
-      window.clearTimeout(stretchTimerRef.current);
-    }
-    stretchTimerRef.current = window.setTimeout(() => {
-      setPillStretching(false);
-      stretchTimerRef.current = null;
-    }, 280);
-  }
+  // Giữ chuột trái trên viên thuốc để kéo; thả ra sẽ hút vào mục gần nhất.
+  useSpringPill({
+    containerRef: navGroupRef,
+    pillRef,
+    axis: 'y',
+    activeKey: activeTab,
+    onSelect: (key) => onSelectTab(key as NavTab),
+  });
 
   return (
     <nav className="rail" aria-label="Điều hướng chính">
@@ -127,28 +67,12 @@ export function Rail({
       <div
         ref={navGroupRef}
         className="rail-nav-group"
-        onPointerDown={() => setPillStretching(true)}
-        onPointerUp={() => setPillStretching(false)}
-        onPointerLeave={() => {
-          setPillStretching(false);
-          setActiveHovered(false);
-        }}
+        onPointerLeave={() => setActiveHovered(false)}
       >
         <span
           ref={pillRef}
           aria-hidden="true"
-          className={cn(
-            'rail-glass-pill',
-            pillMetrics.ready && 'is-ready',
-            pillStretching && 'is-stretching',
-            activeHovered && 'is-hovered',
-          )}
-          style={
-            {
-              '--pill-y': `${pillMetrics.y}px`,
-              '--pill-h': `${pillMetrics.height}px`,
-            } as CSSProperties
-          }
+          className={cn('rail-glass-pill', activeHovered && 'is-hovered')}
         >
           <span className="rail-glass-pill-inner" />
         </span>
@@ -158,18 +82,11 @@ export function Rail({
           return (
             <button
               key={item.id}
-              ref={(node) => {
-                navBtnRefs.current[item.id] = node;
-              }}
+              data-pill-key={item.id}
               type="button"
               aria-current={isActive ? 'page' : undefined}
               className={`nav${isActive ? ' active' : ''}`}
-              onClick={() => {
-                if (!isActive) {
-                  triggerLiquidStretch();
-                }
-                onSelectTab(item.id);
-              }}
+              onClick={() => onSelectTab(item.id)}
               onPointerEnter={() => {
                 if (isActive) setActiveHovered(true);
               }}

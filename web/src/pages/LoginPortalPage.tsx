@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation, useNavigate, useOutletContext } from 're
 import { App as ChatWorkspace } from '@/components/ChatWorkspace';
 import { LoginPage } from '@/components/LoginPage';
 import { AdminLayout } from '@/layouts/AdminLayout';
+import { clearAttachmentPreviews } from '@/services/attachments';
 import { canAccessAdmin, type AuthenticatedAccount } from '@/services/login';
 import {
   canRestoreSession,
@@ -82,6 +83,11 @@ export function LoginPortalPage() {
 
     document.title = canAccessAdmin(account) ? 'Trang quản trị | UTH CHAT' : 'Trò chuyện | UTH CHAT';
   }, [account, restore]);
+
+  // Chạy sau khi khung chat của phiên cũ đã gỡ: ảnh của tài khoản trước không được ở lại bộ nhớ.
+  useEffect(() => {
+    if (account) return clearAttachmentPreviews;
+  }, [account]);
 
   const enterRef = useRef(handleRestored);
   useEffect(() => {

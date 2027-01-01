@@ -27,8 +27,10 @@ import {
   toServerId,
 } from '@/services/conversations';
 import { useRealtimeChat } from '@/hooks/useRealtimeChat';
+import { getSentAttachmentIds } from '@/hooks/useSharedFiles';
 import { INITIAL_HISTORY_STATE } from '@/services/messageHistory';
 import type { AuthenticatedAccount } from '@/services/login';
+import type { SharedFile } from '@/services/files';
 import {
   AVATAR_ACCEPT,
   getCurrentProfile,
@@ -40,6 +42,7 @@ import {
 } from '@/services/profile';
 import { CallModal, type CallMode } from './chat/CallModal';
 import { ContactsPanel } from './contacts/ContactsPanel';
+import { FilesPage } from './files/FilesPage';
 import { MeetingReminderBar } from './meetings/MeetingReminderBar';
 import { MeetingsPanel, type InstantMeetingOptions } from './meetings/MeetingsPanel';
 import { type ScheduleMeetingFormValues } from './meetings/ScheduleMeetingDialog';
@@ -193,6 +196,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     }
   });
   const [activeTab, setActiveTab] = useState<NavTab>(initialFriendEmail ? 'contacts' : 'chat');
+  const [focusSource, setFocusSource] = useState<SharedFile | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>(() =>
     searchParams.get('filter') === 'group' ? 'group' : 'all',
@@ -523,6 +527,32 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
     if (realtime.roomsError) setMeetingNotice(realtime.roomsError);
   }, [realtime.roomsError]);
 
+  const { loadOlder } = realtime;
+  const sentAttachmentIds = useMemo(
+    () => getSentAttachmentIds(Object.values(realtime.messagesByRoom).flat()),
+    [realtime.messagesByRoom],
+  );
+  const focusRoomId = focusSource?.conversationId;
+  const focusHistory = focusRoomId ? realtime.historyByRoom[focusRoomId] : undefined;
+  const focusLoaded = Boolean(focusSource && focusRoomId
+    && realtime.messagesByRoom[focusRoomId]?.some((message) => message.id === focusSource.messageId));
+
+  // Tin gốc có thể nằm ngoài phần lịch sử đã tải: tải lùi từng trang cho tới khi gặp.
+  useEffect(() => {
+    if (!focusRoomId || focusLoaded || activeTab !== 'chat' || !focusHistory) return;
+    if (focusHistory.error) {
+      setFocusSource(null);
+      setMeetingNotice('Chưa tải được tin nhắn gốc. Vui lòng thử lại.');
+    } else if (focusHistory.loaded && !focusHistory.loading && !focusHistory.loadingOlder) {
+      if (focusHistory.hasOlder) {
+        loadOlder(focusRoomId);
+      } else {
+        setFocusSource(null);
+        setMeetingNotice('Không tìm thấy tin nhắn gốc của tệp này.');
+      }
+    }
+  }, [activeTab, focusHistory, focusLoaded, focusRoomId, loadOlder]);
+
   const showingDetails = activeTab === 'chat'
     && !profileOpen
     && !securityOpen
@@ -541,6 +571,7 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   }
 
   function selectConversation(id: string) {
+    setFocusSource(null);
     if (isRealtimeRoom(id)) {
       realtime.select(id);
       setGroupManagerState(null);
@@ -634,6 +665,19 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
       filesByConv: nextFilesByConv,
     });
     return null;
+  }
+
+  function hasSourceMessage(file: SharedFile): boolean {
+    return realtime.rooms.some((room) => room.id === file.conversationId);
+  }
+
+  function openSourceMessage(file: SharedFile) {
+    if (!hasSourceMessage(file)) return;
+    selectConversation(file.conversationId);
+    // Lỗi của lần trước còn lưu trong lịch sử phòng: bấm lại là yêu cầu thử lại.
+    if (realtime.historyByRoom[file.conversationId]?.error) realtime.retryHistory(file.conversationId);
+    setFocusSource(file);
+    setActiveTab('chat');
   }
 
   function handleTogglePinConversation(conversationId: string) {
@@ -1816,6 +1860,10 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
                 onUnblock={() => handleToggleBlockConversation(selectedConversation.id)}
                 scrollPositions={scrollPositions.current}
                 visible={!showingConversationList}
+                focusMessageId={focusLoaded && focusRoomId === selectedConversation.id
+                  ? focusSource?.messageId
+                  : null}
+                onFocusMessageHandled={() => setFocusSource(null)}
                 onShowConversations={compactLayout ? () => {
                   setMobileDetailsOpen(false);
                   setMobileListOpen(true);
@@ -1825,7 +1873,8 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
                 <GroupDetails
                   key={selectedConversation.id}
                   conversation={selectedConversation}
-                  messages={messagesByConv[selectedConversation.id] ?? EMPTY_MESSAGES}
+                  messages={(realtimeRoom ? realtime.messagesByRoom : messagesByConv)[selectedConversation.id] ?? EMPTY_MESSAGES}
+                  realtimeAccountId={realtimeRoom ? account.id ?? null : null}
                   members={currentMembers}
                   files={currentFiles}
                   canManageGroup={canManageGroup}
@@ -1922,16 +1971,15 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
         <CalendarPanel events={visibleEvents} groups={calendarGroups} now={meetingNow}
           onCreate={(day) => openCalendarDialog({ day })} onOpen={(id) => openCalendarDialog({ id })} />
       ) : (
-        <section className="placeholder-panel">
-          <div className="placeholder-card">
-            <Icon name="settings" size={32} />
-            <h2>Mục đang phát triển</h2>
-            <p>
-              Phân hệ này hiện đang chờ tích hợp theo lộ trình đồ án. Bạn hãy chọn mục{' '}
-              <strong>Trò chuyện</strong> ở thanh bên trái để sử dụng giao diện chat chính.
-            </p>
-          </div>
-        </section>
+        <FilesPage
+          key={account.id ?? 'demo'}
+          accountId={account.id ?? null}
+          rooms={realtime.rooms}
+          sentAttachmentIds={sentAttachmentIds}
+          hasSourceMessage={hasSourceMessage}
+          onOpenSource={openSourceMessage}
+          onNotify={setMeetingNotice}
+        />
       )}
 
       {calendarDialog && ('day' in calendarDialog ? (

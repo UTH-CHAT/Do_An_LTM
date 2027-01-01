@@ -547,6 +547,9 @@ interface ChatPanelProps {
   scrollPositions: Map<string, ChatScrollPosition>;
   visible: boolean;
   onShowConversations?: () => void;
+  /** Tin nhắn cần cuộn tới khi mở hội thoại từ trang Tệp. */
+  focusMessageId?: string | null;
+  onFocusMessageHandled?: () => void;
 }
 
 export function ChatPanel({
@@ -571,6 +574,8 @@ export function ChatPanel({
   scrollPositions,
   visible,
   onShowConversations,
+  focusMessageId,
+  onFocusMessageHandled,
 }: ChatPanelProps) {
   const [reactionModal, setReactionModal] = useState<{
     conversationId: string;
@@ -869,6 +874,25 @@ export function ChatPanel({
     observer.observe(content);
     return () => observer.disconnect();
   }, [conversationId, maybeLoadOlder, messages, scrollPositions, visible]);
+
+  const focusMessageRef = useRef<(messageId: string) => void>(() => {});
+  useEffect(() => {
+    focusMessageRef.current = (messageId) => {
+      // Tắt chế độ bám cuối hội thoại, nếu không ResizeObserver sẽ kéo ngược xuống dưới.
+      scrollPositions.set(conversationId, {
+        top: messagesRef.current?.scrollTop ?? 0,
+        followLatest: false,
+      });
+      jumpToMessage(messageId);
+      onFocusMessageHandled?.();
+    };
+  });
+
+  useEffect(() => {
+    if (!focusMessageId || !visible) return;
+    const timer = window.setTimeout(() => focusMessageRef.current(focusMessageId), 80);
+    return () => window.clearTimeout(timer);
+  }, [focusMessageId, visible]);
 
   function rememberScroll(event: UIEvent<HTMLDivElement>) {
     const { clientHeight, scrollHeight, scrollTop } = event.currentTarget;
