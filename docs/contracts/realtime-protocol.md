@@ -67,6 +67,7 @@ Dùng [schema Envelope](asyncapi-envelope.schema.json). `protocolVersion` là ch
 | `ERROR` | Backend → session gửi qua queue riêng. Trả `code`, thông báo an toàn và `retryable`. `retryAfterSeconds` có khi rate limit. | M / tuần 2 |
 | `PING` / `PONG` | Client → `/app/realtime/ping`, Backend → session đó. Cùng `requestId`, `payload: {}`, không có `messageId`. | M / tuần 2 |
 | `RECEIPT_UPDATE` | Client → `/app/realtime/receipts` với `payload: {"status": "READ"}`. Backend kiểm quyền thành viên, kiểm tin thuộc hội thoại, tiến `conversation_members.last_read_seq` một cách đơn điệu (idempotent) và commit DB trước khi phát tới các thành viên còn lại (và các tab/thiết bị khác của người đọc, loại trừ session vừa gửi) kèm `userId` và `occurredAt` do server gắn. | M / tuần 3 (W3-BE-06) |
+| `FRIENDSHIP_UPDATE` | Backend → các phiên đang hoạt động của người dùng liên quan qua `/user/queue/realtime`, chỉ sau khi commit DB thành công cho các thao tác REST `/api/v1/friends/**`. Client không gửi event này qua STOMP; mọi thay đổi đều đi qua REST. Dùng `conversationId: "_control"`, không có `messageId`. | M / tuần 4 (W4-BE-01) |
 
 Backend xác thực quyền trước kiểm tra trùng và kiểm tra membership còn hiệu lực trong đường ghi để tránh gửi song song với thao tác loại thành viên. Kiểm tra `client_msg_id` có unique ở DB. Nếu cùng UUID, sender, hội thoại và nội dung nguyên văn, chỉ có một dòng tin nhắn, client nhận ACK từ kết quả đã lưu. Nếu bất kỳ thành phần nào khác, trả `MESSAGE_ID_CONFLICT` hoặc lỗi quyền tương ứng và không tiết lộ bản ghi cũ. Hai request song song dùng cùng quy tắc. Thành viên nhận gộp sự kiện trùng theo `messageId`. Một commit DB có thể thành công dù fanout thất bại. Chống mất sự kiện giữa commit và publish cần transactional outbox hoặc cơ chế phục hồi tương đương, nằm trong backlog. ACK vẫn chỉ phản ánh kết quả lưu.
 
@@ -210,6 +211,42 @@ Server → các thành viên (và tab/thiết bị khác của người đọc, 
   "payload": {"status": "READ", "userId": "43", "occurredAt": "2026-12-21T08:31:00Z"}
 }
 ```
+
+Server → người dùng liên quan, `FRIENDSHIP_UPDATE` trên `/user/queue/realtime` (tuần 4, W4-BE-01):
+
+```json
+{
+  "protocolVersion": "1.0",
+  "type": "FRIENDSHIP_UPDATE",
+  "requestId": "9c3a7d1e-4b2f-4e6a-9d1c-8a7b6c5d4e3f",
+  "conversationId": "_control",
+  "payload": {
+    "action": "REQUEST_RECEIVED",
+    "requestId": "15",
+    "actorId": "1",
+    "user": {
+      "id": "1",
+      "identifier": "0000000001",
+      "displayName": "Sinh viên A"
+    },
+    "occurredAt": "2027-01-02T07:50:00Z"
+  }
+}
+```
+
+| `payload.action` | Nguồn REST API | Người nhận sự kiện | Giá trị `payload.requestId` |
+| --- | --- | --- | --- |
+| `REQUEST_RECEIVED` | `POST /api/v1/friends/requests` | Các phiên đang hoạt động của người nhận lời mời (`receiver`) và các tab/thiết bị khác của người gửi (`sender`) | ID lời mời vừa tạo |
+| `REQUEST_ACCEPTED` | `POST /api/v1/friends/requests/{requestId}/accept` | Các phiên đang hoạt động của cả người gửi và người nhận | ID lời mời vừa chấp nhận |
+| `REQUEST_REJECTED` | `POST /api/v1/friends/requests/{requestId}/reject` | Các phiên đang hoạt động của cả người gửi và người nhận | ID lời mời vừa từ chối |
+| `REQUEST_CANCELLED` | `DELETE /api/v1/friends/requests/{requestId}` | Các phiên đang hoạt động của người nhận và các tab/thiết bị khác của người gửi | ID lời mời vừa hủy |
+| `FRIEND_REMOVED` | `DELETE /api/v1/friends/{friendUserId}` | Các phiên đang hoạt động của cả hai phía | `null` |
+
+Quy tắc phía client cho `FRIENDSHIP_UPDATE`:
+- `payload.user` luôn là thông tin của **người còn lại** trong mối quan hệ so với người nhận event (để UI cập nhật danh sách/badge mà không bắt buộc gọi lại REST ngay).
+- `FRIENDSHIP_UPDATE` chỉ phát sau khi giao dịch DB đã commit; không phát khi thao tác REST thất bại.
+- Sự kiện live là best-effort (tương tự fanout `MESSAGE`, outbox nằm trong backlog). Khi reconnect hoặc khi mở lại màn hình Bạn bè, client gọi `GET /api/v1/friends`, `GET /api/v1/friends/requests?direction=incoming&status=PENDING` và `GET /api/v1/friends/requests?direction=outgoing&status=PENDING` để đồng bộ trạng thái chính xác.
+- **Migration DB (W4-BE-01):** Đã chốt sử dụng migration **`V10`** với hai bảng `friend_requests` và `friendships`.
 
 ## Lỗi ứng dụng
 
