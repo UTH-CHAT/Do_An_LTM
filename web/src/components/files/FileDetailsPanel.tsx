@@ -9,6 +9,7 @@ import { formatDateTime } from './fileDates';
 interface FileDetailsPanelProps {
   file: FileEntry | null;
   actions: FileActions;
+  getSignal: () => AbortSignal;
   hasSourceMessage: (file: FileEntry) => boolean;
   onOpenSource: (file: FileEntry) => void;
   onClose: () => void;
@@ -17,6 +18,7 @@ interface FileDetailsPanelProps {
 export function FileDetailsPanel({
   file,
   actions,
+  getSignal,
   hasSourceMessage,
   onOpenSource,
   onClose,
@@ -57,7 +59,7 @@ export function FileDetailsPanel({
       </header>
       {shown && (
         <div className="fx-panel-body">
-          <div className="fx-preview"><FilePreview key={shown.id} file={shown} describe /></div>
+          <div className="fx-preview"><FilePreview key={shown.id} file={shown} getSignal={getSignal} describe /></div>
           <h3 className="fx-panel-name"><FileName name={shown.name} /></h3>
           <dl className="fx-facts">
             <div><dt>Loại tệp</dt><dd>{FILE_TYPE_LABELS[getFileType(shown)]}</dd></div>

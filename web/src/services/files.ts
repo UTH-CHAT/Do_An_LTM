@@ -35,7 +35,7 @@ export interface FileEntry extends PinnableFile {
 export type FileType =
   | 'pdf' | 'word' | 'excel' | 'powerpoint' | 'text'
   | 'image' | 'video' | 'audio' | 'archive' | 'other';
-export type FileFilter = 'all' | 'document' | 'image' | 'video' | 'other' | 'pinned';
+export type FileFilter = 'all' | 'document' | 'image' | 'pinned';
 export type FileSort = 'newest' | 'oldest' | 'largest';
 
 const EXTENSIONS: Record<string, FileType> = {
@@ -78,10 +78,8 @@ export function matchesFilter(file: PinnableFile, filter: FileFilter): boolean {
   switch (filter) {
     case 'all': return true;
     case 'pinned': return file.pinned;
-    case 'image':
-    case 'video': return type === filter;
+    case 'image': return type === 'image';
     case 'document': return DOCUMENT_TYPES.has(type);
-    case 'other': return type !== 'image' && type !== 'video' && !DOCUMENT_TYPES.has(type);
   }
 }
 

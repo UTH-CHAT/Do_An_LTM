@@ -256,45 +256,93 @@ export async function uploadAttachment(
   });
 }
 
-const previewBlobCache = new Map<string, Promise<string>>();
+interface PreviewEntry {
+  url: Promise<string>;
+  controller: AbortController;
+  /** Số nơi đang chờ. Nơi gọi không truyền `signal` (khung chat) không bao giờ rút, nên lượt tải đó không bị hủy. */
+  waiting: number;
+  settled: boolean;
+}
 
-export function fetchAttachmentPreviewUrl(attachmentId: string): Promise<string> {
-  const cached = previewBlobCache.get(attachmentId);
-  if (cached) return cached;
+/** Ảnh của phiên đang mở. Giữ tới khi đổi phiên hoặc đăng xuất, vì khung chat có thể còn hiển thị. */
+const previewCache = new Map<string, PreviewEntry>();
 
+/** Gọi khi đổi phiên hoặc đăng xuất, lúc khung chat đã được gỡ. */
+export function clearAttachmentPreviews(): void {
+  for (const entry of previewCache.values()) {
+    entry.controller.abort();
+    entry.url.then((url) => URL.revokeObjectURL(url), () => undefined);
+  }
+  previewCache.clear();
+}
+
+function startPreview(attachmentId: string): PreviewEntry {
   const controller = new AbortController();
-  const pending = authorizedFetch(`/api/v1/attachments/${encodeURIComponent(attachmentId)}/download`, {
-    cache: 'no-store',
-    signal: controller.signal,
-    timeoutMs: 30_000,
-  })
-    .then(async (response) => {
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const blob = await response.blob();
-      return URL.createObjectURL(blob);
+  const entry: PreviewEntry = {
+    controller,
+    waiting: 0,
+    settled: false,
+    url: authorizedFetch(`/api/v1/attachments/${encodeURIComponent(attachmentId)}/download`, {
+      cache: 'no-store',
+      signal: controller.signal,
+      timeoutMs: 30_000,
     })
-    .catch((err) => {
-      previewBlobCache.delete(attachmentId);
-      throw err;
-    });
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const blob = await response.blob();
+        controller.signal.throwIfAborted();
+        entry.settled = true;
+        return URL.createObjectURL(blob);
+      })
+      .catch((err) => {
+        if (previewCache.get(attachmentId) === entry) previewCache.delete(attachmentId);
+        throw err;
+      }),
+  };
+  previewCache.set(attachmentId, entry);
+  return entry;
+}
 
-  previewBlobCache.set(attachmentId, pending);
-  return pending;
+/**
+ * Blob URL của ảnh, dùng chung giữa các nơi hiển thị.
+ *
+ * @param signal hủy phần chờ của nơi gọi. Request chỉ bị hủy khi không còn nơi nào khác chờ.
+ */
+export function fetchAttachmentPreviewUrl(attachmentId: string, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  const entry = previewCache.get(attachmentId) ?? startPreview(attachmentId);
+  entry.waiting += 1;
+  if (!signal) return entry.url;
+
+  return new Promise<string>((resolve, reject) => {
+    const onAbort = () => {
+      entry.waiting -= 1;
+      if (entry.waiting === 0 && !entry.settled) {
+        // Bỏ khỏi bộ nhớ ngay để lần mở sau tải lại, không nhận nhầm lượt vừa bị hủy.
+        if (previewCache.get(attachmentId) === entry) previewCache.delete(attachmentId);
+        entry.controller.abort();
+      }
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    entry.url.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
 }
 
 export async function downloadAttachment(
   attachmentId: string,
   fileName: string,
   fallbackInfo?: string,
+  signal: AbortSignal = new AbortController().signal,
 ): Promise<void> {
-  const controller = new AbortController();
+  const owner = getSession();
   const response = await authorizedFetch(
     `/api/v1/attachments/${encodeURIComponent(attachmentId)}/download`,
     {
       cache: 'no-store',
-      signal: controller.signal,
+      signal,
       timeoutMs: 60_000,
     },
   );
@@ -311,6 +359,9 @@ export async function downloadAttachment(
     throw new Error(message);
   }
   const blob = await response.blob();
+  // `authorizedFetch` chỉ kiểm phiên tới lúc có phản hồi; nội dung tệp có thể về sau khi đã đổi tài khoản.
+  if (getSession() !== owner) throw new SessionEndedError('expired');
+  signal.throwIfAborted();
   const tempUrl = URL.createObjectURL(blob);
   try {
     await saveFileWithPicker(fileName, tempUrl, fallbackInfo);

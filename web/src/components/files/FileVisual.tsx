@@ -54,8 +54,14 @@ export function FileTypeBadge({ file }: { file: SharedFile }) {
   return <span className="fx-badge" data-type={type}>{FILE_TYPE_LABELS[type]}</span>;
 }
 
+interface FilePreviewProps {
+  file: SharedFile;
+  getSignal: () => AbortSignal;
+  describe?: boolean;
+}
+
 /** Khung xem trước: ảnh dùng nội dung thật, loại khác dùng hình đại diện theo định dạng. */
-export function FilePreview({ file, describe = false }: { file: SharedFile; describe?: boolean }) {
+export function FilePreview({ file, getSignal, describe = false }: FilePreviewProps) {
   const type = getFileType(file);
   const sheet = (
     <span className="fx-sheet" data-type={type}>
@@ -68,6 +74,7 @@ export function FilePreview({ file, describe = false }: { file: SharedFile; desc
     <AttachmentImage
       attachmentId={file.id}
       alt={describe ? `Xem trước ${file.name}` : ''}
+      getSignal={getSignal}
       fallback={sheet}
     />
   );

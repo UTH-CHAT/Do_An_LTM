@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { LayoutGrid, List, Search } from 'lucide-react';
 import type { ConversationItem } from '@/data/mockChat';
+import { useAbortSignal } from '@/hooks/useAbortSignal';
 import { useDropletLens } from '@/hooks/useDropletLens';
 import { useSharedFiles } from '@/hooks/useSharedFiles';
 import { useSpringPill } from '@/hooks/useSpringPill';
@@ -29,8 +30,6 @@ const FILTERS: { id: FileFilter; label: string }[] = [
   { id: 'all', label: 'Tất cả' },
   { id: 'document', label: 'Tài liệu' },
   { id: 'image', label: 'Hình ảnh' },
-  { id: 'video', label: 'Video' },
-  { id: 'other', label: 'Khác' },
   { id: 'pinned', label: 'Đã ghim' },
 ];
 
@@ -72,6 +71,12 @@ export function FilesPage({
     sentAttachmentIds,
     roomsKey,
   });
+  // Phòng từng thấy mà nay không còn: ẩn tệp ngay, không chờ API. Phòng chưa từng thấy (vừa được thêm) vẫn hiện.
+  const [seenRoomIds, setSeenRoomIds] = useState<ReadonlySet<string>>(() => new Set());
+  if (rooms.some((room) => !seenRoomIds.has(room.id))) {
+    setSeenRoomIds(new Set([...seenRoomIds, ...rooms.map((room) => room.id)]));
+  }
+  const getSignal = useAbortSignal();
   const [pinnedIds, setPinnedIds] = useState(() => loadPinnedIds(accountId ?? ''));
   const [filter, setFilter] = useState<FileFilter>('all');
   const [sort, setSort] = useState<FileSort>('newest');
@@ -96,13 +101,15 @@ export function FilesPage({
 
   const items = useMemo<FileEntry[]>(() => {
     const roomNames = new Map(rooms.map((room) => [room.id, room.name]));
-    return (files ?? NO_FILES).map((file) => ({
-      ...file,
-      pinned: pinnedIds.has(file.id),
-      senderLabel: file.uploaderId === accountId ? 'Bạn' : file.uploaderName,
-      roomName: roomNames.get(file.conversationId) ?? `Phòng #${toServerId(file.conversationId)}`,
-    }));
-  }, [accountId, files, pinnedIds, rooms]);
+    return (files ?? NO_FILES)
+      .filter((file) => roomNames.has(file.conversationId) || !seenRoomIds.has(file.conversationId))
+      .map((file) => ({
+        ...file,
+        pinned: pinnedIds.has(file.id),
+        senderLabel: file.uploaderId === accountId ? 'Bạn' : file.uploaderName,
+        roomName: roomNames.get(file.conversationId) ?? `Phòng #${toServerId(file.conversationId)}`,
+      }));
+  }, [accountId, files, pinnedIds, rooms, seenRoomIds]);
   const visible = useMemo(() => {
     const needle = normalizeSearch(query);
     return items
@@ -124,8 +131,9 @@ export function FilesPage({
   }
 
   function download(file: FileEntry) {
-    downloadAttachment(file.id, file.name, formatBytes(file.size)).catch((reason: unknown) => {
-      if (reason instanceof SessionEndedError) return;
+    const signal = getSignal();
+    downloadAttachment(file.id, file.name, formatBytes(file.size), signal).catch((reason: unknown) => {
+      if (signal.aborted || reason instanceof SessionEndedError) return;
       onNotify(`Không tải xuống được "${file.name}". Vui lòng thử lại.`);
     });
   }
@@ -237,7 +245,7 @@ export function FilesPage({
               ) : view === 'list' ? (
                 <FileTable {...collection} />
               ) : (
-                <FileGrid {...collection} />
+                <FileGrid {...collection} getSignal={getSignal} />
               )}
             </section>
           </>
@@ -247,6 +255,7 @@ export function FilesPage({
       <FileDetailsPanel
         file={openFile}
         actions={actions}
+        getSignal={getSignal}
         hasSourceMessage={hasSourceMessage}
         onOpenSource={onOpenSource}
         onClose={() => setOpenId(null)}

@@ -5,6 +5,8 @@ interface AttachmentImageProps {
   attachmentId: string;
   alt: string;
   className?: string;
+  /** Hủy khi rời trang chứa ảnh, không hủy khi chỉ đổi bộ lọc hoặc kiểu xem. */
+  getSignal: () => AbortSignal;
   /** Hiện khi ảnh chưa tải xong hoặc tải lỗi. */
   fallback: ReactNode;
 }
@@ -13,7 +15,7 @@ interface AttachmentImageProps {
  * Ảnh đính kèm cần token nên không đặt thẳng link vào `src`. Chỉ tải khi ảnh sắp vào màn hình,
  * vì backend chưa có ảnh thu nhỏ. Dùng `key` theo tệp nếu cùng một chỗ có thể đổi sang tệp khác.
  */
-export function AttachmentImage({ attachmentId, alt, className, fallback }: AttachmentImageProps) {
+export function AttachmentImage({ attachmentId, alt, className, getSignal, fallback }: AttachmentImageProps) {
   const [url, setUrl] = useState<string | null>(null);
   const placeholderRef = useRef<HTMLSpanElement>(null);
 
@@ -24,7 +26,7 @@ export function AttachmentImage({ attachmentId, alt, className, fallback }: Atta
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
-      fetchAttachmentPreviewUrl(attachmentId).then(
+      fetchAttachmentPreviewUrl(attachmentId, getSignal()).then(
         (next) => {
           if (active) setUrl(next);
         },
@@ -38,7 +40,7 @@ export function AttachmentImage({ attachmentId, alt, className, fallback }: Atta
       active = false;
       observer.disconnect();
     };
-  }, [attachmentId]);
+  }, [attachmentId, getSignal]);
 
   if (url) return <img src={url} alt={alt} className={className} draggable={false} />;
   return <span ref={placeholderRef}>{fallback}</span>;

@@ -674,6 +674,8 @@ export function App({ account, onLogout, initialFriendEmail }: AppProps) {
   function openSourceMessage(file: SharedFile) {
     if (!hasSourceMessage(file)) return;
     selectConversation(file.conversationId);
+    // Lỗi của lần trước còn lưu trong lịch sử phòng: bấm lại là yêu cầu thử lại.
+    if (realtime.historyByRoom[file.conversationId]?.error) realtime.retryHistory(file.conversationId);
     setFocusSource(file);
     setActiveTab('chat');
   }

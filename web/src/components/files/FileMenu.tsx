@@ -55,7 +55,8 @@ export function FileMenu({ file, actions }: { file: FileEntry; actions: FileActi
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape' || event.key === 'Tab') {
       event.stopPropagation();
-      event.preventDefault();
+      // Với Tab, trình duyệt đi tiếp từ nút mở menu sang nút kế bên.
+      if (event.key === 'Escape') event.preventDefault();
       setPosition(null);
       triggerRef.current?.focus();
       return;

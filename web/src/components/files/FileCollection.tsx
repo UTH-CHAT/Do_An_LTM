@@ -116,7 +116,12 @@ export function FileTable({ files, actions, openId }: CollectionProps) {
   );
 }
 
-export function FileGrid({ files, actions, openId }: CollectionProps) {
+export function FileGrid({
+  files,
+  actions,
+  openId,
+  getSignal,
+}: CollectionProps & { getSignal: () => AbortSignal }) {
   return (
     <div className="fx-grid">
       {files.map((file) => (
@@ -127,7 +132,7 @@ export function FileGrid({ files, actions, openId }: CollectionProps) {
           data-no-lens
           onClick={(event) => openUnlessControl(event, () => actions.onOpen(file))}
         >
-          <div className="fx-thumb"><FilePreview file={file} /></div>
+          <div className="fx-thumb"><FilePreview file={file} getSignal={getSignal} /></div>
           <button type="button" className="fx-name" onClick={() => actions.onOpen(file)}><FileName name={file.name} /></button>
           <FileOrigin file={file} />
           <div className="fx-grid-foot">

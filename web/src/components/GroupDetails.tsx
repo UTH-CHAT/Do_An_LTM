@@ -24,6 +24,7 @@ import {
   type MemberItem,
   type SharedFileItem,
 } from '@/data/mockChat';
+import { useAbortSignal } from '@/hooks/useAbortSignal';
 import { getSentAttachmentIds, useSharedFiles } from '@/hooks/useSharedFiles';
 import { saveFileWithPicker } from '@/lib/download';
 import { cn } from '@/lib/utils';
@@ -125,6 +126,7 @@ export function GroupDetails({
 
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
+  const getSignal = useAbortSignal();
   const sentAttachmentIds = useMemo(() => getSentAttachmentIds(messages), [messages]);
   const remote = useSharedFiles({
     accountId: realtimeAccountId,
@@ -371,6 +373,7 @@ export function GroupDetails({
                         {item.attachmentId ? (
                           <AttachmentImage
                             attachmentId={item.attachmentId}
+                            getSignal={getSignal}
                             alt={item.fileName}
                             className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                             fallback={imageFallback}
@@ -553,6 +556,7 @@ export function GroupDetails({
                   <AttachmentImage
                     key={previewItem.attachmentId}
                     attachmentId={previewItem.attachmentId}
+                    getSignal={getSignal}
                     alt={previewItem.fileName}
                     className="max-h-[72dvh] max-w-full rounded-lg object-contain"
                     fallback={<span className="block p-10 text-sm text-white">Chưa có ảnh xem trước.</span>}

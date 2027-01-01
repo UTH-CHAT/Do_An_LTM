@@ -43,16 +43,23 @@ export function useSharedFiles({
   /** Tệp đã tải lại vì nó một lần. Tệp mà API không trả (ví dụ tin dạng cũ) không được gây lặp vô hạn. */
   const requestedIds = useRef(new Set<string>());
 
+  const loadingRef = useRef(false);
+
   useEffect(() => {
     if (!accountId) return;
     const controller = new AbortController();
+    loadingRef.current = true;
     listFiles(controller.signal, conversationId).then(
       (files) => {
-        if (!controller.signal.aborted) setState({ files, error: null });
+        if (controller.signal.aborted) return;
+        loadingRef.current = false;
+        setState({ files, error: null });
       },
       (error: unknown) => {
+        if (controller.signal.aborted) return;
+        loadingRef.current = false;
         // Phiên kết thúc thì LoginPortalPage đã gỡ cả khung chat.
-        if (controller.signal.aborted || error instanceof SessionEndedError) return;
+        if (error instanceof SessionEndedError) return;
         const message = error instanceof Error ? error.message : 'Không tải được danh sách tệp.';
         setState((current) => ({
           files: error instanceof FilesAccessError ? null : current.files,
@@ -65,7 +72,8 @@ export function useSharedFiles({
 
   const { files } = state;
   useEffect(() => {
-    if (!files) return;
+    // Đang tải thì để chạy xong: danh sách mới về sẽ chạy lại effect này và gộp các tệp tới trong lúc chờ.
+    if (!files || loadingRef.current) return;
     const known = new Set(files.map((file) => file.id));
     const missing = sentAttachmentIds.filter((id) => !known.has(id) && !requestedIds.current.has(id));
     if (missing.length === 0) return;
