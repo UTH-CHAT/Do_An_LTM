@@ -1,26 +1,104 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Alert, BackHandler, StyleSheet, View } from 'react-native';
 
 import { AppBottomTabBar } from '@/components';
-import { FriendsListScreen, MOCK_FRIENDS, type FriendItem } from '@/modules/friends';
+import { getAccessToken } from '@/modules/auth';
+import {
+  fetchFriends,
+  fetchPendingIncomingRequestsCount,
+  FriendsListScreen,
+  type FriendItem,
+} from '@/modules/friends';
+import { AppApiError } from '@/services/api/errors';
+
+function mapFriendsLoadError(error: unknown): string {
+  if (error instanceof AppApiError) {
+    if (error.status === 404 || error.status === 501) {
+      return 'Tính năng danh sách bạn bè đang chờ Backend cập nhật.';
+    }
+    if (error.kind === 'network' || error.kind === 'timeout') {
+      return 'Không kết nối được tới máy chủ. Vui lòng kiểm tra mạng và thử lại.';
+    }
+    return error.message;
+  }
+  return 'Không tải được danh sách bạn bè. Vui lòng thử lại.';
+}
 
 /**
  * Route màn hình Danh bạ / Danh sách bạn bè (`W4-AND-01`).
- * Hiện dùng dữ liệu mẫu để dựng giao diện trước; khi Backend merge `W4-BE-02` sẽ nối API thật.
+ * Nối sẵn API theo đặc tả `W4-BE-01` (`/api/v1/friends` và `/api/v1/friends/requests`).
  */
 export default function ContactsRoute() {
   const router = useRouter();
+  const [friends, setFriends] = useState<FriendItem[]>([]);
+  const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  // Nút Back của Android ở tab Danh bạ quay về tab Trò chuyện.
+  const loadFriends = useCallback(async (options?: { isRefresh?: boolean }) => {
+    const seq = requestSeqRef.current + 1;
+    requestSeqRef.current = seq;
+
+    const token = getAccessToken();
+    if (!token) {
+      setLoading(false);
+      setRefreshing(false);
+      setError('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.');
+      return;
+    }
+
+    if (options?.isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+
+    try {
+      const [items, pendingCount] = await Promise.all([
+        fetchFriends({ bearerToken: token }),
+        fetchPendingIncomingRequestsCount({ bearerToken: token }),
+      ]);
+      if (!mountedRef.current || requestSeqRef.current !== seq) return;
+
+      setFriends(
+        items.map((item) => ({
+          id: item.userId,
+          identifier: item.identifier,
+          displayName: item.displayName,
+        })),
+      );
+      setPendingRequestsCount(pendingCount);
+    } catch (err) {
+      if (!mountedRef.current || requestSeqRef.current !== seq) return;
+      setError(mapFriendsLoadError(err));
+    } finally {
+      if (mountedRef.current && requestSeqRef.current === seq) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, []);
+
+  // Tải lại danh sách bạn bè mỗi khi quay lại tab Danh bạ; Back Android quay về Trò chuyện.
   useFocusEffect(
     useCallback(() => {
+      mountedRef.current = true;
+      void loadFriends();
+
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         router.replace('/(app)/conversations');
         return true;
       });
-      return () => subscription.remove();
-    }, [router]),
+      return () => {
+        mountedRef.current = false;
+        subscription.remove();
+      };
+    }, [loadFriends, router]),
   );
 
   function showComingSoon(title: string, message: string) {
@@ -47,8 +125,17 @@ export default function ContactsRoute() {
     <View style={styles.container}>
       <View style={styles.content}>
         <FriendsListScreen
-          friends={MOCK_FRIENDS}
-          pendingRequestsCount={2}
+          friends={friends}
+          pendingRequestsCount={pendingRequestsCount}
+          loading={loading}
+          refreshing={refreshing}
+          error={error}
+          onRefresh={() => {
+            void loadFriends({ isRefresh: true });
+          }}
+          onRetry={() => {
+            void loadFriends();
+          }}
           onAddFriend={() =>
             showComingSoon(
               'Thêm bạn',

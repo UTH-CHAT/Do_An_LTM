@@ -17,8 +17,38 @@ import { Avatar } from '@/components';
 import { chatPalette, UTH_ROBOT_LOGO } from '@/modules/chat/chatTheme';
 import { radius, spacing, typography } from '@/theme';
 
-import { filterAndSortFriends } from './friendsMock';
 import type { FriendItem } from './types';
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+export function filterAndSortFriends(
+  friends: FriendItem[],
+  rawQuery: string,
+): FriendItem[] {
+  const keyword = normalizeSearchText(rawQuery);
+  const filtered = keyword
+    ? friends.filter((friend) => {
+        const nameMatch = normalizeSearchText(friend.displayName).includes(keyword);
+        const idMatch = normalizeSearchText(friend.identifier).includes(keyword);
+        const subtitleMatch = friend.subtitle
+          ? normalizeSearchText(friend.subtitle).includes(keyword)
+          : false;
+        return nameMatch || idMatch || subtitleMatch;
+      })
+    : friends;
+
+  return [...filtered].sort((a, b) =>
+    a.displayName.localeCompare(b.displayName, 'vi', { sensitivity: 'base' }),
+  );
+}
 
 export interface FriendsListScreenProps {
   friends: FriendItem[];
