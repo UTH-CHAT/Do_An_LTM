@@ -37,6 +37,8 @@ public record RealtimeEnvelope(
 
 	public static final String RECEIPT_STATUS_READ = "READ";
 
+	public static final String TYPE_FRIENDSHIP_UPDATE = "FRIENDSHIP_UPDATE";
+
 	public static final String TYPE_ERROR = "ERROR";
 
 	private static final DateTimeFormatter UTC_ISO_SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
@@ -70,6 +72,18 @@ public record RealtimeEnvelope(
 		payload.put("occurredAt", formatUtc(occurredAt));
 		return new RealtimeEnvelope(PROTOCOL_VERSION, TYPE_RECEIPT_UPDATE, requestId, messageId,
 				conversationId.toString(), payload);
+	}
+
+	public static RealtimeEnvelope friendshipUpdate(String requestId, String action, String friendRequestId,
+			Long actorId, Map<String, Object> otherUser, Instant occurredAt) {
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("action", action);
+		payload.put("requestId", friendRequestId);
+		payload.put("actorId", actorId.toString());
+		payload.put("user", otherUser);
+		payload.put("occurredAt", formatUtc(occurredAt));
+		return new RealtimeEnvelope(PROTOCOL_VERSION, TYPE_FRIENDSHIP_UPDATE, requestId, null, CONTROL_CONVERSATION,
+				payload);
 	}
 
 	public static RealtimeEnvelope error(String requestId, RealtimeErrorCode code, String message) {
