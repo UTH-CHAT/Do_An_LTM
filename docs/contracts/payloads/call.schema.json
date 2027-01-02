@@ -1,0 +1,500 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uth-chat.local/contracts/payloads/call.schema.json",
+  "title": "UTH CHAT - Payload gọi video 1-1 (W4-BE-04, chưa triển khai)",
+  "description": "Hậu tố Send là client gửi, Event là server gửi. Payload client gửi không nhận trường lạ.",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\\s\\S])",
+      "description": "UUID viết chữ thường."
+    },
+    "userId": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[1-9][0-9]*(?![\\s\\S])"
+    },
+    "utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z(?![\\s\\S])"
+    },
+    "media": {
+      "enum": [
+        "VIDEO",
+        "AUDIO"
+      ]
+    },
+    "endReason": {
+      "enum": [
+        "CANCELLED",
+        "REJECTED",
+        "MISSED",
+        "BUSY",
+        "HANGUP",
+        "DISCONNECTED",
+        "FAILED"
+      ],
+      "description": "Bộ lý do kết thúc dùng chung với lịch sử cuộc gọi (W4-BE-10)."
+    },
+    "negotiationId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "Số lượt thương lượng. Người gọi tăng mỗi lần tạo offer; answer và ICE mang đúng số của offer đó."
+    },
+    "iceCandidate": {
+      "description": "Kết quả RTCIceCandidate.toJSON(). null nghĩa là đã gửi hết candidate của lượt này.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "candidate",
+            "sdpMid",
+            "sdpMLineIndex"
+          ],
+          "properties": {
+            "candidate": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sdpMid": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sdpMLineIndex": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "usernameFragment": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "inviteSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "media",
+        "deviceId"
+      ],
+      "properties": {
+        "media": {
+          "$ref": "#/$defs/media"
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "acceptSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callId",
+        "deviceId"
+      ],
+      "properties": {
+        "callId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "resumeSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callId",
+        "deviceId"
+      ],
+      "properties": {
+        "callId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "endSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callId",
+        "deviceId"
+      ],
+      "properties": {
+        "callId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "reason": {
+          "const": "FAILED",
+          "description": "Chỉ gửi khi không nối được hình tiếng hoặc không mở được mic, camera. Các lý do khác do server suy ra."
+        }
+      }
+    },
+    "sdpSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callId",
+        "deviceId",
+        "negotiationId",
+        "sdp"
+      ],
+      "properties": {
+        "callId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "negotiationId": {
+          "$ref": "#/$defs/negotiationId"
+        },
+        "sdp": {
+          "type": "string",
+          "minLength": 1,
+          "description": "SDP nguyên văn. Không ghi vào log."
+        }
+      }
+    },
+    "iceSend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callId",
+        "deviceId",
+        "negotiationId",
+        "candidate"
+      ],
+      "properties": {
+        "callId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "deviceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "negotiationId": {
+          "$ref": "#/$defs/negotiationId"
+        },
+        "candidate": {
+          "$ref": "#/$defs/iceCandidate"
+        }
+      }
+    },
+    "sdpEvent": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "callId",
+        "negotiationId",
+        "sdp"
+      ],
+      "properties": {
+        "callId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "negotiationId": {
+          "$ref": "#/$defs/negotiationId"
+        },
+        "sdp": {
+          "type": "string",
+          "minLength": 1,
+          "description": "SDP nguyên văn. Không ghi vào log."
+        }
+      },
+      "not": {
+        "required": [
+          "deviceId"
+        ]
+      }
+    },
+    "iceEvent": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "callId",
+        "negotiationId",
+        "candidate"
+      ],
+      "properties": {
+        "callId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "negotiationId": {
+          "$ref": "#/$defs/negotiationId"
+        },
+        "candidate": {
+          "$ref": "#/$defs/iceCandidate"
+        }
+      },
+      "not": {
+        "required": [
+          "deviceId"
+        ]
+      }
+    },
+    "stateEvent": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "callId",
+        "state",
+        "media",
+        "callerId",
+        "calleeId",
+        "activeDeviceId",
+        "startedAt"
+      ],
+      "properties": {
+        "callId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "state": {
+          "enum": [
+            "RINGING",
+            "ACCEPTED",
+            "ENDED"
+          ]
+        },
+        "media": {
+          "$ref": "#/$defs/media"
+        },
+        "callerId": {
+          "$ref": "#/$defs/userId"
+        },
+        "calleeId": {
+          "$ref": "#/$defs/userId"
+        },
+        "activeDeviceId": {
+          "description": "deviceId đang giữ cuộc gọi ở phía NGƯỜI NHẬN bản tin này. null khi phía đó chưa có thiết bị nào nghe.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startedAt": {
+          "$ref": "#/$defs/utc"
+        },
+        "ringExpiresAt": {
+          "$ref": "#/$defs/utc"
+        },
+        "acceptedAt": {
+          "$ref": "#/$defs/utc"
+        },
+        "endedAt": {
+          "$ref": "#/$defs/utc"
+        },
+        "reason": {
+          "$ref": "#/$defs/endReason"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "RINGING"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ringExpiresAt"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "acceptedAt"
+                  ]
+                },
+                {
+                  "required": [
+                    "endedAt"
+                  ]
+                },
+                {
+                  "required": [
+                    "reason"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "ACCEPTED"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "acceptedAt"
+            ],
+            "properties": {
+              "activeDeviceId": {
+                "$ref": "#/$defs/uuid"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "ringExpiresAt"
+                  ]
+                },
+                {
+                  "required": [
+                    "endedAt"
+                  ]
+                },
+                {
+                  "required": [
+                    "reason"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "ENDED"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "endedAt",
+              "reason"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "ringExpiresAt"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
+                "enum": [
+                  "CANCELLED",
+                  "REJECTED",
+                  "MISSED",
+                  "BUSY"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "acceptedAt"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
+                "const": "HANGUP"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "acceptedAt"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "anyOf": [
+    {
+      "$ref": "#/$defs/inviteSend"
+    },
+    {
+      "$ref": "#/$defs/acceptSend"
+    },
+    {
+      "$ref": "#/$defs/resumeSend"
+    },
+    {
+      "$ref": "#/$defs/endSend"
+    },
+    {
+      "$ref": "#/$defs/sdpSend"
+    },
+    {
+      "$ref": "#/$defs/iceSend"
+    },
+    {
+      "$ref": "#/$defs/sdpEvent"
+    },
+    {
+      "$ref": "#/$defs/iceEvent"
+    },
+    {
+      "$ref": "#/$defs/stateEvent"
+    }
+  ]
+}

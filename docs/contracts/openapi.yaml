@@ -20,6 +20,8 @@ tags:
     description: Tải lên và tải xuống tệp đính kèm trong hội thoại.
   - name: Friends
     description: Quản lý kết bạn, lời mời kết bạn và danh sách bạn bè (W4-BE-01).
+  - name: Calls
+    description: Gọi video 1-1 (W4-BE-04). Báo hiệu cuộc gọi đi qua STOMP, xem realtime-protocol.md.
 paths:
   /api/v1/users/search:
     get:
@@ -1488,6 +1490,108 @@ paths:
           $ref: "#/components/responses/FriendRequestNotFound"
         "409":
           $ref: "#/components/responses/FriendRequestNotPending"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/calls/current:
+    get:
+      operationId: getCurrentCall
+      tags:
+        - Calls
+      summary: Lấy cuộc gọi hiện tại của người dùng đang đăng nhập
+      description: >-
+        Trả cuộc gọi RINGING hoặc ACCEPTED mà người dùng đang tham gia trên bất kỳ thiết bị nào, hoặc call là
+        null. Dùng khi mới mở trang, vừa kết nối lại, hoặc mở app lúc đang đổ chuông. Cuộc gọi đã kết thúc
+        không có ở đây. Cách ghép với CALL_STATE xem mục Gọi video 1-1 trong realtime-protocol.md.
+      x-requirements:
+        - W4-BE-04
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      responses:
+        "200":
+          description: Cuộc gọi hiện tại, hoặc call là null nếu không có.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentCallResponse"
+              examples:
+                RINGING:
+                  summary: B mở app lúc A đang gọi
+                  value:
+                    call:
+                      conversationId: "101"
+                      callId: c0c0c0c0-2222-4222-8222-cccccccccccc
+                      state: RINGING
+                      media: VIDEO
+                      callerId: "42"
+                      calleeId: "43"
+                      activeDeviceId: null
+                      startedAt: "2027-01-04T08:30:00Z"
+                      ringExpiresAt: "2027-01-04T08:30:45Z"
+                NONE:
+                  summary: Không có cuộc gọi
+                  value:
+                    call: null
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProfileForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/calls/ice-servers:
+    get:
+      operationId: getCallIceServers
+      tags:
+        - Calls
+      summary: Lấy danh sách STUN/TURN cho cuộc gọi
+      description: >-
+        Trả iceServers để đưa thẳng vào RTCPeerConnection. Tài khoản TURN là tài khoản tạm, chỉ dùng tới
+        expiresAt. Client gọi trước khi gửi CALL_INVITE hoặc CALL_ACCEPT, và gọi lại trước khi ICE restart.
+        Không lưu, không ghi username và credential vào log. Địa chỉ trong ví dụ không có thật.
+      x-requirements:
+        - W4-BE-04
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      responses:
+        "200":
+          description: Danh sách STUN/TURN và hạn dùng của tài khoản TURN.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IceServersResponse"
+              example:
+                iceServers:
+                  - urls:
+                      - stun:stun.example.invalid:3478
+                  - urls:
+                      - turn:turn.example.invalid:3478?transport=udp
+                      - turns:turn.example.invalid:5349?transport=tcp
+                    username: <temporary-username>
+                    credential: <temporary-credential>
+                expiresAt: "2027-01-04T09:30:00Z"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProfileForbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
@@ -3131,3 +3235,161 @@ components:
             - "null"
           pattern: ^[1-9][0-9]{0,63}(?![\s\S])
           description: ID lời mời PENDING khi status là PENDING_OUTGOING hoặc PENDING_INCOMING; ngược lại là null.
+    CurrentCallResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - call
+      properties:
+        call:
+          oneOf:
+            - $ref: "#/components/schemas/CurrentCall"
+            - type: "null"
+    CurrentCall:
+      type: object
+      additionalProperties: false
+      description: Cùng ý nghĩa với payload CALL_STATE trong payloads/call.schema.json, thêm conversationId.
+      required:
+        - conversationId
+        - callId
+        - state
+        - media
+        - callerId
+        - calleeId
+        - activeDeviceId
+        - startedAt
+      properties:
+        conversationId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        callId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+            - RINGING
+            - ACCEPTED
+        media:
+          type: string
+          enum:
+            - VIDEO
+            - AUDIO
+        callerId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        calleeId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+        activeDeviceId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: >-
+            deviceId đang giữ cuộc gọi ở phía người gọi API này. null khi đang đổ chuông và người này là người
+            nhận.
+        startedAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+        ringExpiresAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Chỉ có khi state là RINGING.
+        acceptedAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Chỉ có khi state là ACCEPTED.
+      oneOf:
+        - properties:
+            state:
+              const: RINGING
+          required:
+            - ringExpiresAt
+          not:
+            required:
+              - acceptedAt
+        - properties:
+            state:
+              const: ACCEPTED
+            activeDeviceId:
+              type: string
+          required:
+            - acceptedAt
+          not:
+            required:
+              - ringExpiresAt
+    IceServersResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - iceServers
+        - expiresAt
+      properties:
+        iceServers:
+          type: array
+          items:
+            $ref: "#/components/schemas/IceServer"
+        expiresAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Hạn dùng của tài khoản TURN theo UTC. null khi danh sách chỉ có STUN.
+      if:
+        properties:
+          iceServers:
+            contains:
+              required:
+                - credential
+      then:
+        properties:
+          expiresAt:
+            type: string
+      else:
+        properties:
+          expiresAt:
+            type: "null"
+    IceServer:
+      type: object
+      additionalProperties: false
+      required:
+        - urls
+      properties:
+        urls:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            pattern: "^(stun|stuns|turn|turns):"
+        username:
+          type: string
+          minLength: 1
+          description: Chỉ có với TURN.
+        credential:
+          type: string
+          minLength: 1
+          description: Mật khẩu TURN tạm. Chỉ có với TURN.
+      description: Mỗi phần tử chỉ chứa địa chỉ STUN hoặc chỉ chứa địa chỉ TURN, không trộn.
+      oneOf:
+        - properties:
+            urls:
+              items:
+                pattern: "^stuns?:"
+          not:
+            anyOf:
+              - required:
+                  - username
+              - required:
+                  - credential
+        - properties:
+            urls:
+              items:
+                pattern: "^turns?:"
+          required:
+            - username
+            - credential

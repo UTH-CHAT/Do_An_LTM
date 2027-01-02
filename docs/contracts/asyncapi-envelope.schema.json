@@ -32,6 +32,10 @@
         "CALL_ANSWER",
         "ICE_CANDIDATE",
         "CALL_END",
+        "CALL_INVITE",
+        "CALL_ACCEPT",
+        "CALL_RESUME",
+        "CALL_STATE",
         "RECEIPT_UPDATE",
         "FRIENDSHIP_UPDATE"
       ]
@@ -300,6 +304,154 @@
                   "seq"
                 ]
               }
+            }
+          }
+        }
+      ]
+    },
+    "callEnvelope": {
+      "$comment": "Gọi video 1-1 (W4-BE-04), chưa triển khai. Không thuộc profile tuần 2.",
+      "allOf": [
+        {
+          "$ref": "#"
+        }
+      ],
+      "not": {
+        "required": [
+          "messageId"
+        ]
+      },
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[1-9][0-9]*(?![\\s\\S])"
+        }
+      }
+    },
+    "callInbound": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/callEnvelope"
+        }
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_INVITE"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/inviteSend"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_ACCEPT"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/acceptSend"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_OFFER"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/sdpSend"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_ANSWER"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/sdpSend"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "ICE_CANDIDATE"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/iceSend"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_END"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/endSend"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_RESUME"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/resumeSend"
+            }
+          }
+        }
+      ]
+    },
+    "callOutbound": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/callEnvelope"
+        }
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_STATE"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/stateEvent"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_OFFER"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/sdpEvent"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "CALL_ANSWER"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/sdpEvent"
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "ICE_CANDIDATE"
+            },
+            "payload": {
+              "$ref": "payloads/call.schema.json#/$defs/iceEvent"
             }
           }
         }
