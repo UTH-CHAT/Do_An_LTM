@@ -20,7 +20,9 @@
         "MESSAGE_ID_CONFLICT",
         "RATE_LIMITED",
         "MAINTENANCE",
-        "TEMPORARY_FAILURE"
+        "TEMPORARY_FAILURE",
+        "CALL_NOT_FOUND",
+        "CALL_STATE_CONFLICT"
       ]
     },
     "message": {
@@ -101,7 +103,9 @@
               "UNSUPPORTED_TYPE",
               "MESSAGE_TOO_LARGE",
               "ACCESS_DENIED",
-              "MESSAGE_ID_CONFLICT"
+              "MESSAGE_ID_CONFLICT",
+              "CALL_NOT_FOUND",
+              "CALL_STATE_CONFLICT"
             ]
           }
         }

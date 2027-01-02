@@ -8,10 +8,10 @@ Nguồn nghiệp vụ là SRS v1.10 và Use Case do PM lưu kèm đợt review. 
 
 | Tệp | Nội dung |
 |---|---|
-| [OpenAPI](openapi.yaml) | REST auth, phiên, hồ sơ tối thiểu, recovery, đổi bắt buộc, maintenance, lịch sử và bù tin. |
+| [OpenAPI](openapi.yaml) | REST auth, phiên, hồ sơ tối thiểu, recovery, đổi bắt buộc, maintenance, lịch sử, bù tin và cuộc gọi hiện tại. |
 | [Realtime](realtime-protocol.md) | STOMP, lifecycle, heartbeat, ACK, reconnect, profile lịch sử/P2P. |
 | [Envelope](asyncapi-envelope.schema.json) | JSON Schema 2020-12 với profile inbound, outbound và cursor. |
-| [MESSAGE](payloads/message.schema.json), [ACK](payloads/acknowledgement.schema.json), [ERROR](payloads/error.schema.json) | Schema payload theo chiều truyền. |
+| [MESSAGE](payloads/message.schema.json), [ACK](payloads/acknowledgement.schema.json), [ERROR](payloads/error.schema.json), [CALL](payloads/call.schema.json) | Schema payload theo chiều truyền. |
 | [Module và mốc](MODULE_PROFILES.md) | Backlog có phạm vi, ràng buộc và nghiệm thu cho các module tiếp theo. |
 | [Test plan](TEST_CASES.md) | Các ca tích hợp và bảo toàn hành vi. |
 | [Đối chiếu 36 mục](CHANGE_REPORT_v0.4.md) | Quyết định, thay đổi, tương thích và kết quả kiểm tra. |
