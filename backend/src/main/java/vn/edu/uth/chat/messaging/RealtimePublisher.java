@@ -23,7 +23,7 @@ import vn.edu.uth.chat.user.UserService;
  * (mặc định chỉ nhận {@code application/octet-stream}).
  */
 @Component
-class RealtimePublisher {
+public class RealtimePublisher {
 
 	static final String USER_QUEUE = "/queue/realtime";
 
@@ -110,6 +110,45 @@ class RealtimePublisher {
 					log.warn("Failed to fanout messageId={} to userId={} sessionId={}: {}", event.messageId(),
 							recipientId, sessionId, ex.getClass().getSimpleName());
 				}
+			}
+		}
+	}
+
+	public void fanoutToUser(Long recipientId, RealtimeEnvelope event) {
+		byte[] bytes;
+		try {
+			bytes = json.writeValueAsBytes(event);
+		}
+		catch (RuntimeException ex) {
+			log.error("Failed to serialize realtime type={} requestId={}", event.type(), event.requestId(), ex);
+			return;
+		}
+		List<String> activeSessions;
+		try {
+			activeSessions = sessions.activeSessionIds(recipientId);
+			if (activeSessions.isEmpty()) {
+				return;
+			}
+			users.getCurrentUser(recipientId.toString());
+		}
+		catch (RuntimeException ex) {
+			log.warn("Failed to resolve active sessions for type={} userId={}: {}", event.type(), recipientId,
+					ex.getClass().getSimpleName());
+			return;
+		}
+		String destination = userDestination(recipientId.toString());
+		for (String sessionId : activeSessions) {
+			try {
+				SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
+				accessor.setSessionId(sessionId);
+				accessor.setDestination(destination);
+				accessor.setContentType(APPLICATION_JSON_UTF8);
+				accessor.setLeaveMutable(true);
+				messagingTemplate.send(destination, MessageBuilder.createMessage(bytes, accessor.getMessageHeaders()));
+			}
+			catch (RuntimeException ex) {
+				log.warn("Failed to fanout type={} to userId={} sessionId={}: {}", event.type(), recipientId,
+						sessionId, ex.getClass().getSimpleName());
 			}
 		}
 	}
