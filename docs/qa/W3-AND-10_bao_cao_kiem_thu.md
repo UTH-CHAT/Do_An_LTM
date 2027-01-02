@@ -16,10 +16,9 @@
 
 | Trạng thái | Số ca | Ghi chú |
 |---|---:|---|
-| **Đạt** | 23 | Gồm đầy đủ ca chéo 2 máy: realtime, in-app notif, Đã gửi/Đã xem, bù tin khi mất mạng, `MO-02` |
-| **Lỗi nhẹ / Cần chỉnh** | 3 | Lỗi hiển thị `N(` (tái hiện trên cả 2 máy), lệch ghi chú giới hạn dung lượng ảnh (20 MB vs 50 MB), và tab phụ chưa làm |
-| **Cần test thêm trên máy thật** | 1 | Chọn tệp/ảnh trực tiếp qua `DocumentsUI`/Gallery Android thật (`GT-05`) |
-| **Tổng cộng** | **27** | Bao phủ đủ 7 nhóm yêu cầu của `W3-AND-10` |
+| **Đạt** | 27 | Đã kiểm lại `GT-05` (PDF qua `DocumentsUI`, chặn >50 MB, ảnh qua `PhotoPicker`, xem ảnh phóng to, từ chối quyền Camera) |
+| **Lỗi nhẹ / Cần chỉnh** | 5 | `NT-05` (`N(`), `GT-04` (20 MB vs 50 MB), `GT-05d` (auto-scroll che PDF & chưa mở/tải PDF trên bản APK `1cfd2b5`), tab phụ chưa làm |
+| **Tổng cộng** | **32** | Bao phủ đủ 7 nhóm yêu cầu của `W3-AND-10` |
 
 ---
 
@@ -64,8 +63,12 @@
 | `GT-01` | Upload tệp PDF hợp lệ (API) | `POST /api/v1/conversations/104/attachments` với `uth_test_doc.pdf` | HTTP `201`, lưu file và metadata DB | Trả `201`: `{"id":"1","fileName":"uth_test_doc.pdf","contentType":"application/pdf","size":316}` | **Đạt** | — |
 | `GT-02` | Upload ảnh PNG hợp lệ (API) | `POST /api/v1/conversations/104/attachments` với `uth_test_image.png` | HTTP `201`, lưu file và metadata DB | Trả `201`: `{"id":"2","fileName":"uth_test_image.png","contentType":"image/png","size":91541}` | **Đạt** | — |
 | `GT-03` | Chặn đuôi tệp không hỗ trợ (API) | `POST /api/v1/conversations/104/attachments` với `bad.exe` | HTTP `415 UNSUPPORTED_FILE_TYPE` | Trả `415`: `Chỉ hỗ trợ ảnh (JPG, JPEG, PNG, WEBP, GIF) và tài liệu (PDF, DOCX, XLSX).` | **Đạt** | — |
-| `GT-04` | Sheet chọn ảnh trên mobile | Trong phòng 104 bấm biểu tượng **Ảnh** (`chat-image-picker-button`) | Mở sheet có 2 lựa chọn thư viện / máy ảnh | `uiautomator` xác nhận sheet hiển thị: `Gửi hình ảnh \| Hỗ trợ JPG, JPEG, PNG, WEBP, GIF · Tối đa 20 MB \| Chọn từ thư viện ảnh \| Chụp ảnh bằng máy ảnh \| Hủy`. **Lưu ý:** ghi chú UI ghi `20 MB`, khác với backend/task (`50 MB`). | **Lỗi nhẹ** | — |
-| `GT-05` | Chọn PDF / ảnh qua `DocumentsUI` / `Gallery` và gửi trên UI | Bấm biểu tượng đính kèm / thư viện → chọn file từ bộ nhớ | Hiển thị thanh tiến trình và gửi vào khung chat | Trên máy ảo Android, quá trình chuyển focus sang `DocumentsUI` (`mCurrentFocus=null`) bị chậm; **cần xác nhận thêm trên điện thoại Android thật** (từ chối quyền ảnh, gửi >50 MB) | **Cần test máy thật** | — |
+| `GT-04` | Sheet chọn ảnh trên mobile | Trong phòng 104 bấm biểu tượng **Ảnh** (`chat-image-picker-button`) | Mở sheet có 2 lựa chọn thư viện / máy ảnh | `uiautomator` xác nhận sheet hiển thị: `Gửi hình ảnh \| Hỗ trợ JPG, JPEG, PNG, WEBP, GIF · Tối đa 20 MB \| Chọn từ thư viện ảnh \| Chụp ảnh bằng máy ảnh \| Hủy`. **Lưu ý:** `imagePicker.ts` giới hạn ảnh `20 MB`, backend `application.yml` cấu hình `50 MB`. | **Lỗi nhẹ** | — |
+| `GT-05a` | Chọn & gửi PDF qua `DocumentsUI` | Trong phòng `101`, bấm nút kẹp giấy → chọn `uth_test_doc.pdf` (`316 B`) → bấm Gửi | Mở `DocumentsUI`, upload và hiện trong khung chat | Mở `DocumentsUI` ngay, hiện preview tệp trên ô nhập, upload & hiện `📎 uth_test_doc.pdf (0.00 MB) \| 11:19 \| Đã gửi`. Backend cho A tải `HTTP 200, 316 bytes`. | **Đạt** | [GT05a_docui.png](./screenshots/GT05a_docui.png), [GT05d_scrolled_mid.png](./screenshots/GT05d_scrolled_mid.png) |
+| `GT-05b` | Chặn tệp PDF quá 50 MB qua `DocumentsUI` | Bấm kẹp giấy → vào `Downloads` → chọn `oversize_51mb.pdf` (`53.48 MB`) | Báo lỗi rõ, không upload, không văng app | Hiện banner đỏ **`Chỉ hỗ trợ tài liệu PDF, DOCX, XLSX tối đa 50 MB.`**, không văng app | **Đạt** | [GT05b_oversize_alert.png](./screenshots/GT05b_oversize_alert.png) |
+| `GT-05c` | Chọn & gửi ảnh qua `PhotoPicker` + xem phóng to (`W3-IOS-12`, `W3-IOS-15`) | Bấm **Gửi ảnh** → `Chọn từ thư viện ảnh` → chọn ảnh → `Done` → chạm vào ảnh trong chat | Upload, hiện ảnh trong chat, chạm mở zoom viewer | Mở `com.google.android.photopicker.MainActivity`, upload & hiện ảnh (`11:24 Đã gửi`), chạm mở `ImageViewerModal`. Backend cho A tải `HTTP 200, 91,541 bytes`. | **Đạt** | [GT05c_image_visible.png](./screenshots/GT05c_image_visible.png), [GT05c_image_viewer.png](./screenshots/GT05c_image_viewer.png) |
+| `GT-05d` | Mở/tải PDF & auto-scroll sau khi gửi (trên APK `1cfd2b5`) | Gửi xong PDF → quan sát cuối danh sách → cuộn tay → chạm bong bóng `📎 uth_test_doc.pdf (0.00 MB)` | Tự cuộn thấy bong bóng PDF; chạm để tải/mở tệp | **1)** Bong bóng PDF bị che dưới thanh nhập tin nhắn cả lúc mới gửi lẫn khi mở lại phòng; **2)** Hiện `(0.00 MB)` và chạm vào không mở tệp. *(Code mới `eeb63e0` sau PR #124 đã thêm `formatByteSize` + `openRemoteDocument` qua `Sharing.shareAsync` — cần rebuild APK mới để xác nhận lại.)* | **Lỗi** | [GT05a_pdf_sent.png](./screenshots/GT05a_pdf_sent.png), [GT05d_scrolled_mid.png](./screenshots/GT05d_scrolled_mid.png) |
+| `GT-05e` | Từ chối quyền Camera không văng app | Thu hồi quyền `CAMERA` → bấm **Gửi ảnh** → `Chụp ảnh bằng máy ảnh` → `Don't allow` | Báo thông báo rõ, không văng app | Hiện hộp thoại **`Cần cấp quyền truy cập` / `ĐÓNG` / `MỞ CÀI ĐẶT`** kèm banner lỗi, app không văng | **Đạt** | [GT05e_denied.png](./screenshots/GT05e_denied.png) |
 
 ### 5. Mất mạng (`W3-AND-08`, `W3-IOS-04`, `W3-IOS-11`)
 
@@ -121,14 +124,24 @@
 - **Kết quả thực tế:** Sheet trên app ghi **`Hỗ trợ JPG, JPEG, PNG, WEBP, GIF · Tối đa 20 MB`**, trong khi `backend/src/main/resources/application.yml` cấu hình `spring.servlet.multipart.max-file-size: 50MB` (và task `W3-IOS-13` ghi chặn tệp quá `50 MB`).
 - **Đề xuất sửa:** Thống nhất lại với PM/backend xem ảnh có giới hạn riêng `20 MB` hay dùng chung `50 MB`, sau đó cập nhật lại thông báo hoặc kiểm tra dung lượng tương ứng.
 
-### Ca chưa đạt trên máy ảo — `GT-05` (Cần kiểm lại trên máy Android thật): Chọn tệp PDF / ảnh qua `DocumentsUI` / `Gallery`
-- **Cách làm lại (để đội QA test lại trên điện thoại thật):**
-  1. Chuẩn bị sẵn trên điện thoại: 1 ảnh PNG/JPG (< 20 MB), 1 tệp PDF hợp lệ (< 50 MB), và 1 tệp > 50 MB (nếu test chặn dung lượng).
-  2. Mở app → đăng nhập `0000000002` / `<mật-khẩu-dev>` → mở **Phòng 101** hoặc **Phòng 104**.
-  3. **Test gửi tệp PDF:** Bấm nút kẹp giấy (`Đính kèm tệp PDF, DOCX, XLSX`) → chọn tệp PDF từ `Files/Downloads` → bấm Gửi → kiểm tra hiển thị tệp và mở/tải được ở máy nhận.
-  4. **Test gửi ảnh:** Bấm biểu tượng **Ảnh** → chọn **`Chọn từ thư viện ảnh`** (thử cả trường hợp **từ chối quyền** xem app có báo thông báo rõ và không văng) → chọn 1 ảnh → kiểm tra thanh tiến trình upload và ảnh hiển thị ở cả hai máy.
-  5. **Test chặn tệp > 50 MB:** Chọn tệp vượt quá giới hạn → kiểm tra app báo lỗi rõ, không bị văng.
-- **Lý do chưa kết luận Đạt trên máy ảo:** Khi gọi trình chọn tệp hệ thống trên emulator `Pixel_7_test`, tiêu điểm cửa sổ chuyển sang `mCurrentFocus=null` và không hoàn tất chọn file tự động; API upload backend (`GT-01`, `GT-02`, `GT-03`) đã được xác nhận đạt (`201` cho PDF/PNG, `415` cho `.exe`).
+### Lỗi 3 — `GT-05d` (Trên bản APK `1cfd2b5`): Bong bóng PDF bị che dưới thanh nhập & chạm không mở tệp
+- **Mức độ:** Trung bình (UX / chức năng tải tệp trên bản `1cfd2b5`)
+- **Điều kiện trước khi thử:** Đã đăng nhập `0000000002` / `<mật-khẩu-dev>` và mở **Phòng 101**.
+- **Cách làm lại:**
+  1. Bấm nút kẹp giấy (`Đính kèm tệp PDF, DOCX, XLSX`) → chọn `uth_test_doc.pdf` (`316 B`) trong `DocumentsUI` → bấm **Gửi**.
+  2. Quan sát cuối khung chat ngay sau khi gửi (và thử bấm Back rồi mở lại phòng `101`).
+  3. Cuộn tay lên trong vùng tin nhắn để lộ bong bóng **`📎 uth_test_doc.pdf (0.00 MB)`**.
+  4. Chạm trực tiếp vào bong bóng đó.
+- **Kết quả thực tế:**
+  1. Cả ngay sau khi gửi lẫn khi mở lại phòng `101`, bong bóng PDF mới nhất bị **che khuất phía sau thanh nhập tin nhắn** (chỉ ló mép xanh phía trên) cho tới khi người dùng cuộn tay lên.
+  2. Dung lượng hiển thị `(0.00 MB)` thay vì `316 B`.
+  3. Chạm vào bong bóng không mở/tải tệp (không kích hoạt `Sharing.shareAsync`).
+- **Ghi chú:** Kiểm tra mã nguồn mới nhất `origin/dev/mobile` @ `eeb63e0` (PR #124 `feat/W3-IOS-13-file-attachment`) đã bổ sung `formatByteSize` và `openRemoteDocument` (`Sharing.shareAsync`). Cần **build lại APK mới từ `eeb63e0`** và kiểm lại mục 2 & 3 (kèm kiểm tra lại lỗi auto-scroll).
+- **Ảnh chụp:**
+
+![Bong bóng PDF bị che dưới thanh nhập](./screenshots/GT05a_pdf_sent.png)
+
+![Bong bóng PDF sau khi cuộn tay lên](./screenshots/GT05d_scrolled_mid.png)
 
 ### Lưu ý 3 (Phạm vi tuần 3): Các tab phụ hiện hiển thị Alert "đang phát triển"
 - **Cách làm lại:** Tại màn hình **Hội thoại**, bấm lần lượt vào các tab **Danh bạ**, **Cuộc gọi**, **Lịch**, **Tệp** ở thanh dưới (hoặc mục **Hỗ trợ & Trợ giúp** trong tab **Cá nhân**).
