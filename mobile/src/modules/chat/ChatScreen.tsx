@@ -691,7 +691,9 @@ export function ChatScreen({
               <Text style={styles.headerSubtitle} numberOfLines={1}>
                 {conversation.isGroup ? groupSubtitle : `Phòng ${conversation.id} · Đang hoạt động`}
               </Text>
-            
+            </View>
+          </View>
+
           {conversation.isGroup && onOpenGroupDetails ? (
             <Pressable
               testID="open-group-details-button"
@@ -702,8 +704,7 @@ export function ChatScreen({
             >
               <Ionicons name="information-circle-outline" size={22} color={chatPalette.primary} />
             </Pressable>
-          ) : null}</View>
-          </View>
+          ) : null}
         </View>
 
         <ConnectionBanner
