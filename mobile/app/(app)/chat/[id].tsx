@@ -116,6 +116,15 @@ export default function ChatRoomRoute() {
       history={historyByConversation[conversation.id] ?? INITIAL_HISTORY_STATE}
       messageErrors={messageErrors}
       onBack={handleBackToList}
+      onOpenGroupDetails={
+        conversation.isGroup
+          ? () =>
+              router.push({
+                pathname: '/(app)/group/[id]',
+                params: { id: conversation.id },
+              })
+          : undefined
+      }
       draft={draftsByConversation[conversation.id] ?? ''}
       onDraftChange={(text) => setDraft(conversation.id, text)}
       onSendMessage={(text) => sendMessage(conversation.id, text)}

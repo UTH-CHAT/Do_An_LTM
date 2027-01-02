@@ -83,3 +83,15 @@ export {
   useMockChatStore,
 } from './mockChatStore';
 export type { RealtimeStatus } from '@/services/realtime/websocket';
+
+export {
+  GroupDetailsScreen,
+  type GroupDetailsScreenProps,
+  type GroupMemberItem,
+} from './GroupDetailsScreen';
+export {
+  addGroupMembers,
+  fetchConversations,
+  leaveGroupConversation,
+  type ApiConversationMember,
+} from './chatApi';

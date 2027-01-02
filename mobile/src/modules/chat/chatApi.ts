@@ -539,3 +539,50 @@ export async function createOrGetDirectConversation(
 
   return conversation;
 }
+/**
+ * Thêm thành viên vào nhóm (`W3-BE-07`: `POST /api/v1/conversations/{id}/members`).
+ * Trả về thông tin nhóm mới nhất kèm danh sách `members`.
+ */
+export async function addGroupMembers(
+  conversationId: string,
+  memberIds: string[],
+  bearerToken: string,
+): Promise<ApiConversationItem> {
+  const response = await apiRequest<unknown>(
+    `/conversations/${encodeURIComponent(conversationId)}/members`,
+    {
+      method: 'POST',
+      bearerToken,
+      body: { userIds: memberIds },
+    },
+  );
+
+  const updated = parseConversationItem(response.data);
+  if (!updated) {
+    throw new AppApiError({
+      kind: 'invalid_response',
+      status: response.status,
+      requestId: response.requestId,
+      message: 'Dữ liệu nhóm sau khi thêm thành viên không đúng định dạng.',
+    });
+  }
+
+  return updated;
+}
+
+/**
+ * Rời khỏi phòng chat nhóm (`W3-BE-07`: `POST /api/v1/conversations/{id}/leave`).
+ * Server trả về 204 No Content khi thành công.
+ */
+export async function leaveGroupConversation(
+  conversationId: string,
+  bearerToken: string,
+): Promise<void> {
+  await apiRequest<void>(
+    `/conversations/${encodeURIComponent(conversationId)}/leave`,
+    {
+      method: 'POST',
+      bearerToken,
+    },
+  );
+}
