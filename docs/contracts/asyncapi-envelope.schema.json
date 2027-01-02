@@ -32,7 +32,8 @@
         "CALL_ANSWER",
         "ICE_CANDIDATE",
         "CALL_END",
-        "RECEIPT_UPDATE"
+        "RECEIPT_UPDATE",
+        "FRIENDSHIP_UPDATE"
       ]
     },
     "requestId": {

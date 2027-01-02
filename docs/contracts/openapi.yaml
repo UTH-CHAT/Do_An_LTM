@@ -18,6 +18,8 @@ tags:
     description: Danh sách phòng chat của người dùng đang đăng nhập.
   - name: Attachments
     description: Tải lên và tải xuống tệp đính kèm trong hội thoại.
+  - name: Friends
+    description: Quản lý kết bạn, lời mời kết bạn và danh sách bạn bè (W4-BE-01).
 paths:
   /api/v1/users/search:
     get:
@@ -1046,6 +1048,450 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/Maintenance"
+  /api/v1/friends:
+    get:
+      operationId: listFriends
+      tags:
+        - Friends
+      summary: Lấy danh sách bạn bè hiện tại của người dùng đang đăng nhập
+      description: >-
+        Trả toàn bộ danh sách các mối quan hệ bạn bè đã được chấp nhận (ACCEPTED) của người dùng từ
+        access JWT. Hỗ trợ lọc theo từ khóa q (khớp username/MSSV hoặc displayName). Thứ tự mặc định
+        theo displayName tăng dần. Tất cả ID serialize dạng chuỗi thập phân; thời gian theo chuẩn
+        ISO-8601 UTC kết thúc bằng Z.
+      x-requirements:
+        - W4-BE-01
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          description: Từ khóa tùy chọn để lọc theo identifier hoặc displayName.
+      responses:
+        "200":
+          description: Danh sách bạn bè (mảng items rỗng nếu chưa có bạn bè).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendListResponse"
+              example:
+                items:
+                  - userId: "2"
+                    identifier: "0000000002"
+                    displayName: Sinh viên B
+                    friendsSince: "2027-01-02T08:15:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProfileForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/friends/{friendUserId}:
+    delete:
+      operationId: removeFriend
+      tags:
+        - Friends
+      summary: Hủy kết bạn với một người dùng
+      description: >-
+        Xóa quan hệ bạn bè đã chấp nhận giữa người dùng hiện tại và friendUserId. Không xóa lịch sử
+        hội thoại 1-1 đã có giữa hai người. Sau khi commit DB thành công, Backend phát sự kiện realtime
+        FRIENDSHIP_UPDATE (action: FRIEND_REMOVED) tới các phiên đang hoạt động của cả hai phía.
+      x-requirements:
+        - W4-BE-01
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: friendUserId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID người bạn cần hủy kết bạn.
+      responses:
+        "204":
+          description: Đã hủy kết bạn thành công, không có body.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProfileForbidden"
+        "404":
+          $ref: "#/components/responses/FriendshipNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/friends/status/{targetUserId}:
+    get:
+      operationId: getFriendshipStatus
+      tags:
+        - Friends
+      summary: Kiểm tra trạng thái kết bạn với một người dùng
+      description: >-
+        Dùng cho UI Web/Mobile (ví dụ màn hình kết quả tìm kiếm người dùng hoặc hồ sơ cá nhân) để hiển
+        thị đúng nút hành động: Kết bạn, Hủy lời mời, Chấp nhận/Từ chối, hoặc Đã là bạn bè. Khi status là
+        PENDING_INCOMING hoặc PENDING_OUTGOING, requestId trả về ID của lời mời tương ứng.
+      x-requirements:
+        - W4-BE-01
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: targetUserId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID người dùng cần kiểm tra trạng thái kết bạn.
+      responses:
+        "200":
+          description: Trạng thái kết bạn giữa người dùng hiện tại và targetUserId.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendshipStatusResponse"
+              example:
+                userId: "2"
+                status: PENDING_INCOMING
+                requestId: "15"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProfileForbidden"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/friends/requests:
+    get:
+      operationId: listFriendRequests
+      tags:
+        - Friends
+      summary: Lấy danh sách lời mời kết bạn
+      description: >-
+        Trả các lời mời kết bạn liên quan đến người dùng hiện tại theo chiều direction (incoming: nhận
+        được, outgoing: đã gửi, all: cả hai) và trạng thái status (mặc định PENDING). Sắp xếp mới nhất
+        lên trước theo createdAt giảm dần.
+      x-requirements:
+        - W4-BE-01
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: direction
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - incoming
+              - outgoing
+              - all
+            default: incoming
+          description: Chiều của lời mời kết bạn cần lấy.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - ACCEPTED
+              - REJECTED
+              - CANCELLED
+            default: PENDING
+          description: Trạng thái lời mời cần lọc.
+      responses:
+        "200":
+          description: Danh sách lời mời kết bạn (mảng items rỗng nếu không có).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendRequestListResponse"
+              example:
+                items:
+                  - id: "15"
+                    sender:
+                      id: "2"
+                      identifier: "0000000002"
+                      displayName: Sinh viên B
+                    receiver:
+                      id: "1"
+                      identifier: "0000000001"
+                      displayName: Sinh viên A
+                    status: PENDING
+                    createdAt: "2027-01-02T07:50:00Z"
+                    updatedAt: "2027-01-02T07:50:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProfileForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+    post:
+      operationId: sendFriendRequest
+      tags:
+        - Friends
+      summary: Gửi lời mời kết bạn
+      description: >-
+        Tạo lời mời kết bạn trạng thái PENDING từ người dùng hiện tại tới targetUserId. Từ chối tự kết
+        bạn với chính mình (400 INVALID_REQUEST), người nhận không tồn tại hoặc đã bị khóa (404
+        USER_NOT_FOUND), đã là bạn bè (409 ALREADY_FRIENDS), hoặc đã có lời mời PENDING theo bất kỳ
+        chiều nào giữa hai người (409 FRIEND_REQUEST_ALREADY_EXISTS). Sau khi commit DB thành công,
+        Backend phát FRIENDSHIP_UPDATE (action: REQUEST_RECEIVED) tới người nhận và các tab/thiết bị khác
+        của người gửi.
+      x-requirements:
+        - W4-BE-01
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFriendRequestBody"
+            example:
+              targetUserId: "2"
+      responses:
+        "201":
+          description: Đã tạo lời mời kết bạn thành công.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendRequestItem"
+              example:
+                id: "15"
+                sender:
+                  id: "1"
+                  identifier: "0000000001"
+                  displayName: Sinh viên A
+                receiver:
+                  id: "2"
+                  identifier: "0000000002"
+                  displayName: Sinh viên B
+                status: PENDING
+                createdAt: "2027-01-02T07:50:00Z"
+                updatedAt: "2027-01-02T07:50:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProfileForbidden"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "409":
+          $ref: "#/components/responses/FriendConflict"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/friends/requests/{requestId}/accept:
+    post:
+      operationId: acceptFriendRequest
+      tags:
+        - Friends
+      summary: Chấp nhận lời mời kết bạn đến
+      description: >-
+        Chỉ người nhận (receiver) của lời mời mới có quyền chấp nhận. Backend chuyển status sang ACCEPTED
+        và tạo quan hệ bạn bè trong cùng một giao dịch DB. Chỉ chấp nhận lời mời đang ở trạng thái
+        PENDING (khác PENDING trả 409 FRIEND_REQUEST_NOT_PENDING). Sau commit, phát FRIENDSHIP_UPDATE
+        (action: REQUEST_ACCEPTED) tới cả người gửi và người nhận.
+      x-requirements:
+        - W4-BE-01
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID lời mời kết bạn cần chấp nhận.
+      responses:
+        "200":
+          description: Đã chấp nhận lời mời kết bạn.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendRequestItem"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConversationAccessDenied"
+        "404":
+          $ref: "#/components/responses/FriendRequestNotFound"
+        "409":
+          $ref: "#/components/responses/FriendRequestNotPending"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/friends/requests/{requestId}/reject:
+    post:
+      operationId: rejectFriendRequest
+      tags:
+        - Friends
+      summary: Từ chối lời mời kết bạn đến
+      description: >-
+        Chỉ người nhận (receiver) của lời mời mới có quyền từ chối. Backend chuyển status sang REJECTED
+        nếu lời mời đang ở trạng thái PENDING (khác PENDING trả 409 FRIEND_REQUEST_NOT_PENDING). Sau
+        commit, phát FRIENDSHIP_UPDATE (action: REQUEST_REJECTED) tới cả hai phía. Người gửi có thể gửi
+        lại lời mời mới sau đó.
+      x-requirements:
+        - W4-BE-01
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID lời mời kết bạn cần từ chối.
+      responses:
+        "200":
+          description: Đã từ chối lời mời kết bạn.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FriendRequestItem"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConversationAccessDenied"
+        "404":
+          $ref: "#/components/responses/FriendRequestNotFound"
+        "409":
+          $ref: "#/components/responses/FriendRequestNotPending"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /api/v1/friends/requests/{requestId}:
+    delete:
+      operationId: cancelFriendRequest
+      tags:
+        - Friends
+      summary: Hủy lời mời kết bạn đã gửi
+      description: >-
+        Chỉ người gửi (sender) của lời mời mới có quyền hủy. Backend chuyển status sang CANCELLED nếu
+        lời mời đang ở trạng thái PENDING (khác PENDING trả 409 FRIEND_REQUEST_NOT_PENDING). Sau commit,
+        phát FRIENDSHIP_UPDATE (action: REQUEST_CANCELLED) tới người nhận và các phiên khác của người
+        gửi.
+      x-requirements:
+        - W4-BE-01
+      x-milestone: tuần 4
+      x-implementation-status: NOT IMPLEMENTED
+      security:
+        - AccessBearer: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID lời mời kết bạn cần hủy.
+      responses:
+        "204":
+          description: Đã hủy lời mời kết bạn, không có body.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccessUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConversationAccessDenied"
+        "404":
+          $ref: "#/components/responses/FriendRequestNotFound"
+        "409":
+          $ref: "#/components/responses/FriendRequestNotPending"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Maintenance"
 components:
   securitySchemes:
     AccessBearer:
@@ -1726,6 +2172,83 @@ components:
               - properties:
                   code:
                     const: CURSOR_RESET_REQUIRED
+    UserNotFound:
+      description: Không tìm thấy người dùng mục tiêu hoặc tài khoản không hoạt động.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: USER_NOT_FOUND
+    FriendRequestNotFound:
+      description: Không tìm thấy lời mời kết bạn.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: FRIEND_REQUEST_NOT_FOUND
+    FriendshipNotFound:
+      description: Hai người dùng hiện không phải bạn bè.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: FRIENDSHIP_NOT_FOUND
+    FriendConflict:
+      description: Đã là bạn bè hoặc đã tồn tại lời mời kết bạn PENDING giữa hai người.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    enum:
+                      - ALREADY_FRIENDS
+                      - FRIEND_REQUEST_ALREADY_EXISTS
+    FriendRequestNotPending:
+      description: Lời mời kết bạn không còn ở trạng thái PENDING nên không thể thao tác.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ApiError"
+              - properties:
+                  code:
+                    const: FRIEND_REQUEST_NOT_PENDING
   schemas:
     LoginRequest:
       type: object
@@ -1837,6 +2360,12 @@ components:
             - PASSWORD_CHANGE_TOKEN_INVALID
             - MAINTENANCE_VERSION_CONFLICT
             - CURSOR_RESET_REQUIRED
+            - USER_NOT_FOUND
+            - FRIEND_REQUEST_NOT_FOUND
+            - FRIEND_REQUEST_ALREADY_EXISTS
+            - FRIEND_REQUEST_NOT_PENDING
+            - ALREADY_FRIENDS
+            - FRIENDSHIP_NOT_FOUND
         message:
           type: string
           minLength: 1
@@ -2458,3 +2987,147 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ConversationSummary"
+    FriendUserSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - identifier
+        - displayName
+      properties:
+        id:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: Định danh user dạng chuỗi thập phân (khớp CurrentUser.id).
+        identifier:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: Username/MSSV của người dùng, giữ nguyên số 0 đầu.
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Tên hiển thị của người dùng.
+    FriendItem:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - identifier
+        - displayName
+        - friendsSince
+      properties:
+        userId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: Định danh người bạn dạng chuỗi thập phân.
+        identifier:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: Username/MSSV của người bạn, giữ nguyên số 0 đầu.
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Tên hiển thị của người bạn.
+        friendsSince:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Thời điểm hai người trở thành bạn bè theo ISO-8601 UTC kết thúc bằng Z.
+    FriendListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FriendItem"
+    FriendRequestStatus:
+      type: string
+      enum:
+        - PENDING
+        - ACCEPTED
+        - REJECTED
+        - CANCELLED
+    FriendRequestItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - sender
+        - receiver
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: Định danh lời mời kết bạn dạng chuỗi thập phân.
+        sender:
+          $ref: "#/components/schemas/FriendUserSummary"
+        receiver:
+          $ref: "#/components/schemas/FriendUserSummary"
+        status:
+          $ref: "#/components/schemas/FriendRequestStatus"
+        createdAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Thời điểm tạo lời mời theo ISO-8601 UTC kết thúc bằng Z.
+        updatedAt:
+          type: string
+          format: date-time
+          pattern: Z(?![\s\S])
+          description: Thời điểm cập nhật trạng thái gần nhất theo ISO-8601 UTC kết thúc bằng Z.
+    FriendRequestListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FriendRequestItem"
+    CreateFriendRequestBody:
+      type: object
+      additionalProperties: false
+      required:
+        - targetUserId
+      properties:
+        targetUserId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID người dùng muốn gửi lời mời kết bạn.
+    FriendshipStatusResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - status
+        - requestId
+      properties:
+        userId:
+          type: string
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID người dùng được kiểm tra.
+        status:
+          type: string
+          enum:
+            - NONE
+            - PENDING_OUTGOING
+            - PENDING_INCOMING
+            - FRIENDS
+          description: Trạng thái quan hệ hiện tại so với người dùng đang đăng nhập.
+        requestId:
+          type:
+            - string
+            - "null"
+          pattern: ^[1-9][0-9]{0,63}(?![\s\S])
+          description: ID lời mời PENDING khi status là PENDING_OUTGOING hoặc PENDING_INCOMING; ngược lại là null.
