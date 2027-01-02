@@ -29,6 +29,7 @@ export default function ChatRoomRoute() {
     conversations,
     conversationsLoading,
     messagesByConversation,
+    missedCallsByConversation,
     historyByConversation,
     memberCountByConversation,
     messageErrors,
@@ -110,6 +111,7 @@ export default function ChatRoomRoute() {
       conversation={conversation}
       memberCount={memberCountByConversation[conversation.id]}
       messages={messagesByConversation[conversation.id] ?? []}
+      missedCalls={missedCallsByConversation[conversation.id]}
       realtimeStatus={status}
       realtimeError={statusError}
       isOffline={isOffline}

@@ -49,6 +49,11 @@ import {
   sortTimeline,
   type TimelineMessageItem,
 } from './messageTimeline';
+import {
+  mergeMissedCalls,
+  parseMissedCallEvent,
+  type MissedCallItem,
+} from './missedCall';
 
 const ACK_TIMEOUT_MS = 10_000;
 const NOTIFICATION_AUTO_DISMISS_MS = 5_000;
@@ -89,6 +94,7 @@ export interface RealtimeChatContextValue {
   conversationsError: string | null;
   refreshConversations: () => Promise<void>;
   messagesByConversation: MessagesByConversation;
+  missedCallsByConversation: Record<string, MissedCallItem[]>;
   historyByConversation: Record<string, RoomHistoryState>;
   memberCountByConversation: Record<string, number>;
   messageErrors: Record<string, MessageSendError>;
@@ -155,6 +161,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
   const [conversationsLoading, setConversationsLoading] = useState(false);
   const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [messagesByConversation, setMessagesByConversation] = useState<MessagesByConversation>({});
+  const [missedCallsByConversation, setMissedCallsByConversation] = useState<Record<string, MissedCallItem[]>>({});
   const [historyByConversation, setHistoryByConversation] = useState<
     Record<string, RoomHistoryState>
   >({});
@@ -427,6 +434,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       setConversationsLoading(false);
       setConversationsError(null);
       setMessagesByConversation({});
+      setMissedCallsByConversation({});
       setHistoryByConversation({});
       setMessageErrors({});
       setUnreadByConversation({});
@@ -455,6 +463,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
     setApiRooms([]);
     setConversationsError(null);
     setMessagesByConversation({});
+    setMissedCallsByConversation({});
     setHistoryByConversation({});
     setMessageErrors({});
     setUnreadByConversation({});
@@ -554,6 +563,23 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
         } else if (nextStatus === 'auth-required') {
           triggerAuthExpired();
         }
+      },
+      onCallState(event) {
+        const activeUser = currentUserRef.current;
+        if (!activeUser || deniedRoomIdsRef.current.has(event.conversationId)) {
+          return;
+        }
+        const missedCall = parseMissedCallEvent(event, activeUser.id);
+        if (!missedCall) return;
+        setMissedCallsByConversation((prev) => {
+          const existing = prev[missedCall.conversationId] ?? [];
+          const next = mergeMissedCalls(existing, [missedCall]);
+          if (next === existing) return prev;
+          return {
+            ...prev,
+            [missedCall.conversationId]: next,
+          };
+        });
       },
       onReceipt(receipt) {
         if (deniedRoomIdsRef.current.has(receipt.conversationId)) {
@@ -1048,6 +1074,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       conversationsError,
       refreshConversations,
       messagesByConversation,
+      missedCallsByConversation,
       historyByConversation,
       memberCountByConversation,
       messageErrors,
@@ -1072,6 +1099,7 @@ export function RealtimeChatProvider({ children }: PropsWithChildren) {
       conversationsError,
       refreshConversations,
       messagesByConversation,
+      missedCallsByConversation,
       historyByConversation,
       memberCountByConversation,
       messageErrors,
