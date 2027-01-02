@@ -70,8 +70,8 @@ export interface AppBottomTabBarProps {
 }
 
 /**
- * Thanh điều hướng dưới cùng đồng bộ theo mẫu thiết kế mobile (W3-AND-04).
- * Hiện đã nối hai tab chính: Trò chuyện (`/(app)/conversations`) và Cá nhân (`/(app)/profile`).
+ * Thanh điều hướng dưới cùng đồng bộ theo mẫu thiết kế mobile (W3-AND-04 / W4-AND-01).
+ * Đã nối 3 tab: Trò chuyện (`/(app)/conversations`), Danh bạ (`/(app)/contacts`) và Cá nhân (`/(app)/profile`).
  */
 export function AppBottomTabBar({ activeTab }: AppBottomTabBarProps) {
   const router = useRouter();
@@ -83,6 +83,11 @@ export function AppBottomTabBar({ activeTab }: AppBottomTabBarProps) {
 
     if (tab.key === 'conversations') {
       router.replace('/(app)/conversations');
+      return;
+    }
+
+    if (tab.key === 'contacts') {
+      router.replace('/(app)/contacts');
       return;
     }
 
