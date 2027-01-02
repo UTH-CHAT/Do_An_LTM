@@ -91,6 +91,12 @@ export function AppBottomTabBar({ activeTab }: AppBottomTabBarProps) {
       return;
     }
 
+    // Lối vào tạm thời cho W4-AND-02 tới khi W4-AND-01 (Danh sách bạn bè) tiếp quản tab Danh bạ.
+    if (tab.key === 'contacts') {
+      router.push('/(app)/add-friend');
+      return;
+    }
+
     Alert.alert(tab.label, 'Tính năng đang được phát triển và sẽ sớm ra mắt.');
   }
 

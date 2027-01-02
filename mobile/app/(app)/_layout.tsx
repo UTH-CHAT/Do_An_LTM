@@ -62,6 +62,7 @@ export default function AppLayout() {
         <Stack.Screen name="group/[id]" />
         <Stack.Screen name="create-group" />
         <Stack.Screen name="new-direct-chat" />
+        <Stack.Screen name="add-friend" />
         <Stack.Screen
           name="profile"
           options={{ gestureEnabled: false, animation: 'none' }}
