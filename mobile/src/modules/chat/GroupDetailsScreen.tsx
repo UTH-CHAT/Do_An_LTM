@@ -23,6 +23,8 @@ import type { ConversationSummary } from '@/types/contracts';
 import { chatPalette } from './chatTheme';
 import type { DirectoryUser } from './CreateGroupScreen';
 
+const PREVIEW_MEMBER_LIMIT = 3;
+
 const groupPalette = {
   divider: '#E5EEEC',
   inputBg: '#F0F5F4',
@@ -68,7 +70,7 @@ export interface GroupDetailsScreenProps {
 }
 
 /**
- * Màn hình chi tiết nhóm (W3-AND-12), đồng bộ style phẳng của `03 - THIẾT LẬP NHÓM` / `08 - CÁ NHÂN`
+ * Màn hình thông tin nhóm (W3-AND-12), bám bố cục `04 - THÔNG TIN NHÓM`
  * và luồng chọn thành viên của `02 - TẠO NHÓM MỚI`.
  */
 export function GroupDetailsScreen({
@@ -96,12 +98,18 @@ export function GroupDetailsScreen({
   onConfirmAddMembers,
 }: GroupDetailsScreenProps) {
   const [selectedUsers, setSelectedUsers] = useState<DirectoryUser[]>([]);
+  const [allMembersModalVisible, setAllMembersModalVisible] = useState(false);
 
   useEffect(() => {
     if (!addModalVisible) {
       setSelectedUsers([]);
     }
   }, [addModalVisible]);
+
+  const previewMembers = useMemo(
+    () => members.slice(0, PREVIEW_MEMBER_LIMIT),
+    [members],
+  );
 
   const existingMemberIds = useMemo(() => {
     const ids = new Set(members.map((m) => m.id));
@@ -131,7 +139,7 @@ export function GroupDetailsScreen({
     setSelectedUsers((prev) => prev.filter((item) => item.id !== userId));
   }
 
-  function handleCloseModal() {
+  function handleCloseAddModal() {
     if (isAddingMembers) return;
     setSelectedUsers([]);
     onCloseAddModal();
@@ -140,6 +148,34 @@ export function GroupDetailsScreen({
   function handleSubmitAdd() {
     if (selectedUsers.length === 0 || isAddingMembers) return;
     onConfirmAddMembers(selectedUsers.map((u) => u.id));
+  }
+
+  function renderMemberRow(item: GroupMemberItem, isLast: boolean) {
+    const isSelf = currentUserId !== undefined && item.id === currentUserId;
+    return (
+      <View
+        key={item.id}
+        testID={`group-member-${item.id}`}
+        style={[styles.memberRow, isLast && styles.noBottomBorder]}
+      >
+        <Avatar name={item.displayName || item.identifier} size={40} />
+        <View style={styles.memberInfo}>
+          <View style={styles.memberNameRow}>
+            <Text style={styles.memberName} numberOfLines={1}>
+              {item.displayName || item.identifier}
+            </Text>
+            {isSelf ? (
+              <View style={styles.selfBadge}>
+                <Text style={styles.selfBadgeText}>Bạn</Text>
+              </View>
+            ) : null}
+          </View>
+          <Text style={styles.memberSub} numberOfLines={1}>
+            {item.identifier}
+          </Text>
+        </View>
+      </View>
+    );
   }
 
   return (
@@ -157,17 +193,15 @@ export function GroupDetailsScreen({
         </Pressable>
 
         <Text style={styles.headerTitle} numberOfLines={1}>
-          Chi tiết nhóm
+          Thông tin nhóm
         </Text>
 
         <View style={styles.headerSpacer} />
       </View>
 
-      <FlatList
-        style={styles.list}
-        data={members}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -176,129 +210,188 @@ export function GroupDetailsScreen({
             tintColor={chatPalette.primary}
           />
         }
-        ListHeaderComponent={
-          <View>
-            <View style={styles.heroSection}>
-              <Avatar name={conversation.name} size={82} />
-              <Text testID="group-details-name" style={styles.groupName} selectable>
-                {conversation.name}
-              </Text>
-              <Text testID="group-details-count" style={styles.groupMeta}>
-                {`Nhóm · ${members.length} thành viên`}
-              </Text>
-
-              <Pressable
-                testID="add-member-button"
-                accessibilityRole="button"
-                disabled={isLeaving}
-                onPress={onOpenAddModal}
-                style={({ pressed }) => [
-                  styles.addPillButton,
-                  pressed && !isLeaving && styles.pressed,
-                  isLeaving && styles.disabled,
-                ]}
-              >
-                <Ionicons name="person-add-outline" size={18} color={chatPalette.primary} />
-                <Text style={styles.addPillText}>Thêm thành viên</Text>
-              </Pressable>
-            </View>
-
-            {error ? (
-              <View testID="group-details-error" style={styles.warningBanner}>
-                <Ionicons
-                  name="warning-outline"
-                  size={18}
-                  color={groupPalette.warningText}
-                  style={styles.bannerIcon}
-                />
-                <Text style={styles.warningText}>{error}</Text>
-              </View>
-            ) : null}
-
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>{`Thành viên (${members.length})`}</Text>
-              <Pressable
-                accessibilityRole="button"
-                disabled={isLeaving}
-                onPress={onOpenAddModal}
-                style={({ pressed }) => pressed && styles.pressed}
-              >
-                <Text style={styles.sectionActionText}>+ Thêm</Text>
-              </Pressable>
-            </View>
-
-            {loading && members.length === 0 ? (
-              <View style={styles.loadingRow}>
-                <ActivityIndicator size="small" color={chatPalette.primary} />
-                <Text style={styles.mutedText}>Đang tải danh sách thành viên...</Text>
-              </View>
-            ) : null}
-          </View>
-        }
-        renderItem={({ item, index }) => {
-          const isSelf = currentUserId !== undefined && item.id === currentUserId;
-          const isLast = index === members.length - 1;
-          return (
-            <View
-              testID={`group-member-${item.id}`}
-              style={[styles.memberRow, isLast && styles.memberRowLast]}
+      >
+        {/* Phần đầu nằm ngang giống 04 - THÔNG TIN NHÓM */}
+        <View style={styles.heroSection}>
+          <Avatar name={conversation.name} size={62} />
+          <View style={styles.heroInfo}>
+            <Text
+              testID="group-details-name"
+              style={styles.groupName}
+              numberOfLines={2}
+              selectable
             >
-              <Avatar name={item.displayName || item.identifier} size={42} />
-              <View style={styles.memberInfo}>
-                <View style={styles.memberNameRow}>
-                  <Text style={styles.memberName} numberOfLines={1}>
-                    {item.displayName || item.identifier}
-                  </Text>
-                  {isSelf ? (
-                    <View style={styles.selfBadge}>
-                      <Text style={styles.selfBadgeText}>Bạn</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={styles.memberSub} numberOfLines={1}>
-                  {item.identifier}
-                </Text>
-              </View>
+              {conversation.name}
+            </Text>
+            <Text testID="group-details-count" style={styles.groupMeta}>
+              {`Nhóm · ${members.length} thành viên`}
+            </Text>
+          </View>
+        </View>
+
+        {error ? (
+          <View testID="group-details-error" style={styles.warningBanner}>
+            <Ionicons
+              name="warning-outline"
+              size={18}
+              color={groupPalette.warningText}
+              style={styles.bannerIcon}
+            />
+            <Text style={styles.warningText}>{error}</Text>
+          </View>
+        ) : null}
+
+        {/* Danh sách tác vụ phẳng có mũi tên phải */}
+        <View style={styles.menuSection}>
+          <Pressable
+            testID="add-member-button"
+            accessibilityRole="button"
+            disabled={isLeaving}
+            onPress={onOpenAddModal}
+            style={({ pressed }) => [
+              styles.menuRow,
+              pressed && !isLeaving && styles.rowPressed,
+              isLeaving && styles.disabled,
+            ]}
+          >
+            <Ionicons name="person-add-outline" size={20} color={chatPalette.ink} />
+            <Text style={styles.menuLabel}>Thêm thành viên</Text>
+            <Ionicons name="chevron-forward" size={18} color={groupPalette.chevron} />
+          </Pressable>
+
+          <Pressable
+            testID="view-all-members-button"
+            accessibilityRole="button"
+            disabled={isLeaving}
+            onPress={() => setAllMembersModalVisible(true)}
+            style={({ pressed }) => [
+              styles.menuRow,
+              styles.noBottomBorder,
+              pressed && !isLeaving && styles.rowPressed,
+              isLeaving && styles.disabled,
+            ]}
+          >
+            <Ionicons name="people-outline" size={20} color={chatPalette.ink} />
+            <Text style={styles.menuLabel}>{`Thành viên (${members.length})`}</Text>
+            <Ionicons name="chevron-forward" size={18} color={groupPalette.chevron} />
+          </Pressable>
+        </View>
+
+        {/* Thành viên tiêu biểu (tối đa 3 người) */}
+        <View style={styles.previewSection}>
+          <Text style={styles.sectionTitle}>Thành viên tiêu biểu</Text>
+
+          {loading && members.length === 0 ? (
+            <View style={styles.loadingRow}>
+              <ActivityIndicator size="small" color={chatPalette.primary} />
+              <Text style={styles.mutedText}>Đang tải danh sách thành viên...</Text>
             </View>
-          );
-        }}
-        ListEmptyComponent={
-          !loading ? (
+          ) : previewMembers.length === 0 ? (
             <View style={styles.emptyMembers}>
               <Text style={styles.mutedText}>Chưa có dữ liệu thành viên.</Text>
             </View>
-          ) : undefined
-        }
-        ListFooterComponent={
-          <View style={styles.footer}>
-            <Pressable
-              testID="leave-group-button"
-              accessibilityRole="button"
-              disabled={isLeaving}
-              onPress={onLeaveGroup}
-              style={({ pressed }) => [
-                styles.leaveButton,
-                pressed && !isLeaving && styles.pressed,
-                isLeaving && styles.disabled,
-              ]}
-            >
-              {isLeaving ? (
-                <ActivityIndicator color={groupPalette.dangerText} size="small" />
-              ) : (
-                <>
-                  <Ionicons name="log-out-outline" size={19} color={groupPalette.dangerText} />
-                  <Text style={styles.leaveButtonText}>Rời nhóm</Text>
-                </>
+          ) : (
+            <>
+              {previewMembers.map((member, index) =>
+                renderMemberRow(member, index === previewMembers.length - 1),
               )}
+              <Pressable
+                testID="see-all-members-link"
+                accessibilityRole="button"
+                disabled={isLeaving}
+                onPress={() => setAllMembersModalVisible(true)}
+                style={({ pressed }) => [
+                  styles.seeAllRow,
+                  pressed && !isLeaving && styles.rowPressed,
+                ]}
+              >
+                <Text style={styles.seeAllText}>
+                  {`Xem tất cả thành viên (${members.length})`}
+                </Text>
+                <Ionicons name="chevron-forward" size={16} color={chatPalette.primary} />
+              </Pressable>
+            </>
+          )}
+        </View>
+
+        <View style={styles.footer}>
+          <Pressable
+            testID="leave-group-button"
+            accessibilityRole="button"
+            disabled={isLeaving}
+            onPress={onLeaveGroup}
+            style={({ pressed }) => [
+              styles.leaveButton,
+              pressed && !isLeaving && styles.pressed,
+              isLeaving && styles.disabled,
+            ]}
+          >
+            {isLeaving ? (
+              <ActivityIndicator color={groupPalette.dangerText} size="small" />
+            ) : (
+              <>
+                <Ionicons name="log-out-outline" size={19} color={groupPalette.dangerText} />
+                <Text style={styles.leaveButtonText}>Rời nhóm</Text>
+              </>
+            )}
+          </Pressable>
+        </View>
+      </ScrollView>
+
+      {/* Modal xem toàn bộ thành viên */}
+      <Modal
+        visible={allMembersModalVisible}
+        animationType="slide"
+        onRequestClose={() => setAllMembersModalVisible(false)}
+      >
+        <SafeAreaView style={styles.modalSafe} edges={['top', 'right', 'bottom', 'left']}>
+          <View style={styles.header}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đóng"
+              onPress={() => setAllMembersModalVisible(false)}
+              style={({ pressed }) => [styles.headerIconBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="chevron-back" size={24} color={chatPalette.ink} />
+            </Pressable>
+
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {`Thành viên (${members.length})`}
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đóng danh sách"
+              onPress={() => setAllMembersModalVisible(false)}
+              style={({ pressed }) => [styles.headerIconBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="close" size={22} color={chatPalette.inkSecondary} />
             </Pressable>
           </View>
-        }
-      />
 
+          <FlatList
+            data={members}
+            keyExtractor={(item) => item.id}
+            style={styles.searchList}
+            renderItem={({ item, index }) =>
+              renderMemberRow(item, index === members.length - 1)
+            }
+            ListEmptyComponent={
+              !loading ? (
+                <View style={styles.modalEmpty}>
+                  <Text style={styles.mutedText}>Chưa có dữ liệu thành viên.</Text>
+                </View>
+              ) : undefined
+            }
+          />
+        </SafeAreaView>
+      </Modal>
+
+      {/* Modal thêm thành viên (theo style 02 - TẠO NHÓM MỚI) */}
       <Modal
         visible={addModalVisible}
         animationType="slide"
-        onRequestClose={handleCloseModal}
+        onRequestClose={handleCloseAddModal}
       >
         <SafeAreaView style={styles.modalSafe} edges={['top', 'right', 'bottom', 'left']}>
           <KeyboardAvoidingView
@@ -310,7 +403,7 @@ export function GroupDetailsScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Đóng"
                 disabled={isAddingMembers}
-                onPress={handleCloseModal}
+                onPress={handleCloseAddModal}
                 style={({ pressed }) => [styles.headerIconBtn, pressed && styles.pressed]}
               >
                 <Ionicons name="chevron-back" size={24} color={chatPalette.ink} />
@@ -323,7 +416,7 @@ export function GroupDetailsScreen({
               <Pressable
                 accessibilityRole="button"
                 disabled={isAddingMembers}
-                onPress={handleCloseModal}
+                onPress={handleCloseAddModal}
                 style={({ pressed }) => [styles.headerIconBtn, pressed && styles.pressed]}
               >
                 <Ionicons name="close" size={22} color={chatPalette.inkSecondary} />
@@ -531,54 +624,42 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.72,
   },
+  rowPressed: {
+    backgroundColor: groupPalette.inputBg,
+  },
   disabled: {
     opacity: 0.55,
   },
-  list: {
+  scroll: {
     flex: 1,
     backgroundColor: chatPalette.canvas,
   },
-  listContent: {
+  scrollContent: {
     flexGrow: 1,
     paddingBottom: spacing.xl,
   },
   heroSection: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.md,
     backgroundColor: chatPalette.surface,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.lg,
     paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.lg,
     borderBottomWidth: 1,
     borderBottomColor: groupPalette.divider,
   },
+  heroInfo: {
+    flex: 1,
+    gap: 3,
+  },
   groupName: {
-    marginTop: spacing.md,
-    fontSize: typography.title,
+    fontSize: typography.heading + 2,
     fontWeight: '700',
     color: chatPalette.ink,
-    textAlign: 'center',
   },
   groupMeta: {
-    marginTop: spacing.xs,
     fontSize: typography.body - 1,
     color: chatPalette.inkSecondary,
-  },
-  addPillButton: {
-    marginTop: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm + 1,
-    borderRadius: radius.pill,
-    backgroundColor: chatPalette.surfaceTint,
-    borderWidth: 1,
-    borderColor: chatPalette.borderStrong,
-  },
-  addPillText: {
-    fontSize: typography.body - 1,
-    fontWeight: '600',
-    color: chatPalette.primary,
   },
   warningBanner: {
     flexDirection: 'row',
@@ -621,37 +702,49 @@ const styles = StyleSheet.create({
     color: groupPalette.warningText,
     textDecorationLine: 'underline',
   },
-  sectionHeader: {
-    marginTop: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  menuSection: {
+    marginTop: spacing.sm,
     backgroundColor: chatPalette.surface,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
     borderTopWidth: 1,
     borderBottomWidth: 1,
     borderColor: groupPalette.divider,
   },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md + 2,
+    borderBottomWidth: 1,
+    borderBottomColor: groupPalette.divider,
+  },
+  menuLabel: {
+    flex: 1,
+    fontSize: typography.body,
+    fontWeight: '500',
+    color: chatPalette.ink,
+  },
+  previewSection: {
+    marginTop: spacing.sm,
+    backgroundColor: chatPalette.surface,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: groupPalette.divider,
+    paddingTop: spacing.md,
+  },
   sectionTitle: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xs,
     fontSize: typography.body,
     fontWeight: '700',
     color: chatPalette.ink,
-  },
-  sectionActionText: {
-    fontSize: typography.body - 1,
-    fontWeight: '600',
-    color: chatPalette.primary,
   },
   loadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: chatPalette.surface,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: groupPalette.divider,
   },
   memberRow: {
     flexDirection: 'row',
@@ -659,12 +752,12 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     backgroundColor: chatPalette.surface,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm + 4,
     borderBottomWidth: 1,
     borderBottomColor: groupPalette.divider,
   },
-  memberRowLast: {
-    borderBottomColor: groupPalette.divider,
+  noBottomBorder: {
+    borderBottomWidth: 0,
   },
   memberInfo: {
     flex: 1,
@@ -698,12 +791,23 @@ const styles = StyleSheet.create({
     color: chatPalette.inkMuted,
     marginTop: 2,
   },
+  seeAllRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: groupPalette.divider,
+  },
+  seeAllText: {
+    fontSize: typography.body - 1,
+    fontWeight: '600',
+    color: chatPalette.primary,
+  },
   emptyMembers: {
-    backgroundColor: chatPalette.surface,
     padding: spacing.lg,
     alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: groupPalette.divider,
   },
   mutedText: {
     fontSize: typography.body - 1,

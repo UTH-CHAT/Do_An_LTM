@@ -553,7 +553,7 @@ export async function addGroupMembers(
     {
       method: 'POST',
       bearerToken,
-      body: { memberIds },
+      body: { userIds: memberIds },
     },
   );
 
