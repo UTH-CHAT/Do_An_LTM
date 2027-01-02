@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -33,6 +33,12 @@ import {
   formatByteSize,
   parseAttachmentMessageText,
 } from './attachmentMessage';
+import { MissedCallRow } from './MissedCallRow';
+import {
+  buildChatTimelineItems,
+  type ChatTimelineItem,
+  type MissedCallItem,
+} from './missedCall';
 import {
   getAttachmentDownloadUrl,
   isUploadCancelledError,
@@ -47,9 +53,12 @@ import type { RoomHistoryState } from './messageHistoryManager';
 import { formatMessageTime, getConversationSubtitle } from './messageTimeline';
 import type { MessageSendError } from './RealtimeChatContext';
 
+const EMPTY_MISSED_CALLS: MissedCallItem[] = [];
+
 export interface ChatScreenProps {
   conversation: ConversationSummary;
   messages: ChatMessageItem[];
+  missedCalls?: MissedCallItem[];
   onSendMessage: (text: string) => string | null | void;
   /** Nháp hiện tại của phòng (giữ nguyên chữ đã gõ). */
   draft: string;
@@ -117,6 +126,7 @@ interface ImageUploadState {
 export function ChatScreen({
   conversation,
   messages,
+  missedCalls = EMPTY_MISSED_CALLS,
   onSendMessage,
   draft,
   onDraftChange,
@@ -142,16 +152,20 @@ export function ChatScreen({
   const [selectedDoc, setSelectedDoc] = useState<PickedDocument | null>(null);
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
 
-  const listRef = useRef<FlatList<ChatMessageItem>>(null);
+  const timelineItems = useMemo(
+    () => buildChatTimelineItems(messages, missedCalls),
+    [messages, missedCalls],
+  );
+  const listRef = useRef<FlatList<ChatTimelineItem>>(null);
   const listHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
   const shouldStickToBottomRef = useRef(true);
   const forceBottomOnNextResizeRef = useRef(true);
   const prevScrollYRef = useRef(0);
-  const prevMessageCountRef = useRef(messages.length);
-  const prevFirstMessageIdRef = useRef<string | undefined>(messages[0]?.messageId);
+  const prevMessageCountRef = useRef(timelineItems.length);
+  const prevFirstMessageIdRef = useRef<string | undefined>(timelineItems[0]?.key);
   const prevLastMessageIdRef = useRef<string | undefined>(
-    messages[messages.length - 1]?.messageId,
+    timelineItems[timelineItems.length - 1]?.key,
   );
   const hasInitialScrollDoneRef = useRef(false);
   const olderTriggerLockedRef = useRef(false);
@@ -446,10 +460,10 @@ export function ChatScreen({
   }, [history?.loadingOlder]);
 
   useEffect(() => {
-    if (history?.loaded && messages.length === 0) {
+    if (history?.loaded && timelineItems.length === 0) {
       hasInitialScrollDoneRef.current = true;
     }
-  }, [history?.loaded, messages.length]);
+  }, [history?.loaded, timelineItems.length]);
 
   useEffect(() => {
     shouldStickToBottomRef.current = true;
@@ -473,9 +487,9 @@ export function ChatScreen({
   }, [conversation.id, scheduleScrollToBottom]);
 
   useEffect(() => {
-    const nextCount = messages.length;
-    const nextFirstId = messages[0]?.messageId;
-    const nextLastId = messages[nextCount - 1]?.messageId;
+    const nextCount = timelineItems.length;
+    const nextFirstId = timelineItems[0]?.key;
+    const nextLastId = timelineItems[nextCount - 1]?.key;
 
     const prevCount = prevMessageCountRef.current;
     const prevFirstId = prevFirstMessageIdRef.current;
@@ -496,8 +510,10 @@ export function ChatScreen({
       setShowScrollToBottom(false);
       scheduleScrollToBottom();
     } else if (isAppendedTail) {
-      const lastMessage = messages[nextCount - 1];
-      if (shouldStickToBottomRef.current || lastMessage?.isOwn) {
+      const lastEntry = timelineItems[nextCount - 1];
+      const isOwnLastMessage =
+        lastEntry?.kind === 'message' && lastEntry.message.isOwn;
+      if (shouldStickToBottomRef.current || isOwnLastMessage) {
         shouldStickToBottomRef.current = true;
         forceBottomOnNextResizeRef.current = true;
         setShowScrollToBottom(false);
@@ -508,7 +524,7 @@ export function ChatScreen({
     prevMessageCountRef.current = nextCount;
     prevFirstMessageIdRef.current = nextFirstId;
     prevLastMessageIdRef.current = nextLastId;
-  }, [messages, scheduleScrollToBottom]);
+  }, [timelineItems, scheduleScrollToBottom]);
 
   async function handleSend() {
     const text = draft.trim();
@@ -813,28 +829,43 @@ export function ChatScreen({
             ref={listRef}
             testID="chat-messages-list"
             style={styles.messageList}
-            data={messages}
-            keyExtractor={(item) => item.messageId}
+            data={timelineItems}
+            keyExtractor={(item) => item.key}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={16}
             maintainVisibleContentPosition={
               Platform.OS !== 'web' ? { minIndexForVisible: 0 } : undefined
             }
             contentContainerStyle={
-              messages.length === 0 ? styles.emptyContainer : styles.messagesContent
+              timelineItems.length === 0 ? styles.emptyContainer : styles.messagesContent
             }
             onLayout={handleListLayout}
             onContentSizeChange={handleContentSizeChange}
             onScroll={handleScroll}
             onScrollBeginDrag={handleScrollBeginDrag}
             ListHeaderComponent={renderHeaderComponent()}
-            ListFooterComponent={messages.length > 0 ? <View style={styles.listFooter} /> : undefined}
-            renderItem={({ item, index }) => {
-              const currentDateKey = getDateKey(item.sentAt);
-              const prevDateKey = index > 0 ? getDateKey(messages[index - 1]?.sentAt) : '';
+            ListFooterComponent={timelineItems.length > 0 ? <View style={styles.listFooter} /> : undefined}
+            renderItem={({ item: entry, index }) => {
+              const currentDateKey = getDateKey(entry.sentAt);
+              const prevDateKey = index > 0 ? getDateKey(timelineItems[index - 1]?.sentAt) : '';
               const showDateSeparator =
                 Boolean(currentDateKey) && (index === 0 || currentDateKey !== prevDateKey);
-              const dateLabel = showDateSeparator ? formatDateSeparatorLabel(item.sentAt) : '';
+              const dateLabel = showDateSeparator ? formatDateSeparatorLabel(entry.sentAt) : '';
+
+              if (entry.kind === 'missed_call') {
+                return (
+                  <View>
+                    {showDateSeparator && dateLabel ? (
+                      <View testID="chat-date-separator" style={styles.dateSeparator}>
+                        <Text style={styles.dateSeparatorText}>{dateLabel}</Text>
+                      </View>
+                    ) : null}
+                    <MissedCallRow item={entry.missedCall} />
+                  </View>
+                );
+              }
+
+              const item = entry.message;
 
               const parsedAttachment = parseAttachmentMessageText(item.text);
               const copyValue = parsedAttachment
@@ -927,7 +958,7 @@ export function ChatScreen({
             </View>
           ) : null}
 
-          {showScrollToBottom && messages.length > 0 ? (
+          {showScrollToBottom && timelineItems.length > 0 ? (
             <Pressable
               testID="chat-scroll-to-bottom-button"
               accessibilityRole="button"

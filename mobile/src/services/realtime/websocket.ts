@@ -252,6 +252,7 @@ export type Week2EnvelopeType =
   | 'ACK_SERVER'
   | 'ACK_PERSISTED'
   | 'RECEIPT_UPDATE'
+  | 'CALL_STATE'
   | 'ERROR'
   | 'PING'
   | 'PONG';
@@ -320,6 +321,114 @@ export interface ReadReceiptEvent {
   occurredAt?: string;
 }
 
+export type CallMediaType = 'VIDEO' | 'AUDIO';
+export type CallState = 'RINGING' | 'ACCEPTED' | 'ENDED';
+export type CallEndReason =
+  | 'CANCELLED'
+  | 'REJECTED'
+  | 'MISSED'
+  | 'BUSY'
+  | 'HANGUP'
+  | 'DISCONNECTED'
+  | 'FAILED';
+
+export interface IncomingCallStateEvent {
+  requestId: string;
+  conversationId: string;
+  callId: string;
+  state: CallState;
+  media: CallMediaType;
+  callerId: string;
+  calleeId: string;
+  activeDeviceId: string | null;
+  startedAt: string;
+  ringExpiresAt?: string;
+  acceptedAt?: string;
+  endedAt?: string;
+  reason?: CallEndReason;
+}
+
+const CALL_MEDIA_SET = new Set<CallMediaType>(['VIDEO', 'AUDIO']);
+const CALL_STATE_SET = new Set<CallState>(['RINGING', 'ACCEPTED', 'ENDED']);
+const CALL_END_REASON_SET = new Set<CallEndReason>([
+  'CANCELLED',
+  'REJECTED',
+  'MISSED',
+  'BUSY',
+  'HANGUP',
+  'DISCONNECTED',
+  'FAILED',
+]);
+
+function isCallMediaType(value: unknown): value is CallMediaType {
+  return typeof value === 'string' && CALL_MEDIA_SET.has(value as CallMediaType);
+}
+
+function isCallState(value: unknown): value is CallState {
+  return typeof value === 'string' && CALL_STATE_SET.has(value as CallState);
+}
+
+function isCallEndReason(value: unknown): value is CallEndReason {
+  return typeof value === 'string' && CALL_END_REASON_SET.has(value as CallEndReason);
+}
+
+function parseCallStateEvent(
+  requestId: string,
+  conversationId: string,
+  payload: Record<string, unknown>,
+): IncomingCallStateEvent | null {
+  if (!conversationId || conversationId === CONTROL_CONVERSATION) return null;
+  const {
+    callId,
+    state,
+    media,
+    callerId,
+    calleeId,
+    activeDeviceId,
+    startedAt,
+    ringExpiresAt,
+    acceptedAt,
+    endedAt,
+    reason,
+  } = payload;
+  if (
+    typeof callId !== 'string' ||
+    callId.length === 0 ||
+    !isCallState(state) ||
+    !isCallMediaType(media) ||
+    typeof callerId !== 'string' ||
+    callerId.length === 0 ||
+    typeof calleeId !== 'string' ||
+    calleeId.length === 0 ||
+    (activeDeviceId !== null && typeof activeDeviceId !== 'string') ||
+    typeof startedAt !== 'string' ||
+    startedAt.length === 0
+  ) {
+    return null;
+  }
+  if (
+    state === 'ENDED' &&
+    (typeof endedAt !== 'string' || endedAt.length === 0 || !isCallEndReason(reason))
+  ) {
+    return null;
+  }
+  return {
+    requestId,
+    conversationId,
+    callId,
+    state,
+    media,
+    callerId,
+    calleeId,
+    activeDeviceId,
+    startedAt,
+    ...(typeof ringExpiresAt === 'string' ? { ringExpiresAt } : {}),
+    ...(typeof acceptedAt === 'string' ? { acceptedAt } : {}),
+    ...(typeof endedAt === 'string' ? { endedAt } : {}),
+    ...(isCallEndReason(reason) ? { reason } : {}),
+  };
+}
+
 export interface RealtimeHandlers {
   getAccessToken: () => string | null;
   refreshAccessToken?: () => Promise<string | null>;
@@ -327,6 +436,7 @@ export interface RealtimeHandlers {
   onMessage: (message: IncomingMessage) => void;
   onAck: (messageId: string, conversationId: string, storedAt?: string) => void;
   onReceipt?: (receipt: ReadReceiptEvent) => void;
+  onCallState?: (event: IncomingCallStateEvent) => void;
   onError: (error: RealtimeError) => void;
 }
 
@@ -598,6 +708,11 @@ export function openRealtimeConnection(
             userId: payload.userId,
             occurredAt: typeof payload.occurredAt === 'string' ? payload.occurredAt : undefined,
           });
+        }
+      } else if (type === 'CALL_STATE') {
+        const callState = parseCallStateEvent(requestId, conversationId, payload);
+        if (callState) {
+          handlers.onCallState?.(callState);
         }
       } else if (type === 'MESSAGE') {
         const { text, senderId, sentAt } = payload;
